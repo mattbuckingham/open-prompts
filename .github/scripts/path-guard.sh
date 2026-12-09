@@ -7,8 +7,9 @@
 set -euo pipefail
 
 # rust-toolchain.toml is deliberately not listed: the branch-prefix table under
-# "How to work" in AGENTS.md gives agent/ branches that path. It is still
-# risk: high in labeler.yml and owned by CODEOWNERS.
+# "How to work" in AGENTS.md gives agent/ branches that path. What protects it
+# instead: a change still needs CODEOWNERS (@mattbuckingham) review and is
+# labelled risk: high by labeler.yml.
 human_only() {
   case "$1" in
     .github/workflows/*|.github/scripts/*|.github/CODEOWNERS|.github/labeler.yml|opencode.json|opencode.jsonc|deny.toml|.cargo/*) return 0 ;;
