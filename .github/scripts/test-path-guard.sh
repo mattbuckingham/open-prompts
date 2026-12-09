@@ -52,9 +52,15 @@ check() {
 
 # T1 has to create rust-toolchain.toml on an agent/ branch (AGENTS.md, "How to work").
 check "agent may add rust-toolchain.toml"      0 agent/probe  rust-toolchain.toml
+# The file is neither under docs/ nor *.md, so a docs/ branch has no claim on it.
 check "docs may not add rust-toolchain.toml"   1 docs/probe   rust-toolchain.toml
 check "agent may add code"                     0 agent/code   src/main.rs
-check "agent may not touch .github/"           1 agent/github .github/workflows/ci.yml
+# human_only() paths stay closed to agent/ as well: the allow-list is checked
+# from both sides, not just for the path this PR opens up.
+check "agent may not change opencode.json"     1 agent/config opencode.json
+# A .github/ path that is neither human_only() nor *.md, so only the .github/*
+# clause in the agent branch rejects it.
+check "agent may not touch .github/"           1 agent/github .github/dependabot.yml
 check "agent may not touch markdown"           1 agent/md     AGENTS.md
 check "docs may edit docs"                     0 docs/docs    docs/TASKS.md
 check "human may change anything"              0 human/any    rust-toolchain.toml
