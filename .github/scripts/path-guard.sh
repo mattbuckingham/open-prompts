@@ -6,9 +6,11 @@
 # Needs BASE_SHA, HEAD_SHA and HEAD_REF in the environment.
 set -euo pipefail
 
+# rust-toolchain.toml is deliberately not listed: AGENTS.md gives agent/ branches
+# that path. It is still risk: high in labeler.yml and owned by CODEOWNERS.
 human_only() {
   case "$1" in
-    .github/workflows/*|.github/scripts/*|.github/CODEOWNERS|.github/labeler.yml|opencode.json|opencode.jsonc|rust-toolchain.toml|deny.toml|.cargo/*) return 0 ;;
+    .github/workflows/*|.github/scripts/*|.github/CODEOWNERS|.github/labeler.yml|opencode.json|opencode.jsonc|deny.toml|.cargo/*) return 0 ;;
     *) return 1 ;;
   esac
 }
