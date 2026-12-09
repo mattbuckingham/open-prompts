@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      # Until the first task adds Cargo.toml there is nothing to build.
+      - name: Check for a Cargo project
+        id: cargo
+        run: |
+          if [ -f Cargo.toml ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else
+            echo "::notice::No Cargo.toml yet; skipping Rust checks."; echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      # Uses rust-toolchain.toml when the repo has one, otherwise stable.
+      - name: Install Rust toolchain
+        if: steps.cargo.outputs.present == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        if: steps.cargo.outputs.present == 'true'
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        if: steps.cargo.outputs.present == 'true'
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        if: steps.cargo.outputs.present == 'true'
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+      - name: Test
+        if: steps.cargo.outputs.present == 'true'
+        run: cargo test --all-features --locked

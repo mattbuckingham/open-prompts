@@ -1,0 +1,27 @@
+# Single developer: @mattbuckingham owns every high-risk path.
+# Last matching pattern wins, so keep the most specific entries last.
+# Keep these in step with the "risk: high" globs in .github/labeler.yml.
+
+# API keys, the request builder, the HTTP call and the raw exchange log
+/src/config.rs              @mattbuckingham
+/src/wire.rs                @mattbuckingham
+/src/engine.rs              @mattbuckingham
+/src/providers/             @mattbuckingham
+/src/storage/exchanges.rs   @mattbuckingham
+/src/storage/schema.rs      @mattbuckingham
+
+# Build, toolchain and dependencies
+Cargo.toml                  @mattbuckingham
+/Cargo.lock                 @mattbuckingham
+/build.rs                   @mattbuckingham
+/rust-toolchain.toml        @mattbuckingham
+/.cargo/                    @mattbuckingham
+/deny.toml                  @mattbuckingham
+
+# Rules that control the agents and the review gate
+/AGENTS.md                  @mattbuckingham
+/CLAUDE.md                  @mattbuckingham
+/opencode.json              @mattbuckingham
+/opencode.jsonc             @mattbuckingham
+# Covers every path under .github/: workflows, scripts, labeler and review/.
+/.github/                   @mattbuckingham

@@ -1,0 +1,71 @@
+# Risk-tier labels, used by .github/workflows/risk-tier-labels.yml.
+# A PR can match more than one tier here. The workflow then keeps only the highest,
+# so every PR ends up with exactly one risk label.
+# Keep the high-risk code globs in step with .github/CODEOWNERS.
+
+"risk: high":
+  - changed-files:
+      - any-glob-to-any-file:
+          # API keys, the request builder, the HTTP call and the raw exchange log
+          - "src/config.rs"
+          - "src/wire.rs"
+          - "src/engine.rs"
+          - "src/providers/**"
+          - "src/storage/exchanges.rs"
+          - "src/storage/schema.rs"
+          # Build, toolchain and dependencies
+          - "**/Cargo.toml"
+          - "Cargo.lock"
+          - "build.rs"
+          - "rust-toolchain.toml"
+          - ".cargo/**"
+          - "deny.toml"
+          # Rules that control the agents and the review gate
+          - "AGENTS.md"
+          - "CLAUDE.md"
+          - "opencode.json*"
+          - ".github/**"
+
+# Low: every changed file is docs or tests (and none are the agent rules or specs).
+"risk: low":
+  - all:
+      - changed-files:
+          - any-glob-to-all-files:
+              - "docs/**"
+              - "**/*.md"
+              - "tests/**"
+          - all-globs-to-all-files:
+              - "!AGENTS.md"
+              - "!CLAUDE.md"
+              - "!docs/PRODUCT_SPEC.md"
+              - "!docs/ARCHITECTURE.md"
+              - "!docs/PROVIDERS.md"
+              - "!.github/**"
+
+# Medium: at least one changed file is neither high-risk nor low-risk,
+# or the PR changes the spec, architecture or providers doc (never low risk).
+"risk: medium":
+  - any:
+      - changed-files:
+          - any-glob-to-any-file:
+              - "docs/PRODUCT_SPEC.md"
+              - "docs/ARCHITECTURE.md"
+              - "docs/PROVIDERS.md"
+          - all-globs-to-any-file:
+              - "**"
+              - "!src/config.rs"
+              - "!src/wire.rs"
+              - "!src/engine.rs"
+              - "!src/providers/**"
+              - "!src/storage/exchanges.rs"
+              - "!src/storage/schema.rs"
+              - "!**/Cargo.toml"
+              - "!Cargo.lock"
+              - "!build.rs"
+              - "!rust-toolchain.toml"
+              - "!.cargo/**"
+              - "!deny.toml"
+              - "!.github/**"
+              - "!docs/**"
+              - "!**/*.md"
+              - "!tests/**"

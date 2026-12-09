@@ -1,0 +1,294 @@
+# Product spec — open-prompts
+
+## 1. Summary
+
+open-prompts is a terminal app for highly technical users who talk to several LLM providers
+and want to see and control every byte sent to the API. It keeps many chats in one local,
+searchable history. Each chat uses one provider and model, has its own system prompt file,
+and can stream at the same time as other chats.
+
+**Primary user:** an engineer or researcher who lives in the terminal, has API keys for
+several providers, writes and versions their own system prompts, and wants exact control
+over request bodies, headers and history.
+
+**Non-goals for v1:** tool/function calling, MCP, agents, side-by-side model comparison,
+audio, PDF/document input, cloud sync, multi-user accounts, a web UI.
+
+## 2. Glossary
+
+| Term | Meaning |
+|---|---|
+| Provider | A configured endpoint with a `type` (`anthropic`, `openai`, `gemini`). `ollama`, `openrouter`, `groq` are providers of type `openai`. |
+| Target | `provider:model`, e.g. `anthropic:claude-opus-5-5`, `ollama:qwen3:8b` (split on the **first** colon). |
+| Chat | A saved conversation with exactly one target, one optional system prompt file, its own params and headers. |
+| Params | The chat's provider-native request body fields (JSON object), e.g. `{"max_tokens": 16000}`. Merged into the body as-is. |
+| Wire request | Method, URL, headers and JSON body, exactly as sent. |
+| Exchange | One logged request + its raw response, linked to the reply it produced. |
+
+## 3. Features and acceptance criteria
+
+IDs are referenced from `TASKS.md`. Each "AC" must be covered by an automated test unless
+marked *(manual)*.
+
+### F1. Configuration and API keys
+
+- Config file at `$XDG_CONFIG_HOME/open-prompts/config.toml` (default `~/.config/...`),
+  overridable with env var `OPEN_PROMPTS_CONFIG`.
+- Built-in provider defaults for `anthropic`, `openai`, `gemini`, `ollama` (see PROVIDERS.md),
+  so the app works with no config file once an env var key is set.
+- Each provider: `type`, `api_key` or `api_key_env`, `base_url`, `default_model`, `models`
+  (suggestions), `default_params` (copied into new chats), `headers` (sent on every request),
+  `system_role` (OpenAI type only: `"system"` or `"developer"`), `enabled`, `local`.
+- Global settings: `default_target`, `prompts_dir`, `default_prompt_file`, `theme`,
+  `preview_before_send` (default false), `log_bodies` (default true), `image_warn_bytes`.
+- `open-prompts init` writes a commented starter config (mode `0600`) and creates
+  `prompts_dir` with a `default.md`.
+
+**AC**
+- F1.1 With no config file and `ANTHROPIC_API_KEY` set, Anthropic is "ready", Gemini is "no key".
+- F1.2 A user file overrides single fields of a built-in provider without losing the others.
+- F1.3 A new OpenAI-compatible provider works with only `type`, `base_url`, key and `default_model`.
+- F1.4 The env var named in `api_key_env` takes precedence over `api_key` in the file.
+- F1.5 An unknown `type` fails at startup with a message naming the provider.
+- F1.6 `init` refuses to overwrite an existing file unless `--force`.
+- F1.7 Local providers (`local = true`) count as configured with no key.
+
+### F2. Chats and history
+
+- SQLite database at `$XDG_DATA_HOME/open-prompts/chats.db`. Chat history lives only there.
+- A chat has: title, provider, model, system prompt file path (or none), params (JSON),
+  extra headers (JSON), `preview_before_send` override, pinned flag, timestamps.
+- Chat list sorted pinned first, then most recently updated. Shows model, and a live
+  indicator while the chat is streaming.
+- Search matches titles **and** message content.
+- New chat (**Ctrl+N**) asks for a target (picker, F5) and starts with the provider's
+  `default_params`. Title "New chat", auto-titled from the first user message
+  (≤ 48 chars, cut at a word, "…"); rename any time.
+- Duplicate chat (copies settings and, optionally, history).
+
+**AC**
+- F2.1 Create, rename, pin/unpin, duplicate, delete a chat. Deleting removes its messages,
+  attachments links and exchanges (attachment files are kept if other messages use them).
+- F2.2 Search for a word that only appears in a message body finds the chat.
+- F2.3 After restart, all chats, messages, attachments and exchanges are intact and ordered.
+- F2.4 Export a chat to Markdown (title, target, system prompt file path and its current
+  contents, messages, image filenames) and to JSON (full fidelity, including params).
+
+### F3. Many concurrent chats with streaming
+
+- Each chat streams independently. The user can start a reply in chat A, switch to chat B
+  and send there while A is still streaming. Any number of chats may stream at once.
+- Switching back to a streaming chat shows the text received so far and keeps streaming.
+- Prompt box: **Enter** sends; **Shift+Enter**, **Alt+Enter** or **Ctrl+J** adds a newline;
+  **F4** edits the prompt in `$VISUAL`/`$EDITOR`.
+- Replies stream token by token and render as Markdown with highlighted code blocks.
+  **Ctrl+R** toggles raw (unrendered) view of the conversation.
+- Thinking/reasoning text returned by a provider (e.g. Anthropic `thinking` with summarized
+  display) is shown in a collapsed "Thinking" section above the reply.
+- **Esc** stops the current chat's stream; the partial reply is kept and marked stopped.
+- Errors (HTTP status + the provider's error body verbatim, or the network error) appear
+  inline as an error reply, are saved with the error flag, and never crash the app.
+  **No automatic retries.**
+- Each reply shows input/output tokens and stop reason as reported by the provider.
+
+**AC**
+- F3.1 A sent message is saved, the reply streams into the UI, and is saved with usage and stop reason.
+- F3.2 Two chats stream at the same time; both replies are saved correctly.
+- F3.3 Switching away from and back to a streaming chat shows the partial text and the final text.
+- F3.4 Esc mid-stream saves the partial text with `stopped` status.
+- F3.5 An HTTP 400 produces a saved error reply whose text includes the status and body.
+- F3.6 A failed request is not retried (the mock HTTP server receives exactly one request).
+
+### F4. System prompt files
+
+- Each chat has zero or one system prompt file. New chats get a new file
+  `<prompts_dir>/<chat-id>-<slug>.md`, created as a copy of `default_prompt_file`.
+  The user can instead point the chat at **any** existing file (shared prompts are allowed)
+  or set none.
+- The file is **re-read from disk on every send** and sent verbatim through the provider's
+  native system field (Anthropic `system`, OpenAI first message with `system_role`, Gemini
+  `systemInstruction`). If the file is empty or whitespace-only, the system field is omitted.
+- **Ctrl+E** opens the chat's prompt file in `$VISUAL`/`$EDITOR` (the app suspends). Editing
+  it outside the app is equally supported; nothing is cached.
+- The chat header shows the prompt file path, its size and when it last changed.
+- If the file is missing or unreadable, sending is blocked with an error naming the path.
+- The exact system prompt sent is recorded in the exchange log, so prompt history is auditable.
+
+**AC**
+- F4.1 Changing the file on disk between two sends changes the second request's system field.
+- F4.2 An empty file produces a request with no system field.
+- F4.3 A missing file blocks the send and produces no HTTP call.
+- F4.4 Two chats can share one prompt file.
+- F4.5 System text is placed in the correct native field for each provider type.
+
+### F5. Providers and models
+
+- Model picker (**Ctrl+O** changes the current chat's target; also used by Ctrl+N): lists
+  `provider:model` for every configured provider: config suggestions first, then models
+  fetched live from each provider's list-models endpoint (failures shown, not fatal). Filter
+  box and free-text entry for any `provider:model`.
+- Changing a chat's target mid-conversation is allowed. History is sent as text; provider-
+  specific stored blocks (e.g. Anthropic thinking signatures) are only replayed to the same
+  provider and model (see ARCHITECTURE § Request assembly).
+
+**AC**
+- F5.1 Live-listed models merge with suggestions without duplicates.
+- F5.2 A free-text target with an unknown provider is rejected.
+- F5.3 Switching an Anthropic chat to OpenAI sends earlier Anthropic replies as plain text.
+
+### F6. Full control over the request
+
+- **Params editor** (**Ctrl+T**): edit the chat's params and extra headers as JSON in a
+  TextArea (or in `$EDITOR` with F4). Validation: must be a JSON object; reserved keys
+  (see ARCHITECTURE § Request assembly) are rejected with an explanation.
+- No hidden defaults: whatever the provider requires (e.g. Anthropic `max_tokens`) comes
+  from the chat's params, which start as the provider's `default_params` and are visible.
+- **Preview** (**F5**, or automatically when the chat or global `preview_before_send` is on):
+  shows method, URL, all headers (auth masked) and the JSON body exactly as it will be sent.
+  Image data is shown as placeholders `"$attachment:<sha256>"` that expand at send time.
+  The body is editable; **Ctrl+S** sends the edited request once (chat params unchanged),
+  **Ctrl+K** keeps the edited body fields as the chat params (non-reserved keys only), **Esc** cancels.
+  **Copy as curl** copies a runnable command that reads the key from its env var.
+- The app never alters the response or retries. Anything the API returns is logged raw.
+
+**AC**
+- F6.1 The preview body equals the body sent when not edited (same function, compared in test).
+- F6.2 An edited preview body is sent as edited (the mock HTTP server receives the edited body).
+- F6.3 Unknown extra fields in params pass through unchanged (raw passthrough).
+- F6.4 Reserved keys in params are rejected with a message.
+- F6.5 Auth header values are masked in preview, logs and curl output.
+- F6.6 `copy as curl` output contains `$ANTHROPIC_API_KEY` (or the provider's env var), never the key.
+
+### F7. Raw request/response log
+
+- Every send creates an exchange: timestamp, chat, reply message, masked request (method,
+  URL, headers, body with attachment placeholders), response status, response headers,
+  the raw response body / SSE stream text, outcome (`ok`, `error`, `stopped`), duration.
+- **Ctrl+L** opens the log viewer for the current chat (list of exchanges → detail with
+  request and response panes, raw text). From a reply, **l** jumps to its exchange.
+- CLI: `open-prompts log [CHAT_ID] [--exchange ID] [--raw]`.
+- Setting `log_bodies = false` keeps the metadata and request but drops raw response text.
+
+**AC**
+- F7.1 After a send, the exchange holds the masked request and the full raw SSE text.
+- F7.2 Stopped and errored sends are logged with the right outcome.
+
+### F8. Rewind and edit history
+
+- Navigate messages: **Ctrl+Up/Down** (or focus the conversation and use ↑/↓) selects a message.
+- On a **user** message: **e** edit. The text (and its attachments) load into the prompt
+  box in edit mode. Sending replaces that message, **deletes every later message**, and
+  requests a new reply. A confirm dialog states how many messages will be deleted.
+- On an **assistant** message: **r** regenerate from here (deletes it and everything after,
+  then requests a new reply, with confirmation); **e** edit its text in place without
+  regenerating (marked "edited"; provider-specific stored blocks for that message are
+  dropped so the edited text is what gets sent).
+- On any message: **d** delete just that message (confirm); **y** copy its text.
+- The user is never prevented from creating unusual histories (e.g. two user messages in a
+  row); if the provider rejects them, the API error is shown.
+- **Decision for v1: rewinding discards later messages.** Alternative noted for later:
+  keep them as branches (`parent_id` tree with a branch switcher). The schema keeps
+  messages ordered by an explicit `position` so branching can be added without migration pain.
+
+**AC**
+- F8.1 Editing message k (user) and sending leaves messages 1..k-1, the edited k, and the new reply.
+- F8.2 Regenerate from assistant message k leaves messages 1..k-1 plus the new reply.
+- F8.3 Editing an assistant message in place changes what the next request sends for it.
+- F8.4 The confirm dialog reports the correct number of messages to be deleted.
+
+### F9. Images
+
+- Attach images to a user message: **Ctrl+A** opens a path input with tab completion;
+  pasting or drag-dropping a file path of an image into the prompt offers to attach it.
+  Attached images show as chips above the prompt (`name.png · 1024×768 · 340 KB`);
+  select a chip and press Delete to remove it.
+- Supported: PNG, JPEG, GIF, WebP, detected by file signature (not extension).
+- Images are copied into `$XDG_DATA_HOME/open-prompts/attachments/<sha256>.<ext>` so history
+  stays valid if the original moves. Messages reference attachments by hash.
+- Images are sent in the provider's native format (PROVIDERS.md § Images), base64 encoded,
+  **never resized or re-encoded**. If an image exceeds `image_warn_bytes`, the user is warned
+  before sending; they can still send.
+- In the conversation, an image shows as a chip; **o** on it opens it with the system viewer
+  (`xdg-open`/`open`).
+- Images in history are re-sent with their message on every request (that is how the APIs work).
+- Image-capable models are not pre-checked; a provider error is shown if a model can't take images.
+
+**AC**
+- F9.1 A message with one image produces the correct native block for each provider type.
+- F9.2 A non-image file is rejected; a `.png` that is really a JPEG is sent as `image/jpeg`.
+- F9.3 Deleting the original file after attaching does not break a later send.
+- F9.4 Preview shows a placeholder; the sent body contains the base64 data.
+
+### F10. Navigation and layout
+
+- Layout: header (chat title · target · prompt file) · left sidebar (search + chat list) ·
+  conversation · attachment chips · prompt box · footer (key hints).
+
+| Key | Action |
+|---|---|
+| Enter / Shift+Enter | Send / newline |
+| Ctrl+N | New chat |
+| Ctrl+O | Change model |
+| Ctrl+E | Edit system prompt file in `$EDITOR` |
+| Ctrl+T | Edit params and headers |
+| F5 | Preview (and optionally edit) the request, then send |
+| Ctrl+A | Attach image |
+| Esc | Stop streaming (or leave edit mode / focus prompt) |
+| Ctrl+Up / Ctrl+Down | Select previous / next message |
+| e · r · d · y · l · o | Edit · regenerate · delete · copy · open log · open image (on the selected message) |
+| Ctrl+L | Exchange log |
+| Ctrl+R | Toggle raw text view |
+| Ctrl+B | Toggle sidebar |
+| Ctrl+F | Search chats |
+| F4 | Edit prompt in `$EDITOR` |
+| F1 | Help |
+| Ctrl+P | Command palette (every action) |
+| Ctrl+Q | Quit |
+
+- In the chat list: **r** rename, **p** pin, **c** duplicate, **d** delete, **x** export.
+- First run with no usable provider shows a notice naming the env vars to set.
+
+**AC**
+- F10.1 Every action in the table is reachable from the command palette.
+- F10.2 *(manual)* Usable at 100×30, and at 80×24 with the sidebar hidden.
+
+### F11. Command-line interface
+
+```
+open-prompts                                 launch the TUI
+open-prompts init [--force]                  starter config + prompts dir
+open-prompts providers                       providers and key status (keys never printed)
+open-prompts models [PROVIDER]               list models live
+open-prompts ask -m TARGET [-s FILE] [-p JSON] [-i IMAGE]... [--dry-run] [--save] PROMPT
+open-prompts chats [QUERY]                   list chats
+open-prompts export ID [--json] [FILE]       export a chat
+open-prompts log [CHAT_ID] [--exchange ID] [--raw]
+```
+
+- `ask` reads the prompt from stdin if none is given; `-s` is a system prompt file;
+  `-p` is a params JSON object; `--dry-run` prints the masked wire request and exits.
+
+**AC**
+- F11.1 `ask --dry-run` prints the same request the TUI preview would show.
+- F11.2 `ask --save` creates a chat visible in the TUI, with its exchange.
+- F11.3 `providers` output never contains a key value.
+
+## 4. Non-functional requirements
+
+- **Responsiveness:** the UI stays interactive while many chats stream.
+- **Startup speed is a priority:** first frame in < 100 ms with 1,000 chats on a typical laptop
+  (release build). Load only the chat list at startup; load messages when a chat opens; load
+  syntax-highlighting data lazily. Measured by T23 *(manual + `--bench-startup` flag)*.
+- **Privacy:** all data local; no telemetry; keys never stored unmasked outside the config file.
+- **Transparency:** no request is sent that the user could not have previewed.
+- **Installable by others:** prebuilt binaries for Linux (x86_64, aarch64), macOS (x86_64,
+  aarch64) and Windows (x86_64) on GitHub Releases with shell/PowerShell installers, plus
+  `cargo install --locked`. No runtime dependencies (SQLite and TLS are compiled in).
+- **Readable code:** see the readability rules in AGENTS.md.
+- **Portability:** Linux and macOS terminals; Windows Terminal best-effort.
+
+## 5. Future (post-v1, do not build now)
+
+Branching history · PDFs/documents · prompt caching controls UI · cost estimates · per-image
+`detail` options · import from ChatGPT/Claude exports · OS keyring for keys · inline image
+rendering (sixel/kitty) · request templates.

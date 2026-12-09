@@ -1,0 +1,32 @@
+name: AI Review
+
+on:
+  pull_request:
+    # Only PRs targeting main are reviewed, to save API budget.
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: AI Review
+    # Fork PRs get no secrets and a read-only token; skip rather than fail.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+    # Pinned to an ai-review commit so the code and keys cannot change underneath
+    # this repo. Bump this SHA deliberately when ai-review is upgraded, and update
+    # .github/scripts/check-workflows.sh to match.
+    # Source: mattbuckingham/ai-review#5 (commit b998b3a7e1b945db4eb459907cca43f9d2c2563e).
+    uses: mattbuckingham/ai-review/.github/workflows/reusable-ai-review.yml@b998b3a7e1b945db4eb459907cca43f9d2c2563e
+    with:
+      config-dir: .github/review
+      fail-on-blocker: 'true'
+    secrets:
+      # Drafts use DeepSeek, ready PRs use Claude. Only the selected stage's key is used.
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
