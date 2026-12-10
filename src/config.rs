@@ -3,6 +3,7 @@
 //! This module must not perform HTTP, touch SQLite or render anything.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -51,8 +52,7 @@ impl ProviderType {
 }
 
 /// One configured provider endpoint.
-#[allow(dead_code)] // Most fields are read by the engine (T9), CLI (T11) and TUI (T12).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct ProviderConfig {
     /// Name used in targets and in the `[providers.<name>]` table.
     pub name: String,
@@ -80,7 +80,28 @@ pub struct ProviderConfig {
     pub enabled: bool,
 }
 
-#[allow(dead_code)] // Consumed by the engine (T9) and the TUI (T11, T12).
+impl fmt::Debug for ProviderConfig {
+    /// Never print the key: `Debug` output tends to end up in error reports.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ProviderConfig")
+            .field("name", &self.name)
+            .field("provider_type", &self.provider_type)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<masked>"))
+            .field("api_key_env", &self.api_key_env)
+            .field("base_url", &self.base_url)
+            .field("default_model", &self.default_model)
+            .field("models", &self.models)
+            .field("default_params", &self.default_params)
+            .field("headers", &self.headers)
+            .field("system_role", &self.system_role)
+            .field("local", &self.local)
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
+
+#[allow(dead_code)] // Wired in by T9 (engine) and T11/T12 (CLI, TUI); remove then.
 impl ProviderConfig {
     /// The API key: the env var named in `api_key_env` wins over `api_key`;
     /// Gemini also accepts `GOOGLE_API_KEY` when neither is set.
@@ -118,7 +139,6 @@ impl ProviderConfig {
 }
 
 /// Global settings, with path defaults derived from the config directory.
-#[allow(dead_code)] // Most fields are read by the TUI (T11, T12, T22).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     /// Target given to new chats when the model picker opens.
@@ -601,8 +621,11 @@ fn merge_params(
         .as_table()
         .ok_or_else(|| invalid(context, field, "must be a table"))?;
     for (name, item) in table {
-        let json = toml_to_json(item)
-            .ok_or_else(|| invalid(context, field, "must contain plain TOML values"))?;
+        let json = toml_to_json(item).ok_or_else(|| ConfigError::InvalidField {
+            // Name the offending value so a user can find it in the file.
+            context: format!("{context}, field `{field}.{name}`"),
+            problem: "must be a string, number, boolean, array or table".to_string(),
+        })?;
         provider.default_params.insert(name.clone(), json);
     }
     Ok(())
@@ -815,6 +838,8 @@ fn write_default_prompt(prompts_dir: &Path) -> Result<(), ConfigError> {
 }
 
 fn create_parent(path: &Path) -> Result<(), ConfigError> {
+    // Only a root or empty path has no parent; the write itself then reports
+    // the problem.
     let Some(parent) = path.parent() else {
         return Ok(());
     };
@@ -986,6 +1011,16 @@ default_model = "gpt-6.2-sol"
     }
 
     #[test]
+    fn a_builtin_openai_role_override_is_kept() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml(
+            "[providers.openai]\nsystem_role = \"system\"\n",
+            &config_dir(),
+        )?;
+        assert_eq!(provider(&config, "openai").system_role, "system");
+        Ok(())
+    }
+
+    #[test]
     fn a_new_provider_needs_a_type() {
         let error = from_toml_error("[providers.work]\nbase_url = \"https://x\"\n");
         match error {
@@ -1022,6 +1057,20 @@ api_key_env = "MY_ANTHROPIC_KEY"
             anthropic.resolved_api_key_from(&fake_env(&[])).as_deref(),
             Some("test-file-key")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn debug_output_does_not_reveal_the_file_key() -> Result<(), Box<dyn Error>> {
+        let text = "[providers.anthropic]\napi_key = \"test-secret-value\"\n";
+        let config = Config::from_toml(text, &config_dir())?;
+
+        let debug = format!("{:?}", provider(&config, "anthropic"));
+        assert!(
+            !debug.contains("test-secret-value"),
+            "leaked the key: {debug}"
+        );
+        assert!(debug.contains("<masked>"), "key was not masked: {debug}");
         Ok(())
     }
 
@@ -1182,6 +1231,13 @@ prompts_dir = "/prompts"
             error.to_string().contains("image_warn_bytes"),
             "unexpected error: {error}"
         );
+
+        let error =
+            from_toml_error("[providers.anthropic]\ndefault_params = { when = 2026-12-10 }\n");
+        assert!(
+            error.to_string().contains("default_params.when"),
+            "unexpected error: {error}"
+        );
     }
 
     #[test]
@@ -1254,15 +1310,18 @@ default_prompt_file = "/shared/base.md"
     }
 
     #[test]
-    fn init_refuses_to_overwrite_unless_forced() -> Result<(), Box<dyn Error>> {
+    fn init_creates_the_sample_and_keeps_existing_files() -> Result<(), Box<dyn Error>> {
         let directory = tempfile::tempdir()?;
         let config_file = directory.path().join("config.toml");
         let prompts_dir = directory.path().join("prompts");
 
         write_sample_config(&config_file, &prompts_dir, false)?;
         assert!(config_file.exists());
-        assert!(prompts_dir.join("default.md").exists());
+        let prompt_file = prompts_dir.join("default.md");
+        assert!(prompt_file.exists());
 
+        // A second init refuses the config file but never touches the prompt.
+        fs::write(&prompt_file, "my own prompt")?;
         let error = match write_sample_config(&config_file, &prompts_dir, false) {
             Ok(()) => panic!("a second init should refuse to overwrite"),
             Err(error) => error,
@@ -1273,6 +1332,7 @@ default_prompt_file = "/shared/base.md"
         );
 
         write_sample_config(&config_file, &prompts_dir, true)?;
+        assert_eq!(fs::read_to_string(&prompt_file)?, "my own prompt");
         Ok(())
     }
 
@@ -1292,17 +1352,23 @@ default_prompt_file = "/shared/base.md"
     }
 
     #[test]
-    fn init_never_overwrites_an_existing_default_prompt() -> Result<(), Box<dyn Error>> {
+    fn prompt_files_default_beside_the_config_file() -> Result<(), Box<dyn Error>> {
         let directory = tempfile::tempdir()?;
-        let config_file = directory.path().join("config.toml");
-        let prompts_dir = directory.path().join("prompts");
+        let config_file = directory.path().join("settings.toml");
+        fs::write(
+            &config_file,
+            "[settings]\ndefault_target = \"anthropic:claude-opus-5-5\"\n",
+        )?;
 
-        write_sample_config(&config_file, &prompts_dir, false)?;
-        let prompt_file = prompts_dir.join("default.md");
-        fs::write(&prompt_file, "my own prompt")?;
-
-        write_sample_config(&config_file, &prompts_dir, true)?;
-        assert_eq!(fs::read_to_string(&prompt_file)?, "my own prompt");
+        let config = Config::load(&config_file)?;
+        assert_eq!(
+            config.settings.prompts_dir,
+            directory.path().join("prompts")
+        );
+        assert_eq!(
+            config.settings.default_prompt_file,
+            directory.path().join("prompts").join("default.md")
+        );
         Ok(())
     }
 

@@ -10,14 +10,15 @@ use directories::BaseDirs;
 use thiserror::Error;
 
 /// The app's directories and the `OPEN_PROMPTS_CONFIG` override.
-#[allow(dead_code)] // `data_dir` and `state_dir` are read by storage (T3) and the TUI (T12).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     /// Configuration directory; `config.toml` lives here unless overridden.
     pub config_dir: PathBuf,
     /// Data directory holding `chats.db` and the attachment store.
+    #[allow(dead_code)] // Read by storage (T3); remove the allow then.
     pub data_dir: PathBuf,
     /// State directory for data that is useful between runs but never precious.
+    #[allow(dead_code)] // Read by the TUI (T12); remove the allow then.
     pub state_dir: PathBuf,
     /// `OPEN_PROMPTS_CONFIG` when it is set and non-empty.
     config_file_override: Option<PathBuf>,
