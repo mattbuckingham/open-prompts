@@ -138,13 +138,18 @@ async fn event_loop(
     loop {
         tokio::select! {
             // Process pending input before the redraw tick so a key burst can
-            // never starve input handling.
+            // never starve input handling. The redraw tick comes next so a fast
+            // stream cannot starve the frame either.
             biased;
 
             event = events.next() => {
                 if !apply_event(&mut app, event, &context)? {
                     break;
                 }
+            }
+            _ = redraw.tick() => {
+                app.refresh_due_search(std::time::Instant::now());
+                draw_pending(terminal, &mut app)?;
             }
             Some(event) = generation_events.recv() => {
                 app.handle_stream_event(event);
@@ -158,10 +163,6 @@ async fn event_loop(
                         app.export_finished(result);
                     }
                 }
-            }
-            _ = redraw.tick() => {
-                app.refresh_due_search(std::time::Instant::now());
-                draw_pending(terminal, &mut app)?;
             }
         }
 
