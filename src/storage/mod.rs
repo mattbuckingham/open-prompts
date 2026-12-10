@@ -118,7 +118,7 @@ pub struct VacuumReport {
     pub removed_rows: usize,
     /// Attachment files deleted from the attachments directory.
     pub removed_files: usize,
-    /// Orphan files that could not be deleted; their rows were kept.
+    /// Orphan files that could not be deleted after their rows were removed.
     pub failed_files: usize,
 }
 
@@ -209,8 +209,10 @@ impl Store {
     ///
     /// Files that another message still uses are kept. Rows are committed
     /// before files are removed, so a crash cannot leave a row pointing at a
-    /// missing file; a file that cannot be deleted is counted in the report and
-    /// left for a later run. A file that is already missing is not an error.
+    /// missing file. A file that cannot be deleted afterwards is counted in
+    /// [`VacuumReport::failed_files`] and stays on disk as an orphan: its row is
+    /// already gone, so a later vacuum has nothing to find it by. A file that is
+    /// already missing is not an error.
     ///
     /// This method does blocking file I/O on top of SQLite work, so callers must
     /// run it outside the async runtime (or behind `spawn_blocking`).
