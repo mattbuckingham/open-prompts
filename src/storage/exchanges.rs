@@ -160,6 +160,10 @@ impl Store {
     /// A generation's reply and the log entry that produced it either both
     /// exist or neither does, so the log never points at a missing message.
     /// Returns the new message's ID.
+    ///
+    /// `secrets` are redacted from the message text and the exchange response,
+    /// so a provider that echoes a key in an error body cannot leave it in the
+    /// database or replay it as history.
     pub fn record_generation(
         &mut self,
         chat_id: ChatId,
@@ -169,7 +173,8 @@ impl Store {
         secrets: &[String],
     ) -> Result<MessageId> {
         let tx = self.conn.transaction()?;
-        let message_id = insert_message(&tx, chat_id, message)?;
+        let message = redact_message(message, secrets);
+        let message_id = insert_message(&tx, chat_id, &message)?;
         finish_exchange_row(&tx, exchange_id, update, secrets)?;
         tx.execute(
             "UPDATE exchanges SET message_id = ?2 WHERE id = ?1",
@@ -371,6 +376,20 @@ fn mask_response_headers(headers: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Copy a message with known secrets removed from its display text.
+///
+/// Provider errors can echo a key; the message is stored history and may be
+/// replayed on the next send, so it gets the same redaction as the exchange.
+fn redact_message(message: &NewMessage, secrets: &[String]) -> NewMessage {
+    let mut redacted = message.clone();
+    redacted.content = redact_secrets(&message.content, secrets);
+    redacted.thinking = message
+        .thinking
+        .as_deref()
+        .map(|thinking| redact_secrets(thinking, secrets));
+    redacted
 }
 
 /// Replace each known secret in `text`. Very short values are ignored so a
