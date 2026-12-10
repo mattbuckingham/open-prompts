@@ -21,7 +21,7 @@ pub(crate) fn render(markdown: &str, width: u16) -> Text<'static> {
     for event in Parser::new_ext(markdown, Options::empty()) {
         renderer.event(event);
     }
-    renderer.finish()
+    wrap_text(renderer.finish(), width)
 }
 
 /// A list being rendered: `Some(n)` for an ordered list's next number.
@@ -252,15 +252,10 @@ impl Renderer {
             return;
         }
         match highlight::highlight_code(&block.language, code) {
-            Some(lines) => {
-                for line in lines {
-                    self.lines.extend(wrap_line(line, self.width));
-                }
-            }
+            Some(lines) => self.lines.extend(lines),
             None => {
                 for line in code.split('\n') {
-                    let line = Line::raw(line.to_string());
-                    self.lines.extend(wrap_line(line, self.width));
+                    self.lines.push(Line::raw(line.to_string()));
                 }
             }
         }
@@ -410,7 +405,7 @@ mod tests {
 
     /// Render and join each line's spans into its visible text.
     fn lines(markdown: &str) -> Vec<String> {
-        render(markdown, 40)
+        render(markdown, 80)
             .lines
             .iter()
             .map(|line| {

@@ -92,7 +92,7 @@ fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>
     if let Some(cached) = app.cached_markdown(message.id, width) {
         return cached.lines;
     }
-    let rendered = markdown::wrap_text(markdown::render(&message.content, width), width);
+    let rendered = markdown::render(&message.content, width);
     let lines = rendered.lines.clone();
     app.cache_markdown(message.id, width, rendered);
     lines

@@ -23,6 +23,10 @@ pub(crate) struct Conversation {
     pub(crate) messages: Vec<Message>,
 }
 
+/// Rows outside the conversation's inner area: header, attachment chips,
+/// prompt box, footer, and the conversation block's two borders.
+const NON_CONVERSATION_ROWS: u16 = 8;
+
 /// State the views read and `update` changes.
 pub(crate) struct App {
     /// Set when the event loop should stop after the current iteration.
@@ -36,10 +40,13 @@ pub(crate) struct App {
     raw_view: bool,
     /// How many lines the conversation is scrolled back from the bottom.
     scroll_back: u16,
+    /// The terminal height, used to size a scroll page.
+    screen_height: u16,
     /// Rendered Markdown keyed by message and pane width.
     ///
     /// This is derived data, not app state: `update` clears it when the width,
-    /// raw mode or messages change, and the view fills it on first use.
+    /// raw mode or highlighting assets change, and the view fills it on first
+    /// use.
     render_cache: RefCell<HashMap<(MessageId, u16), Text<'static>>>,
 }
 
@@ -53,6 +60,7 @@ impl App {
             conversation: None,
             raw_view: false,
             scroll_back: 0,
+            screen_height: 24,
             render_cache: RefCell::new(HashMap::new()),
         }
     }
@@ -75,6 +83,13 @@ impl App {
     /// How many lines the conversation is scrolled back from the bottom.
     pub(crate) fn scroll_back(&self) -> u16 {
         self.scroll_back
+    }
+
+    /// The number of rows one page scroll moves: the visible conversation rows.
+    fn page_lines(&self) -> u16 {
+        self.screen_height
+            .saturating_sub(NON_CONVERSATION_ROWS)
+            .max(1)
     }
 
     /// Return a cached rendering of `id` at `width`, if present.
@@ -102,7 +117,8 @@ impl App {
     pub(crate) fn update(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),
-            Event::Resize(_, _) => {
+            Event::Resize(_, height) => {
+                self.screen_height = height;
                 // Cached renderings include the pane width.
                 self.clear_render_cache();
                 self.needs_redraw = true;
@@ -143,11 +159,11 @@ impl App {
                 Vec::new()
             }
             Action::ScrollPageUp => {
-                self.scroll_back = self.scroll_back.saturating_add(10);
+                self.scroll_back = self.scroll_back.saturating_add(self.page_lines());
                 Vec::new()
             }
             Action::ScrollPageDown => {
-                self.scroll_back = self.scroll_back.saturating_sub(10);
+                self.scroll_back = self.scroll_back.saturating_sub(self.page_lines());
                 Vec::new()
             }
             Action::ScrollTop => {
@@ -245,10 +261,18 @@ mod tests {
         assert_eq!(app.scroll_back(), 1);
 
         app.update(key(KeyCode::PageUp, KeyModifiers::NONE));
-        assert_eq!(app.scroll_back(), 11);
+        assert_eq!(app.scroll_back(), 17);
 
         app.update(key(KeyCode::PageDown, KeyModifiers::NONE));
         assert_eq!(app.scroll_back(), 1);
+
+        app.update(Event::Resize(80, 40));
+        app.update(key(KeyCode::PageUp, KeyModifiers::NONE));
+        assert_eq!(app.scroll_back(), 33);
+
+        app.update(Event::Resize(80, 5));
+        app.update(key(KeyCode::PageUp, KeyModifiers::NONE));
+        assert_eq!(app.scroll_back(), 34);
 
         app.update(key(KeyCode::Home, KeyModifiers::NONE));
         assert_eq!(app.scroll_back(), u16::MAX);
