@@ -39,8 +39,11 @@ impl WireRequest {
     /// A copy safe to show in the preview, the exchange log and error messages.
     ///
     /// Credential-looking header values are replaced by [`mask_secret`]. The
-    /// body is unchanged: its attachment data is already a placeholder. The
-    /// original request keeps the real values.
+    /// body is returned unchanged: the preview must equal what is sent (F6.1),
+    /// and its attachments are already placeholders. A credential the user
+    /// typed into a param therefore stays visible here by design; callers that
+    /// persist the request must redact it themselves. The original request
+    /// keeps the real header values.
     pub fn masked(&self) -> WireRequest {
         let headers = self
             .headers
@@ -80,19 +83,35 @@ impl WireRequest {
     ///
     /// The body is serialized exactly as [`Self::body_for_sending`] does, so
     /// the command carries the wire body (with attachment placeholders still in
-    /// place). Callers that have the image bytes should expand them first and
-    /// use [`Self::to_curl_with_body`].
+    /// place). Headers whose whole value is the key (`x-api-key`, `api-key`,
+    /// `x-goog-api-key`) use `$key_env`; `authorization` is masked because this
+    /// path cannot tell the provider key from another credential. Use
+    /// [`Self::to_curl_with_key`] when the key is known.
     pub fn to_curl(&self, key_env: &str) -> Result<String, WireError> {
         let body = serde_json::to_string(&self.body)?;
-        self.to_curl_with_body(key_env, &body)
+        self.to_curl_with_body(key_env, None, &body)
+    }
+
+    /// Like [`Self::to_curl`], and also replaces the key inside `authorization`.
+    ///
+    /// `key` is the provider's resolved key. It is used only to recognise the
+    /// header that carries it; it never appears in the output.
+    pub fn to_curl_with_key(&self, key_env: &str, key: &str) -> Result<String, WireError> {
+        let body = serde_json::to_string(&self.body)?;
+        self.to_curl_with_body(key_env, Some(key), &body)
     }
 
     /// A runnable `curl` command with an already-rendered body.
     ///
-    /// API-key headers reference `$key_env` instead of the key. Other
-    /// credential-looking headers show masked values, so a custom secret
-    /// cannot leak even when curl needs the key's env var name for the rest.
-    pub fn to_curl_with_body(&self, key_env: &str, body: &str) -> Result<String, WireError> {
+    /// `key` is the provider key when the caller knows it. Headers that carry
+    /// it reference `$key_env`; every other credential-looking header shows a
+    /// masked value, so a custom secret cannot leak.
+    pub fn to_curl_with_body(
+        &self,
+        key_env: &str,
+        key: Option<&str>,
+        body: &str,
+    ) -> Result<String, WireError> {
         if !is_valid_env_name(key_env) {
             return Err(WireError::InvalidEnvName {
                 name: key_env.to_string(),
@@ -107,9 +126,10 @@ impl WireRequest {
 
         for (name, value) in &self.headers {
             command.push_str(" \\\n  -H ");
-            if is_api_key_header(name) {
+            if is_api_key_header(name) && carries_provider_key(name, value, key) {
                 // `name` and the auth scheme are quoted; only the validated
-                // env name is left for the shell to expand.
+                // env name is left for the shell to expand, and `key_env` is
+                // checked by `is_valid_env_name` above.
                 command.push_str(&shell_quote(&header_prefix_before_key(name, value)));
                 command.push_str(&format!("\"${key_env}\""));
             } else if is_secret_header(name) {
@@ -191,6 +211,25 @@ fn is_api_key_header(name: &str) -> bool {
         name.to_ascii_lowercase().as_str(),
         "authorization" | "proxy-authorization" | "x-api-key" | "api-key" | "x-goog-api-key"
     )
+}
+
+/// Whether this header carries the provider key we may replace with its env var.
+///
+/// `x-api-key`-style headers hold the key as their whole value. `authorization`
+/// may also hold a proxy or Basic credential, so it only qualifies when the
+/// caller knows the key and the value ends with exactly that key.
+fn carries_provider_key(name: &str, value: &str, key: Option<&str>) -> bool {
+    let lowered = name.to_ascii_lowercase();
+    if matches!(lowered.as_str(), "x-api-key" | "api-key" | "x-goog-api-key") {
+        return true;
+    }
+    let Some(key) = key else {
+        return false;
+    };
+    match value.rsplit_once(' ') {
+        Some((_, token)) => token == key,
+        None => value == key,
+    }
 }
 
 /// The header text before the key, including the separating space.
@@ -341,6 +380,15 @@ mod tests {
     }
 
     #[test]
+    fn masked_keeps_the_body_exactly() {
+        // The preview must equal what is sent, so a credential the user typed
+        // into a param stays visible here; the doc comment says so.
+        let body = json!({"token": "visible-by-design"});
+        let wire = request_with(&[("authorization", "secret-1234567890")], body.clone());
+        assert_eq!(wire.masked().body, body);
+    }
+
+    #[test]
     fn body_expansion_replaces_placeholders_everywhere() -> Result<(), Box<dyn std::error::Error>> {
         let sha256 = hash('a');
         let mut attachments = HashMap::new();
@@ -436,12 +484,37 @@ mod tests {
             json!({"model": "gpt", "quote": "it's here"}),
         );
 
-        let command = wire.to_curl("OPENAI_API_KEY")?;
+        let command = wire.to_curl_with_key("OPENAI_API_KEY", "sk-openai-secret-1234567890")?;
 
         assert!(command.contains("'https://api.example.com/v1/messages'"));
         assert!(command.contains("'authorization: Bearer '\"$OPENAI_API_KEY\""));
         assert!(command.contains(r#"--data-raw '{"model":"gpt","quote":"it'\''s here"}'"#));
         assert!(!command.contains("sk-openai-secret"));
+        Ok(())
+    }
+
+    #[test]
+    fn authorization_is_masked_when_the_key_is_not_known() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let wire = request_with(
+            &[("authorization", "Bearer sk-openai-secret-1234567890")],
+            json!({}),
+        );
+        let command = wire.to_curl("OPENAI_API_KEY")?;
+        assert!(command.contains("authorization: Bearer…7890"));
+        assert!(!command.contains("$OPENAI_API_KEY"));
+        assert!(!command.contains("sk-openai-secret"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_different_authorization_credential_is_masked_even_with_a_key()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let wire = request_with(&[("authorization", "Basic dXNlcjpwYXNz")], json!({}));
+        let command = wire.to_curl_with_key("PROVIDER_API_KEY", "sk-provider-key")?;
+        assert!(command.contains("authorization: Basic …YXNz"));
+        assert!(!command.contains("$PROVIDER_API_KEY"));
+        assert!(!command.contains("dXNlcjpwYXNz"));
         Ok(())
     }
 
@@ -460,7 +533,7 @@ mod tests {
     fn an_authorization_header_without_a_scheme_uses_the_bare_key()
     -> Result<(), Box<dyn std::error::Error>> {
         let wire = request_with(&[("authorization", "sk-secret-value")], json!({}));
-        let command = wire.to_curl("PROVIDER_API_KEY")?;
+        let command = wire.to_curl_with_key("PROVIDER_API_KEY", "sk-secret-value")?;
         assert!(command.contains("'authorization: '\"$PROVIDER_API_KEY\""));
         assert!(!command.contains("sk-secret-value"));
         Ok(())
@@ -490,7 +563,8 @@ mod tests {
     #[test]
     fn curl_with_a_rendered_body_uses_it_verbatim() -> Result<(), Box<dyn std::error::Error>> {
         let wire = request_with(&[("x-api-key", "secret")], json!({"text": "placeholder"}));
-        let command = wire.to_curl_with_body("ANTHROPIC_API_KEY", r#"{"text":"expanded"}"#)?;
+        let command =
+            wire.to_curl_with_body("ANTHROPIC_API_KEY", None, r#"{"text":"expanded"}"#)?;
         assert!(command.contains(r#"--data-raw '{"text":"expanded"}'"#));
         assert!(!command.contains("placeholder"));
         Ok(())
