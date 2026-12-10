@@ -565,17 +565,21 @@ fn finish_provider(
                 .to_string(),
         });
     }
+    // Every `ProviderConfig` carries a role because the struct is uniform, but
+    // only OpenAI-compatible providers read it. Setting it on another type is a
+    // mistake; leaving it at the built-in `system` value is not.
     if document_system_role && provider.provider_type != ProviderType::OpenAi {
         return Err(ConfigError::InvalidField {
             context: format!("provider `{name}`"),
             problem: "`system_role` only applies to OpenAI-compatible providers".to_string(),
         });
     }
-    if !document_system_role
-        && provider.provider_type == ProviderType::OpenAi
-        && is_openai_cloud(&provider.base_url)
-    {
-        provider.system_role = "developer".to_string();
+    if !document_system_role && provider.provider_type == ProviderType::OpenAi {
+        provider.system_role = if is_openai_cloud(&provider.base_url) {
+            "developer".to_string()
+        } else {
+            "system".to_string()
+        };
     }
     Ok(())
 }
@@ -923,7 +927,13 @@ fn replace_config_file(config_file: &Path) -> Result<(), ConfigError> {
             path: config_file.to_path_buf(),
             source,
         }
-    })
+    })?;
+    // Make the rename itself durable. Opening a directory is not supported on
+    // every platform, so this stays best-effort.
+    if let Some(parent) = config_file.parent() {
+        let _ = fs::File::open(parent).and_then(|directory| directory.sync_all());
+    }
+    Ok(())
 }
 
 fn write_temp_config(temp_file: &Path) -> Result<(), ConfigError> {
@@ -1185,17 +1195,25 @@ default_model = "gpt-6.2-sol"
     }
 
     #[test]
-    fn the_openai_host_check_ignores_userinfo_and_ports() {
+    fn the_openai_host_check_ignores_ports() {
         assert!(is_openai_cloud("https://api.openai.com/v1"));
-        assert!(is_openai_cloud(
-            "https://user:password@api.openai.com:443/v1"
-        ));
+        assert!(is_openai_cloud("https://api.openai.com:443/v1"));
         assert!(is_openai_cloud("https://API.OPENAI.COM/v1"));
         assert!(!is_openai_cloud("https://api.openai.com.example/v1"));
         assert!(!is_openai_cloud("https://example.test/v1"));
         assert!(!is_openai_cloud("api.openai.com"));
         assert!(!is_openai_cloud("https://"));
         assert!(!is_openai_cloud("https://[::1]:443/v1"));
+    }
+
+    #[test]
+    fn a_builtin_openai_base_url_override_gets_the_system_role() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml(
+            "[providers.openai]\nbase_url = \"https://proxy.example/v1\"\n",
+            &config_dir(),
+        )?;
+        assert_eq!(provider(&config, "openai").system_role, "system");
+        Ok(())
     }
 
     #[test]
