@@ -41,6 +41,6 @@ mod test_support;
 ///
 /// This is the binary's only entry into the TUI; its state and screens stay
 /// private to this crate.
-pub async fn run_tui() -> std::io::Result<()> {
-    tui::run().await
+pub async fn run_tui(paths: paths::Paths, config: config::Config) -> std::io::Result<()> {
+    tui::run(paths, config).await
 }

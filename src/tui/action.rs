@@ -23,4 +23,20 @@ pub(crate) enum Action {
     ScrollTop,
     /// Scroll to the newest message and follow new content.
     ScrollBottom,
+    /// Move focus between the chat list and the conversation.
+    FocusNext,
+    /// Create a chat with a target chosen in the picker.
+    NewChat,
+    /// Change the open chat's target.
+    ChangeTarget,
+    /// Rename the selected chat.
+    RenameChat,
+    /// Pin or unpin the selected chat.
+    TogglePin,
+    /// Copy the selected chat's settings into a new chat.
+    DuplicateChat,
+    /// Delete the selected chat after a confirmation.
+    DeleteChat,
+    /// Write the selected chat to Markdown and JSON.
+    ExportChat,
 }

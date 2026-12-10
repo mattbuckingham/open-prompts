@@ -148,6 +148,34 @@ impl Store {
         Ok(changed > 0)
     }
 
+    /// Change the provider and model of a chat and mark it as updated.
+    ///
+    /// History is kept; request assembly sends earlier replies as text when the
+    /// target changes (PRODUCT_SPEC F5.3). Returns `false` when it is gone.
+    pub fn set_chat_target(&mut self, id: ChatId, provider: &str, model: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE chats SET provider = ?2, model = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id, provider, model, now_millis()],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Point a chat at another system prompt file, or at none.
+    ///
+    /// The file itself is not created here. Returns `false` when the chat is
+    /// gone.
+    pub fn set_chat_prompt_path(&mut self, id: ChatId, prompt_path: Option<&Path>) -> Result<bool> {
+        let path = match prompt_path {
+            Some(path) => Some(path_to_string(path)?),
+            None => None,
+        };
+        let changed = self.conn.execute(
+            "UPDATE chats SET prompt_path = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, path, now_millis()],
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Copy a chat's settings, and optionally its messages, into a new chat.
     ///
     /// The copy shares the original prompt file and attachment files. The
@@ -402,6 +430,40 @@ mod tests {
         assert!(!store.rename_chat(999, "missing")?);
         assert!(!store.set_chat_pinned(999, true)?);
         assert!(store.chat(999)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn set_target_and_prompt_path() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let id = store.create_chat(&chat("Target"))?;
+        store
+            .conn
+            .execute("UPDATE chats SET updated_at = 1 WHERE id = ?1", [id])?;
+
+        assert!(store.set_chat_target(id, "openai", "gpt-6.2-sol")?);
+        assert!(store.set_chat_prompt_path(id, Some(Path::new("/prompts/shared.md")))?);
+        let updated = match store.chat(id)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        assert_eq!(updated.provider, "openai");
+        assert_eq!(updated.model, "gpt-6.2-sol");
+        assert_eq!(
+            updated.prompt_path,
+            Some(PathBuf::from("/prompts/shared.md"))
+        );
+        assert!(updated.updated_at > 1);
+
+        assert!(store.set_chat_prompt_path(id, None)?);
+        let cleared = match store.chat(id)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        assert!(cleared.prompt_path.is_none());
+
+        assert!(!store.set_chat_target(999, "openai", "gpt-6.2-sol")?);
+        assert!(!store.set_chat_prompt_path(999, None)?);
         Ok(())
     }
 
