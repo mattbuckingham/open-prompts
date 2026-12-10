@@ -21,7 +21,7 @@ use ratatui::crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
     supports_keyboard_enhancement,
 };
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
 mod action;
 mod app;
@@ -94,7 +94,11 @@ fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io:
 async fn event_loop(terminal: &mut TuiTerminal) -> io::Result<()> {
     let mut app = App::new();
     let mut events = EventStream::new();
-    let mut redraw = interval(REDRAW_INTERVAL);
+
+    // Draw the first frame now; the periodic tick then only handles pending
+    // redraws, so it does not need to fire immediately.
+    draw_pending(terminal, &mut app)?;
+    let mut redraw = interval_at(Instant::now() + REDRAW_INTERVAL, REDRAW_INTERVAL);
     redraw.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     loop {
@@ -136,11 +140,18 @@ fn apply_event(app: &mut App, event: Option<io::Result<Event>>) -> io::Result<bo
 
 /// Draw the pending frame, if any.
 ///
-/// A draw failure leaves `needs_redraw` set so the next tick retries it.
+/// The flag is cleared before drawing so an event that arrives during the draw
+/// marks the frame dirty again instead of being lost. A draw failure restores
+/// the flag so the next tick retries.
 fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<(), B::Error> {
-    if app.needs_redraw {
-        terminal.draw(|frame| view::draw(frame, app))?;
-        app.needs_redraw = false;
+    if !app.needs_redraw {
+        return Ok(());
+    }
+
+    app.needs_redraw = false;
+    if let Err(error) = terminal.draw(|frame| view::draw(frame, app)) {
+        app.needs_redraw = true;
+        return Err(error);
     }
     Ok(())
 }
@@ -205,11 +216,13 @@ fn restore_terminal() {
     if BRACKETED_PASTE.swap(false, Ordering::SeqCst) {
         let _ = execute!(io::stderr(), DisableBracketedPaste);
     }
-    if RAW_MODE.swap(false, Ordering::SeqCst) {
-        let _ = disable_raw_mode();
-    }
     if ALTERNATE_SCREEN.swap(false, Ordering::SeqCst) {
         let _ = execute!(io::stderr(), LeaveAlternateScreen);
+    }
+    // Leave raw mode last: the exit sequences above should be written while the
+    // terminal is still not line-processing them.
+    if RAW_MODE.swap(false, Ordering::SeqCst) {
+        let _ = disable_raw_mode();
     }
 }
 
