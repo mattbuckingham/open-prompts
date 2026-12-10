@@ -239,14 +239,22 @@ impl App {
             },
         };
 
-        let effects = match outcome {
+        let effects = self.apply_outcome(outcome, screen);
+        self.needs_redraw = true;
+        effects
+    }
+
+    /// Apply what a modal key press chose.
+    ///
+    /// `screen` is the modal that was taken above; only outcomes that keep it
+    /// put it back, so a closed screen is dropped rather than restored.
+    fn apply_outcome(&mut self, outcome: ScreenOutcome, screen: Screen) -> Vec<Effect> {
+        match outcome {
             ScreenOutcome::Keep => {
                 self.screen = Some(screen);
                 Vec::new()
             }
             ScreenOutcome::Close => {
-                // Closing drops the screen that was taken above; nothing is
-                // restored, so the modal is gone.
                 self.screen = None;
                 Vec::new()
             }
@@ -276,9 +284,7 @@ impl App {
                 self.screen = Some(screen);
                 vec![Effect::CopyToClipboard { text: command }]
             }
-        };
-        self.needs_redraw = true;
-        effects
+        }
     }
 
     /// Change state for `action` and return the effects it needs.
