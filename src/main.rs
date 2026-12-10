@@ -26,8 +26,9 @@ mod sse;
 mod storage;
 mod target;
 mod tui;
-// The wire transforms are used by the engine (T9) and the preview screen (T18);
-// until then only the storage masking helpers call into this module.
+// The request-building surface is used by the engine (T9) and the preview
+// screen (T18); only the storage masking helpers in `is_secret_header` and
+// `mask_secret` are called today.
 #[allow(dead_code)]
 mod wire;
 

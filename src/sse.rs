@@ -4,7 +4,8 @@
 //! interpret provider-specific JSON; the provider accumulators do that.
 //!
 //! Bytes are fed as they arrive, so a line or a `\r\n` split across network
-//! chunks is still one line. Decoding is lossy: invalid UTF-8 becomes the
+//! chunks is still one line, and a split multibyte character is buffered with
+//! its line. Decoding is lossy per line: invalid UTF-8 inside a line becomes the
 //! replacement character instead of stopping the stream.
 
 /// One complete Server-Sent Events frame, dispatched by a blank line.

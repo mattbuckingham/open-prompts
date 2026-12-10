@@ -110,7 +110,7 @@ impl WireRequest {
             if is_api_key_header(name) {
                 // `name` and the auth scheme are quoted; only the validated
                 // env name is left for the shell to expand.
-                command.push_str(&shell_quote(&curl_key_prefix(name, value)));
+                command.push_str(&shell_quote(&header_prefix_before_key(name, value)));
                 command.push_str(&format!("\"${key_env}\""));
             } else if is_secret_header(name) {
                 let shown = format!("{name}: {}", mask_secret(value));
@@ -193,8 +193,8 @@ fn is_api_key_header(name: &str) -> bool {
     )
 }
 
-/// The quoted part of an API-key header, up to and including the separating space.
-fn curl_key_prefix(name: &str, value: &str) -> String {
+/// The header text before the key, including the separating space.
+fn header_prefix_before_key(name: &str, value: &str) -> String {
     let lowered = name.to_ascii_lowercase();
     if (lowered == "authorization" || lowered == "proxy-authorization")
         && let Some((scheme, _)) = value.split_once(' ')
@@ -258,6 +258,8 @@ fn expand_placeholders(
         let after_prefix = &rest[start + ATTACHMENT_PREFIX.len()..];
         let candidate = after_prefix.chars().take(64).collect::<String>();
 
+        // The length check counts bytes; `candidate` is ASCII once the hex
+        // check passes, so a 64-byte candidate is also 64 characters.
         if candidate.len() == 64 && candidate.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             // Hashes are canonically lowercase, so a placeholder in either
             // case names the same stored bytes.
@@ -445,10 +447,22 @@ mod tests {
 
     #[test]
     fn curl_uses_the_bare_env_var_for_api_key_headers() -> Result<(), Box<dyn std::error::Error>> {
-        let wire = request_with(&[("x-api-key", "sk-ant-secret")], json!({}));
-        let command = wire.to_curl("ANTHROPIC_API_KEY")?;
-        assert!(command.contains("'x-api-key: '\"$ANTHROPIC_API_KEY\""));
-        assert!(!command.contains("sk-ant-secret"));
+        for name in ["x-api-key", "api-key", "x-goog-api-key"] {
+            let wire = request_with(&[(name, "sk-secret-value")], json!({}));
+            let command = wire.to_curl("PROVIDER_API_KEY")?;
+            assert!(command.contains(&format!("'{name}: '\"$PROVIDER_API_KEY\"")));
+            assert!(!command.contains("sk-secret-value"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_authorization_header_without_a_scheme_uses_the_bare_key()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let wire = request_with(&[("authorization", "sk-secret-value")], json!({}));
+        let command = wire.to_curl("PROVIDER_API_KEY")?;
+        assert!(command.contains("'authorization: '\"$PROVIDER_API_KEY\""));
+        assert!(!command.contains("sk-secret-value"));
         Ok(())
     }
 
