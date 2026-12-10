@@ -3,7 +3,7 @@
 //! This is where background work is spawned: model lists, exports and later
 //! generation sends. It must not render or block the UI loop.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc;
 
@@ -50,6 +50,11 @@ pub(crate) enum Effect {
     Send,
     /// Suspend the terminal and edit the prompt in `$VISUAL`/`$EDITOR`.
     EditPrompt,
+    /// Suspend the terminal and edit this system prompt file in the editor.
+    EditPromptFile {
+        /// The file the open chat points at.
+        path: PathBuf,
+    },
 }
 
 /// What effects need: a shared HTTP client and a way to report back.
@@ -71,6 +76,7 @@ pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
             Effect::ListModels { provider } => start_model_list(app, context, provider),
             Effect::Send => start_send(app, context),
             Effect::EditPrompt => edit_prompt(app),
+            Effect::EditPromptFile { path } => edit_prompt_file(app, &path),
         }
     }
 }
@@ -99,6 +105,18 @@ fn edit_prompt(app: &mut App) {
     let text = app.prompt_text();
     match super::editor::edit(&text) {
         Ok(edited) => app.set_prompt(&edited),
+        Err(error) => app.set_status(format!("editor failed: {error}")),
+    }
+    // The alternate screen was left and re-entered, so the old frame is gone.
+    app.request_full_redraw();
+}
+
+/// Run the external editor on the chat's prompt file, then refresh its header.
+fn edit_prompt_file(app: &mut App, path: &Path) {
+    let result = super::editor::edit_file(path);
+    app.refresh_prompt_state();
+    match result {
+        Ok(()) => app.set_status(format!("System prompt saved: {}", path.display())),
         Err(error) => app.set_status(format!("editor failed: {error}")),
     }
     // The alternate screen was left and re-entered, so the old frame is gone.

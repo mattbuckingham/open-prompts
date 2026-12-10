@@ -39,6 +39,9 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('o' | 'O') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::ChangeTarget)
         }
+        KeyCode::Char('e' | 'E') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::EditPromptFile)
+        }
         KeyCode::Char('p' | 'P') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::TogglePin)
         }
@@ -294,6 +297,24 @@ mod tests {
         assert_eq!(
             mapped(KeyCode::F(4), KeyModifiers::NONE, Focus::Conversation),
             Some(Action::EditPrompt)
+        );
+    }
+
+    #[test]
+    fn ctrl_e_edits_the_system_prompt_file() {
+        for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+            assert_eq!(
+                mapped(KeyCode::Char('e'), KeyModifiers::CONTROL, focus),
+                Some(Action::EditPromptFile)
+            );
+        }
+        assert_eq!(
+            mapped(
+                KeyCode::Char('E'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                Focus::Prompt
+            ),
+            Some(Action::EditPromptFile)
         );
     }
 

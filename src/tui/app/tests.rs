@@ -1,5 +1,6 @@
 //! Tests for `App`: state, storage changes and modal routing.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -8,11 +9,13 @@ use ratatui::text::Text;
 
 use crate::config::Config;
 use crate::storage::{NewChat, NewMessage, Store};
+use crate::test_support::chat_for;
+use crate::tui::action::Action;
 use crate::tui::effects::{self, Effect};
 use crate::tui::screens::model_picker::PickerPurpose;
 use crate::tui::screens::text_input::TextPurpose;
 
-use super::{App, Focus, Screen};
+use super::{App, Focus, PromptState, Screen};
 
 impl App {
     /// An app over an in-memory store with one configured provider.
@@ -565,16 +568,172 @@ fn models_loaded_reaches_the_open_picker() {
     assert!(picker.contains("anthropic:claude-new"));
 }
 
+#[test]
+fn ctrl_e_edits_the_chat_prompt_file() {
+    let mut app = App::test_app();
+    assert!(app.update(ctrl('e')).is_empty());
+    assert!(
+        app.status()
+            .is_some_and(|status| status.contains("No chat open"))
+    );
+
+    let mut app = App::with_conversation(Vec::new());
+    assert!(app.update(ctrl('e')).is_empty());
+    assert!(
+        app.status()
+            .is_some_and(|status| status.contains("no system prompt file"))
+    );
+
+    let path = PathBuf::from("/prompts/shared.md");
+    if let Some(conversation) = &mut app.conversation {
+        conversation.chat.prompt_path = Some(path.clone());
+    }
+    assert_eq!(
+        app.update(ctrl('e')),
+        vec![Effect::EditPromptFile { path: path.clone() }]
+    );
+}
+
+#[test]
+fn the_prompt_header_refreshes_after_the_file_changes() {
+    let directory = match tempfile::tempdir() {
+        Ok(directory) => directory,
+        Err(error) => panic!("failed to create a temp dir: {error}"),
+    };
+    let path = directory.path().join("prompt.md");
+    if let Err(error) = fs::write(&path, "first") {
+        panic!("failed to write the prompt file: {error}");
+    }
+    let mut app = App::with_conversation(Vec::new());
+    if let Some(conversation) = &mut app.conversation {
+        conversation.chat.prompt_path = Some(path.clone());
+    }
+    app.refresh_prompt_state();
+    assert_eq!(prompt_bytes(&app), 5);
+
+    if let Err(error) = fs::write(&path, "a longer prompt") {
+        panic!("failed to rewrite the prompt file: {error}");
+    }
+    app.refresh_prompt_state();
+    assert_eq!(prompt_bytes(&app), 15);
+}
+
+#[test]
+fn choosing_and_clearing_a_prompt_file_updates_the_chat() {
+    let directory = match tempfile::tempdir() {
+        Ok(directory) => directory,
+        Err(error) => panic!("failed to create a temp dir: {error}"),
+    };
+    let path = directory.path().join("shared.md");
+    if let Err(error) = fs::write(&path, "shared") {
+        panic!("failed to write the prompt file: {error}");
+    }
+
+    let mut store = Store::open_in_memory()
+        .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
+    let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+    let mut app = App::test_app_with(
+        crate::test_support::test_config("anthropic"),
+        store,
+        PathBuf::from("/nonexistent"),
+    );
+    app.open_chat(chat.id);
+
+    app.set_prompt_file(&path.display().to_string());
+    assert_eq!(
+        app.conversation()
+            .unwrap_or_else(|| panic!("the chat should be open"))
+            .chat
+            .prompt_path
+            .as_deref(),
+        Some(path.as_path())
+    );
+    let stored = match app.store.chat(chat.id) {
+        Ok(Some(chat)) => chat,
+        Ok(None) => panic!("the chat disappeared"),
+        Err(error) => panic!("failed to load the chat: {error}"),
+    };
+    assert_eq!(stored.prompt_path.as_deref(), Some(path.as_path()));
+    assert!(matches!(
+        app.conversation()
+            .unwrap_or_else(|| panic!("the chat should be open"))
+            .prompt,
+        PromptState::Present(_)
+    ));
+
+    app.clear_prompt_file();
+    assert!(
+        app.conversation()
+            .unwrap_or_else(|| panic!("the chat should be open"))
+            .chat
+            .prompt_path
+            .is_none()
+    );
+    let stored = match app.store.chat(chat.id) {
+        Ok(Some(chat)) => chat,
+        Ok(None) => panic!("the chat disappeared"),
+        Err(error) => panic!("failed to load the chat: {error}"),
+    };
+    assert!(stored.prompt_path.is_none());
+    assert!(matches!(
+        app.conversation()
+            .unwrap_or_else(|| panic!("the chat should be open"))
+            .prompt,
+        PromptState::None
+    ));
+}
+
+#[test]
+fn a_missing_prompt_file_is_not_linked() {
+    let mut app = App::with_conversation(Vec::new());
+    app.set_prompt_file("/nonexistent/open-prompts/prompt.md");
+
+    assert!(
+        app.status()
+            .is_some_and(|status| status.contains("Cannot use system prompt")),
+        "status: {:?}",
+        app.status()
+    );
+    assert!(
+        app.conversation()
+            .unwrap_or_else(|| panic!("the chat should be open"))
+            .chat
+            .prompt_path
+            .is_none()
+    );
+}
+
+#[test]
+fn choose_prompt_file_opens_the_path_dialog() {
+    let mut app = App::with_conversation(Vec::new());
+    app.apply(Action::ChoosePromptFile);
+
+    assert!(matches!(app.screen, Some(Screen::Text(_))));
+}
+
+/// The byte count shown for a present prompt file.
+fn prompt_bytes(app: &App) -> u64 {
+    match &app
+        .conversation()
+        .unwrap_or_else(|| panic!("the chat should be open"))
+        .prompt
+    {
+        PromptState::Present(info) => info.bytes,
+        other => panic!("expected a present prompt file, got {other:?}"),
+    }
+}
+
 /// Sending, streaming and chat switching through the app's real effects.
 mod sending {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::time::Duration;
 
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use serde_json::json;
     use tokio::sync::mpsc::{self, UnboundedReceiver};
     use wiremock::matchers::{method, path as request_path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -1096,5 +1255,103 @@ mod sending {
     fn f4_asks_for_the_external_editor() {
         let mut app = App::test_app();
         assert_eq!(app.update(key(KeyCode::F(4))), vec![Effect::EditPrompt]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn changing_the_prompt_file_between_sends_changes_the_request() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(request_path("/v1/messages"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(TEXT_FIXTURE),
+            )
+            .mount(&server)
+            .await;
+
+        let directory = match tempfile::tempdir() {
+            Ok(directory) => directory,
+            Err(error) => panic!("failed to create a temp dir: {error}"),
+        };
+        let prompt = directory.path().join("prompt.md");
+        if let Err(error) = std::fs::write(&prompt, "first prompt") {
+            panic!("failed to write the prompt file: {error}");
+        }
+
+        let mut store = match Store::open_in_memory() {
+            Ok(store) => store,
+            Err(error) => panic!("failed to open the store: {error}"),
+        };
+        let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+        if let Err(error) = store.set_chat_prompt_path(chat.id, Some(&prompt)) {
+            panic!("failed to set the prompt path: {error}");
+        }
+        let mut harness = harness(config_for(&server, "anthropic"), store, chat.id);
+
+        send(&mut harness, "one");
+        drain_until_finished(&mut harness).await;
+
+        if let Err(error) = std::fs::write(&prompt, "second prompt") {
+            panic!("failed to rewrite the prompt file: {error}");
+        }
+        send(&mut harness, "two");
+        drain_until_finished(&mut harness).await;
+
+        let requests = match server.received_requests().await {
+            Some(requests) => requests,
+            None => panic!("the mock server recorded no requests"),
+        };
+        assert_eq!(requests.len(), 2);
+        let mut systems = Vec::new();
+        for request in &requests {
+            let body: serde_json::Value = match serde_json::from_slice(&request.body) {
+                Ok(body) => body,
+                Err(error) => panic!("the request body is not JSON: {error}"),
+            };
+            systems.push(body["system"].clone());
+        }
+        assert_eq!(systems, vec![json!("first prompt"), json!("second prompt")]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_missing_prompt_file_blocks_the_send_and_shows_the_error() {
+        let server = MockServer::start().await;
+
+        let mut store = match Store::open_in_memory() {
+            Ok(store) => store,
+            Err(error) => panic!("failed to open the store: {error}"),
+        };
+        let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+        let missing = Path::new("/nonexistent/open-prompts/prompt.md");
+        if let Err(error) = store.set_chat_prompt_path(chat.id, Some(missing)) {
+            panic!("failed to set the prompt path: {error}");
+        }
+        let mut harness = harness(config_for(&server, "anthropic"), store, chat.id);
+
+        send(&mut harness, "hello");
+
+        let status = harness.app.status().unwrap_or_default();
+        assert!(status.contains("system prompt file"), "status: {status}");
+        assert!(status.contains("cannot be read"), "status: {status}");
+        assert!(
+            harness
+                .app
+                .conversation()
+                .unwrap_or_else(|| panic!("the chat should be open"))
+                .messages
+                .is_empty(),
+            "a blocked send must not save the user message"
+        );
+        let screen = screen(&harness.app, 80, 24);
+        assert!(screen.contains("system prompt file"), "screen:\n{screen}");
+        assert!(
+            server
+                .received_requests()
+                .await
+                .unwrap_or_default()
+                .is_empty(),
+            "a blocked send must not reach the provider"
+        );
     }
 }

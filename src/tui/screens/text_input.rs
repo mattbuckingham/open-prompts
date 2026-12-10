@@ -11,6 +11,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 pub(crate) enum TextPurpose {
     /// Rename the selected chat.
     RenameChat,
+    /// Point the open chat at this system prompt file; empty clears it.
+    PromptFile,
 }
 
 /// What the user did in the dialog.
