@@ -128,6 +128,9 @@ impl App {
         self.clear_render_cache();
         self.scroll_back = 0;
         self.focus = Focus::Conversation;
+        // A search still waiting for its debounce belongs to the list, not to
+        // the chat that just opened.
+        self.search_due = None;
         // A draft belongs to the chat that was open; never carry it across.
         self.prompt = super::new_prompt();
         self.select_chat_id(chat_id);

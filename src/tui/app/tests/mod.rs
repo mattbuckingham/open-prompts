@@ -222,6 +222,33 @@ fn typing_in_the_focused_search_box_filters_instead_of_acting() {
 }
 
 #[test]
+fn ctrl_f_does_not_type_into_the_prompt() {
+    let mut app = App::test_app();
+    app.update(key(KeyCode::Tab));
+    app.update(key(KeyCode::Tab));
+    assert_eq!(app.focus, Focus::Prompt);
+
+    app.update(ctrl('f'));
+
+    assert_eq!(app.prompt_text(), "");
+    assert_eq!(app.focus, Focus::Sidebar);
+    assert!(app.search_focused());
+}
+
+#[test]
+fn pressing_ctrl_f_again_keeps_letters_in_the_search_box() {
+    let mut app = app_with_titles(&["Alpha", "Beta"]);
+    app.update(ctrl('f'));
+    app.update(key(KeyCode::Char('d')));
+    app.update(ctrl('f'));
+    app.update(key(KeyCode::Char('d')));
+
+    assert_eq!(app.search(), "dd");
+    assert!(app.screen().is_none());
+    assert_eq!(app.chats.len(), 2);
+}
+
+#[test]
 fn key_releases_are_ignored() {
     let mut app = App::test_app();
     let release = Event::Key(KeyEvent::new_with_kind(

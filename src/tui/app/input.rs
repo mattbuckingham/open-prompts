@@ -178,11 +178,12 @@ impl App {
 
     /// Esc in the sidebar: clear the search, leave its box, or leave the list.
     fn leave_sidebar_or_search(&mut self) {
+        // Esc abandons a search edit that has not queried the store yet.
+        self.search_due = None;
         if self.search_focused && self.search.is_empty() {
             self.search_focused = false;
         } else if self.search_focused {
             self.search.clear();
-            self.search_due = None;
             self.reload_chats();
         } else {
             self.focus = Focus::Conversation;
@@ -352,6 +353,7 @@ impl App {
     fn focus_next(&mut self) -> Vec<Effect> {
         self.focus = self.focus.next();
         self.search_focused = false;
+        self.search_due = None;
         Vec::new()
     }
 
