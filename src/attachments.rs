@@ -193,15 +193,6 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     let format = sniff(&header).ok_or_else(|| AttachmentError::UnsupportedFormat {
         path: source.to_path_buf(),
     })?;
-    let size = imagesize::size(source).map_err(|_| AttachmentError::NotDecodable {
-        path: source.to_path_buf(),
-    })?;
-    let width = u32::try_from(size.width).map_err(|_| AttachmentError::DimensionsTooLarge {
-        path: source.to_path_buf(),
-    })?;
-    let height = u32::try_from(size.height).map_err(|_| AttachmentError::DimensionsTooLarge {
-        path: source.to_path_buf(),
-    })?;
     let bytes = u32::try_from(length).map_err(|_| AttachmentError::TooLarge {
         path: source.to_path_buf(),
     })?;
@@ -224,6 +215,23 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
             path: source.to_path_buf(),
         });
     }
+    // Read dimensions from the verified stored bytes, not the source, so they
+    // cannot describe a different version of the file.
+    let size = match imagesize::size(&stored) {
+        Ok(size) => size,
+        Err(_) => {
+            let _ = fs::remove_file(&stored);
+            return Err(AttachmentError::NotDecodable {
+                path: source.to_path_buf(),
+            });
+        }
+    };
+    let width = u32::try_from(size.width).map_err(|_| AttachmentError::DimensionsTooLarge {
+        path: source.to_path_buf(),
+    })?;
+    let height = u32::try_from(size.height).map_err(|_| AttachmentError::DimensionsTooLarge {
+        path: source.to_path_buf(),
+    })?;
 
     Ok(ImportedImage {
         sha256,
@@ -601,9 +609,10 @@ mod tests {
             matches!(error, AttachmentError::NotDecodable { ref path } if path == &source),
             "unexpected error: {error}"
         );
-        assert!(
-            !attachments.exists(),
-            "a rejected import created the attachment directory"
+        assert_eq!(
+            fs::read_dir(&attachments)?.count(),
+            0,
+            "a rejected import left a stored file"
         );
         Ok(())
     }
