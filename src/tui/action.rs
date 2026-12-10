@@ -12,10 +12,6 @@ pub(crate) enum Action {
     ToggleHelp,
     /// Show replies as stored text instead of rendered Markdown.
     ToggleRawView,
-    /// Scroll the conversation up by one line.
-    ScrollUp,
-    /// Scroll the conversation down by one line.
-    ScrollDown,
     /// Scroll the conversation up by one page.
     ScrollPageUp,
     /// Scroll the conversation down by one page.
@@ -28,6 +24,20 @@ pub(crate) enum Action {
     FocusNext,
     /// Focus the sidebar's search box so typing filters the list.
     FocusSearch,
+    /// Select the previous (older) message in the conversation.
+    SelectPreviousMessage,
+    /// Select the next (newer) message in the conversation.
+    SelectNextMessage,
+    /// Edit the selected message in the prompt.
+    EditMessage,
+    /// Regenerate from the selected assistant message.
+    RegenerateMessage,
+    /// Delete the selected message.
+    DeleteMessage,
+    /// Copy the selected message's text.
+    CopyMessage,
+    /// Open the exchange that produced the selected reply.
+    ShowMessageExchange,
     /// Create a chat with a target chosen in the picker.
     NewChat,
     /// Change the open chat's target.

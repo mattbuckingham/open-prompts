@@ -47,6 +47,12 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('l' | 'L') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::ShowExchangeLog)
         }
+        KeyCode::Up if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::SelectPreviousMessage)
+        }
+        KeyCode::Down if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::SelectNextMessage)
+        }
         KeyCode::Tab | KeyCode::BackTab => Some(Action::FocusNext),
         KeyCode::F(1) => Some(Action::ToggleHelp),
         KeyCode::F(4) => Some(Action::EditPrompt),
@@ -96,11 +102,27 @@ fn prompt_action(key: KeyEvent) -> Option<Action> {
     None
 }
 
-/// Keys that scroll when the conversation has focus.
+/// Keys that scroll or select when the conversation has focus.
+///
+/// Up and Down select messages (PRODUCT_SPEC F8); paging and Home/End still
+/// scroll the pane.
 fn scrolling_action(key: KeyEvent) -> Option<Action> {
+    if !key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+    {
+        match key.code {
+            KeyCode::Up => return Some(Action::SelectPreviousMessage),
+            KeyCode::Down => return Some(Action::SelectNextMessage),
+            KeyCode::Char('e' | 'E') => return Some(Action::EditMessage),
+            KeyCode::Char('r' | 'R') => return Some(Action::RegenerateMessage),
+            KeyCode::Char('d' | 'D') => return Some(Action::DeleteMessage),
+            KeyCode::Char('y' | 'Y') => return Some(Action::CopyMessage),
+            KeyCode::Char('l' | 'L') => return Some(Action::ShowMessageExchange),
+            _ => {}
+        }
+    }
     match key.code {
-        KeyCode::Up => Some(Action::ScrollUp),
-        KeyCode::Down => Some(Action::ScrollDown),
         KeyCode::PageUp => Some(Action::ScrollPageUp),
         KeyCode::PageDown => Some(Action::ScrollPageDown),
         KeyCode::Home => Some(Action::ScrollTop),
@@ -169,15 +191,48 @@ mod tests {
         );
         assert_eq!(
             mapped(KeyCode::Char('r'), KeyModifiers::NONE, Focus::Conversation),
-            None
+            Some(Action::RegenerateMessage)
         );
+    }
+
+    #[test]
+    fn message_keys_are_mapped_in_the_conversation() {
+        let cases = [
+            (KeyCode::Up, Action::SelectPreviousMessage),
+            (KeyCode::Down, Action::SelectNextMessage),
+            (KeyCode::Char('e'), Action::EditMessage),
+            (KeyCode::Char('r'), Action::RegenerateMessage),
+            (KeyCode::Char('d'), Action::DeleteMessage),
+            (KeyCode::Char('y'), Action::CopyMessage),
+            (KeyCode::Char('l'), Action::ShowMessageExchange),
+        ];
+        for (code, action) in cases {
+            assert_eq!(
+                mapped(code, KeyModifiers::NONE, Focus::Conversation),
+                Some(action)
+            );
+            // The prompt needs the arrows and its own letters for typing.
+            assert_eq!(mapped(code, KeyModifiers::NONE, Focus::Prompt), None);
+        }
+    }
+
+    #[test]
+    fn ctrl_up_and_down_select_from_any_focus() {
+        for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+            assert_eq!(
+                mapped(KeyCode::Up, KeyModifiers::CONTROL, focus),
+                Some(Action::SelectPreviousMessage)
+            );
+            assert_eq!(
+                mapped(KeyCode::Down, KeyModifiers::CONTROL, focus),
+                Some(Action::SelectNextMessage)
+            );
+        }
     }
 
     #[test]
     fn scrolling_keys_are_mapped_in_the_conversation() {
         let cases = [
-            (KeyCode::Up, Action::ScrollUp),
-            (KeyCode::Down, Action::ScrollDown),
             (KeyCode::PageUp, Action::ScrollPageUp),
             (KeyCode::PageDown, Action::ScrollPageDown),
             (KeyCode::Home, Action::ScrollTop),
@@ -188,7 +243,7 @@ mod tests {
                 mapped(code, KeyModifiers::NONE, Focus::Conversation),
                 Some(action)
             );
-            // The prompt needs the arrows and Home/End for the cursor.
+            // The prompt needs Home/End for the cursor.
             assert_eq!(mapped(code, KeyModifiers::NONE, Focus::Prompt), None);
         }
     }
@@ -238,25 +293,25 @@ mod tests {
     #[test]
     fn chat_list_letters_are_mapped_only_in_the_sidebar() {
         let cases = [
-            ('r', Action::RenameChat),
-            ('p', Action::TogglePin),
-            ('c', Action::DuplicateChat),
-            ('d', Action::DeleteChat),
-            ('x', Action::ExportChat),
+            ('r', Action::RenameChat, Some(Action::RegenerateMessage)),
+            ('p', Action::TogglePin, None),
+            ('c', Action::DuplicateChat, None),
+            ('d', Action::DeleteChat, Some(Action::DeleteMessage)),
+            ('x', Action::ExportChat, None),
         ];
-        for (character, action) in cases {
+        for (character, sidebar, conversation) in cases {
             assert_eq!(
                 mapped(KeyCode::Char(character), KeyModifiers::NONE, Focus::Sidebar),
-                Some(action)
+                Some(sidebar)
             );
-            // The conversation and prompt own their letters (T20 and typing).
+            // The conversation owns some of the same letters for history work.
             assert_eq!(
                 mapped(
                     KeyCode::Char(character),
                     KeyModifiers::NONE,
                     Focus::Conversation
                 ),
-                None
+                conversation
             );
             assert_eq!(
                 mapped(KeyCode::Char(character), KeyModifiers::NONE, Focus::Prompt),

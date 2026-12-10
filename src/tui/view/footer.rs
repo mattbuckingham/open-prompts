@@ -27,7 +27,12 @@ fn hints(app: &App) -> &'static str {
         Focus::Sidebar => {
             " Enter open · r rename · p pin · d delete · x export · Ctrl+F search · F1 help"
         }
-        Focus::Conversation => " ↑/↓ scroll · Tab to prompt · Ctrl+N new · Ctrl+Q quit · F1 help",
+        Focus::Conversation => {
+            " ↑/↓ select · e/r/d/y message · l log · PgUp/PgDn scroll · Tab prompt · F1 help"
+        }
+        Focus::Prompt if app.editing_message() => {
+            " Enter save/send · Shift+Enter newline · Esc cancel edit · Tab focus · F1 help"
+        }
         Focus::Prompt => " Enter send · Shift+Enter newline · Tab focus · Ctrl+N new · F1 help",
     }
 }

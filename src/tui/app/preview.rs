@@ -5,13 +5,15 @@
 
 use serde_json::{Map, Value};
 
-use crate::engine::{self, UserDraft};
+use crate::engine::UserDraft;
 use crate::providers::adapter_for;
-use crate::storage::Chat;
+use crate::storage::{Chat, Role};
 use crate::wire::WireRequest;
 
 use super::super::effects::Effect;
+use super::super::screens::confirm::RewindAction;
 use super::super::screens::request_preview::RequestPreview;
+use super::rewind::PendingRewind;
 use super::{App, Screen};
 
 /// The env var used when a provider has no key at all (local endpoints).
@@ -29,6 +31,10 @@ impl App {
             self.set_status("This chat is already replying; Esc stops it".to_string());
             return Vec::new();
         }
+        if self.editing_role() == Some(Role::Assistant) {
+            self.set_status("Editing a reply: Enter saves it; Esc cancels".to_string());
+            return Vec::new();
+        }
         let text = self.prompt_text();
         let draft = if text.trim().is_empty() {
             None
@@ -38,10 +44,32 @@ impl App {
                 images: Vec::new(),
             })
         };
-        match engine::assemble_request(&self.config, &self.store, &chat, draft.as_ref()) {
-            Ok(wire) => self.open_preview(&chat, wire, draft),
-            Err(error) => self.set_status(error.to_string()),
+        let rewind = self
+            .edit
+            .filter(|edit| edit.chat_id == chat.id && edit.role == Role::User)
+            .map(|edit| edit.position);
+        if rewind.is_some() && draft.is_none() {
+            self.set_status("Type the edited message before previewing".to_string());
+            return Vec::new();
         }
+        let wire = match self.assemble_for_send(&chat, draft.as_ref(), rewind) {
+            Ok(wire) => wire,
+            Err(error) => {
+                self.set_status(error);
+                return Vec::new();
+            }
+        };
+        if let Some(position) = rewind {
+            self.pending_rewind = Some(PendingRewind {
+                action: RewindAction::ReplaceUser,
+                chat: chat.clone(),
+                position,
+                draft: draft.clone(),
+                wire: None,
+                edited: true,
+            });
+        }
+        self.open_preview(&chat, wire, draft);
         Vec::new()
     }
 
@@ -79,11 +107,22 @@ impl App {
     }
 
     /// Send the preview's body once, leaving the chat params alone.
+    ///
+    /// A preview opened for a rewind becomes a confirmation first; the
+    /// deletion happens only if the user confirms.
     pub(super) fn send_previewed(
         &mut self,
         wire: WireRequest,
         draft: Option<UserDraft>,
     ) -> Vec<Effect> {
+        if let Some(pending) = self.pending_rewind.take() {
+            return self.open_rewind_confirm(PendingRewind {
+                wire: Some(wire),
+                draft,
+                edited: true,
+                ..pending
+            });
+        }
         match self.prepare_edited_send(wire, draft) {
             Some(prepared) => {
                 self.pending_send = Some(prepared);

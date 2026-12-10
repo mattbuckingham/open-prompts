@@ -39,6 +39,8 @@ enum ScreenOutcome {
     Text(TextPurpose, String),
     /// Perform a confirmed destructive action.
     Confirmed(ConfirmKind),
+    /// Leave a confirmation without doing anything.
+    CancelConfirm(ConfirmKind),
     /// Save the params editor's validated contents.
     Params(ParamsEdits),
     /// Send the preview's edited body once.
@@ -246,7 +248,7 @@ impl App {
             },
             Screen::Confirm(confirm) => match confirm.handle_key(key) {
                 None => ScreenOutcome::Keep,
-                Some(ConfirmEvent::Cancel) => ScreenOutcome::Close,
+                Some(ConfirmEvent::Cancel) => ScreenOutcome::CancelConfirm(confirm.kind()),
                 Some(ConfirmEvent::Confirmed) => ScreenOutcome::Confirmed(confirm.kind()),
             },
             Screen::Params(editor) => match editor.handle_key(key) {
@@ -287,6 +289,9 @@ impl App {
             }
             ScreenOutcome::Close => {
                 self.screen = None;
+                // A preview or another modal closed without sending, so any
+                // rewind it was carrying is abandoned.
+                self.pending_rewind = None;
                 Vec::new()
             }
             ScreenOutcome::Target(purpose, target) => {
@@ -297,8 +302,9 @@ impl App {
                 self.apply_text(purpose, &value);
                 Vec::new()
             }
-            ScreenOutcome::Confirmed(kind) => {
-                self.confirm_action(kind);
+            ScreenOutcome::Confirmed(kind) => self.confirm_action(kind),
+            ScreenOutcome::CancelConfirm(kind) => {
+                self.cancel_confirm(kind);
                 Vec::new()
             }
             ScreenOutcome::Params(edits) => {
@@ -330,14 +336,19 @@ impl App {
             Action::Quit => vec![Effect::Quit],
             Action::ToggleHelp => self.toggle_help(),
             Action::ToggleRawView => self.toggle_raw_view(),
-            Action::ScrollUp
-            | Action::ScrollDown
-            | Action::ScrollPageUp
+            Action::ScrollPageUp
             | Action::ScrollPageDown
             | Action::ScrollTop
             | Action::ScrollBottom => self.scroll(action),
             Action::FocusNext => self.focus_next(),
             Action::FocusSearch => self.focus_search(),
+            Action::SelectPreviousMessage => self.select_previous_message(),
+            Action::SelectNextMessage => self.select_next_message(),
+            Action::EditMessage => self.edit_selected_message(),
+            Action::RegenerateMessage => self.regenerate_selected_message(),
+            Action::DeleteMessage => self.delete_selected_message(),
+            Action::CopyMessage => self.copy_selected_message(),
+            Action::ShowMessageExchange => self.show_selected_exchange(),
             Action::NewChat => self.open_picker(PickerPurpose::NewChat),
             Action::ChangeTarget => self.open_picker(PickerPurpose::ChangeTarget),
             Action::RenameChat => self.open_rename(),
@@ -385,21 +396,9 @@ impl App {
         Vec::new()
     }
 
-    /// Move the conversation by one of the six scroll actions.
+    /// Move the conversation by one of the four scroll actions.
     fn scroll(&mut self, action: Action) -> Vec<Effect> {
         match action {
-            Action::ScrollUp => {
-                self.scroll_back = self
-                    .scroll_back
-                    .saturating_add(1)
-                    .min(self.max_scroll_back());
-            }
-            Action::ScrollDown => {
-                self.scroll_back = self
-                    .scroll_back
-                    .min(self.max_scroll_back())
-                    .saturating_sub(1);
-            }
             Action::ScrollPageUp => {
                 self.scroll_back = self
                     .scroll_back
@@ -437,8 +436,11 @@ impl App {
         }
     }
 
-    /// Cancel the open chat's running reply.
+    /// Cancel an edit first, or stop the open chat's running reply.
     fn stop_send(&mut self) -> Vec<Effect> {
+        if self.edit.is_some() {
+            return self.cancel_edit();
+        }
         if let Some(conversation) = &self.conversation {
             self.generations.cancel(conversation.chat.id);
         }

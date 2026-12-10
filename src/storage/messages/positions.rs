@@ -6,7 +6,8 @@
 use rusqlite::{OptionalExtension, named_params, params};
 
 use super::MessageId;
-use crate::storage::{ChatId, Result, StorageError, Store, now_millis};
+use super::writes::insert_message;
+use crate::storage::{ChatId, NewMessage, Result, StorageError, Store, now_millis};
 
 impl Store {
     /// Count the messages after `position`, used by the rewind confirmation.
@@ -30,6 +31,34 @@ impl Store {
             params![chat_id, position],
         )?;
         if removed > 0 {
+            tx.execute(
+                "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
+                params![chat_id, now_millis()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    /// Delete the message at `position` and every later message, then append
+    /// `replacement` at that position when one is given.
+    ///
+    /// Used by rewind and regenerate. It runs in one transaction so a failure
+    /// cannot leave the chat with the tail deleted but no replacement.
+    pub fn rewind_from(
+        &mut self,
+        chat_id: ChatId,
+        position: i64,
+        replacement: Option<&NewMessage>,
+    ) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let removed = tx.execute(
+            "DELETE FROM messages WHERE chat_id = ?1 AND position >= ?2",
+            params![chat_id, position],
+        )?;
+        if let Some(new) = replacement {
+            insert_message(&tx, chat_id, new)?;
+        } else if removed > 0 {
             tx.execute(
                 "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
                 params![chat_id, now_millis()],
@@ -174,6 +203,37 @@ mod tests {
         assert_eq!(
             messages.iter().map(|m| m.position).collect::<Vec<_>>(),
             vec![0, 1, 2]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rewind_cuts_the_tail_and_keeps_positions_contiguous() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Rewind")?;
+        for text in ["one", "two", "three", "four"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+
+        assert_eq!(store.rewind_from(chat, 1, None)?, 3);
+        let messages = store.messages(chat)?;
+        assert_eq!(
+            messages
+                .iter()
+                .map(|message| message.content.as_str())
+                .collect::<Vec<_>>(),
+            vec!["one"]
+        );
+
+        let replacement = NewMessage::user("edited two".to_string());
+        assert_eq!(store.rewind_from(chat, 1, Some(&replacement))?, 0);
+        let messages = store.messages(chat)?;
+        assert_eq!(
+            messages
+                .iter()
+                .map(|message| (message.position, message.content.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(0, "one"), (1, "edited two")]
         );
         Ok(())
     }

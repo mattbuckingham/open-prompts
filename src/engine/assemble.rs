@@ -72,6 +72,21 @@ pub fn assemble_request(
     chat: &Chat,
     draft: Option<&UserDraft>,
 ) -> Result<WireRequest, SendBlocked> {
+    let messages = store.messages(chat.id)?;
+    assemble_request_from_messages(config, chat, &messages, draft)
+}
+
+/// Build a request from an explicit history.
+///
+/// `assemble_request` reads the store and calls this with the result. The TUI
+/// uses it to validate a rewind before deleting anything: the history it passes
+/// is the one the send will leave behind. Nothing else may bypass the store.
+pub(crate) fn assemble_request_from_messages(
+    config: &Config,
+    chat: &Chat,
+    messages: &[Message],
+    draft: Option<&UserDraft>,
+) -> Result<WireRequest, SendBlocked> {
     let provider =
         config
             .providers
@@ -82,7 +97,7 @@ pub fn assemble_request(
     let adapter = providers::adapter_for(provider.provider_type);
 
     let system = read_system_prompt(chat)?;
-    let mut turns = turns_for(chat, store)?;
+    let mut turns = turns_for(chat, messages);
     if let Some(draft) = draft {
         turns.push(draft_turn(draft));
     }
@@ -135,17 +150,16 @@ fn read_system_prompt(chat: &Chat) -> Result<Option<String>, SendBlocked> {
     }
 }
 
-/// Every stored message in order, skipping error replies.
-fn turns_for(chat: &Chat, store: &Store) -> Result<Vec<Turn>, SendBlocked> {
-    let messages = store.messages(chat.id)?;
+/// Every message in order, skipping error replies.
+fn turns_for(chat: &Chat, messages: &[Message]) -> Vec<Turn> {
     let mut turns = Vec::with_capacity(messages.len());
     for message in messages {
         if message.status == MessageStatus::Error {
             continue;
         }
-        turns.push(turn_for(chat, &message));
+        turns.push(turn_for(chat, message));
     }
-    Ok(turns)
+    turns
 }
 
 /// One stored message as a neutral turn.

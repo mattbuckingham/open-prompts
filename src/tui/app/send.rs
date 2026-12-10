@@ -10,11 +10,13 @@ use std::collections::HashMap;
 
 use crate::engine::{self, AppEvent, UserDraft};
 use crate::providers::Accumulator;
-use crate::storage::{Chat, ChatId, ExchangeId, NewExchange, NewMessage};
+use crate::storage::{Chat, ChatId, ExchangeId, NewExchange, NewMessage, Role};
 use crate::wire::WireRequest;
 
 use super::super::effects::Effect;
+use super::super::screens::confirm::RewindAction;
 use super::App;
+use super::rewind::PendingRewind;
 
 /// Everything an effect needs to spawn one send.
 pub(crate) struct PreparedSend {
@@ -31,28 +33,79 @@ pub(crate) struct PreparedSend {
 }
 
 impl App {
-    /// Handle Enter: preview the request first, or send it immediately.
+    /// Handle Enter: save an edited reply, preview the request first, or send
+    /// it immediately. Editing a user message always replaces it through a
+    /// confirmation, so its request is assembled from the history before it.
     pub(super) fn request_send(&mut self) -> Vec<Effect> {
+        if self.editing_role() == Some(Role::Assistant) {
+            return self.save_assistant_edit();
+        }
         let Some((chat, draft)) = self.current_draft() else {
             return Vec::new();
         };
-        if !self.preview_enabled(&chat) {
+        let rewind = self
+            .edit
+            .filter(|edit| edit.chat_id == chat.id && edit.role == Role::User)
+            .map(|edit| edit.position);
+        let preview = self.preview_enabled(&chat);
+        if rewind.is_none() && !preview {
             return vec![Effect::Send];
         }
-        match engine::assemble_request(&self.config, &self.store, &chat, Some(&draft)) {
-            Ok(wire) => {
-                self.open_preview(&chat, wire, Some(draft));
-                Vec::new()
-            }
+
+        let wire = match self.assemble_for_send(&chat, Some(&draft), rewind) {
+            Ok(wire) => wire,
             Err(error) => {
-                self.set_status(error.to_string());
-                Vec::new()
+                self.set_status(error);
+                return Vec::new();
             }
+        };
+        let Some(position) = rewind else {
+            self.open_preview(&chat, wire, Some(draft));
+            return Vec::new();
+        };
+        if preview {
+            self.pending_rewind = Some(PendingRewind {
+                action: RewindAction::ReplaceUser,
+                chat: chat.clone(),
+                position,
+                draft: Some(draft.clone()),
+                wire: None,
+                edited: true,
+            });
+            self.open_preview(&chat, wire, Some(draft));
+            Vec::new()
+        } else {
+            self.open_rewind_confirm(PendingRewind {
+                action: RewindAction::ReplaceUser,
+                chat,
+                position,
+                draft: Some(draft),
+                wire: Some(wire),
+                edited: false,
+            })
         }
     }
 
+    /// Assemble the request from the history the send will leave behind.
+    pub(super) fn assemble_for_send(
+        &self,
+        chat: &Chat,
+        draft: Option<&UserDraft>,
+        rewind: Option<i64>,
+    ) -> Result<WireRequest, String> {
+        let messages = match rewind {
+            Some(position) => self.messages_before(chat.id, position)?,
+            None => self
+                .store
+                .messages(chat.id)
+                .map_err(|error| format!("Cannot read the messages: {error}"))?,
+        };
+        engine::assemble_request_from_messages(&self.config, chat, &messages, draft)
+            .map_err(|error| error.to_string())
+    }
+
     /// Whether this chat asks for the request preview before sending.
-    fn preview_enabled(&self, chat: &Chat) -> bool {
+    pub(super) fn preview_enabled(&self, chat: &Chat) -> bool {
         chat.preview_before_send
             .unwrap_or(self.config.settings.preview_before_send)
     }
@@ -92,7 +145,7 @@ impl App {
                 return None;
             }
         };
-        self.finish_send(&chat, Some(&draft), wire, false)
+        self.finish_send(&chat, Some(&draft), wire, false, None)
     }
 
     /// Send the body the user reviewed in the preview, once.
@@ -110,26 +163,25 @@ impl App {
             self.set_status("This chat is already replying; Esc stops it".to_string());
             return None;
         }
-        self.finish_send(&chat, draft.as_ref(), wire, true)
+        self.finish_send(&chat, draft.as_ref(), wire, true, None)
     }
 
     /// Save the user turn, start the exchange and render the body to send.
-    fn finish_send(
+    ///
+    /// With `rewind`, first delete the message at `position` and everything
+    /// after it, optionally appending `draft` as the replacement, in one
+    /// transaction. The wire must already have been assembled from the history
+    /// before the cut.
+    pub(super) fn finish_send(
         &mut self,
         chat: &Chat,
         draft: Option<&UserDraft>,
         wire: WireRequest,
         edited: bool,
+        rewind: Option<i64>,
     ) -> Option<PreparedSend> {
-        if let Some(draft) = draft {
-            if let Err(error) = self
-                .store
-                .append_message(chat.id, &NewMessage::user(draft.text.clone()))
-            {
-                self.set_status(format!("Cannot save the message: {error}"));
-                return None;
-            }
-            self.prompt = super::new_prompt();
+        if !self.write_turn(chat, draft, rewind) {
+            return None;
         }
         self.status = None;
         self.reload_open_messages();
@@ -153,6 +205,36 @@ impl App {
             accumulator: crate::providers::adapter_for(provider.provider_type).new_accumulator(),
             exchange_id,
         })
+    }
+
+    /// Save the new turn, or replace the tail from `rewind`, before sending.
+    fn write_turn(&mut self, chat: &Chat, draft: Option<&UserDraft>, rewind: Option<i64>) -> bool {
+        if let Some(position) = rewind {
+            let replacement = draft.map(|draft| NewMessage::user(draft.text.clone()));
+            if let Err(error) = self
+                .store
+                .rewind_from(chat.id, position, replacement.as_ref())
+            {
+                self.set_status(format!("Cannot rewrite the history: {error}"));
+                return false;
+            }
+            self.prompt = super::new_prompt();
+            self.edit = None;
+            self.pending_rewind = None;
+            self.selected_message = None;
+            // The deleted turns may have cached renderings of their own.
+            self.clear_render_cache();
+        } else if let Some(draft) = draft {
+            if let Err(error) = self
+                .store
+                .append_message(chat.id, &NewMessage::user(draft.text.clone()))
+            {
+                self.set_status(format!("Cannot save the message: {error}"));
+                return false;
+            }
+            self.prompt = super::new_prompt();
+        }
+        true
     }
 
     /// Record the exchange row before the send starts.
@@ -246,16 +328,27 @@ impl App {
     }
 
     /// Re-read the open chat's messages after the store changed.
-    fn reload_open_messages(&mut self) {
+    pub(super) fn reload_open_messages(&mut self) {
         let Some(chat_id) = self.conversation.as_ref().map(|c| c.chat.id) else {
             return;
         };
         match self.store.messages(chat_id) {
             Ok(messages) => {
+                if self
+                    .selected_message
+                    .is_some_and(|id| !messages.iter().any(|message| message.id == id))
+                {
+                    self.selected_message = None;
+                }
+                if self.edit.is_some_and(|edit| {
+                    !messages.iter().any(|message| message.id == edit.message_id)
+                }) {
+                    self.edit = None;
+                    self.prompt = super::new_prompt();
+                }
                 if let Some(conversation) = &mut self.conversation {
                     conversation.messages = messages;
                 }
-                self.clear_render_cache();
                 self.needs_redraw = true;
             }
             Err(error) => self.set_status(format!("Cannot load the messages: {error}")),

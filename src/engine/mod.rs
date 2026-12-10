@@ -10,6 +10,7 @@ mod models;
 mod secrets;
 mod send;
 
+pub(crate) use assemble::assemble_request_from_messages;
 pub use assemble::{DraftImage, SendBlocked, UserDraft, assemble_request};
 pub use models::{ModelListError, list_models};
 pub use secrets::secrets_for;
