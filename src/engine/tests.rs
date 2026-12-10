@@ -138,12 +138,15 @@ fn deepseek_assembles_the_documented_openai_request() -> Result<(), Box<dyn Erro
     std::fs::write(&prompt_path, "You are terse.")?;
 
     let mut config = Config::with_defaults(directory.path());
-    let params = config
+    let deepseek = config
         .providers
         .get("deepseek")
-        .ok_or("the built-in deepseek provider is missing")?
-        .default_params
-        .clone();
+        .ok_or("the built-in deepseek provider is missing")?;
+    let params = deepseek.default_params.clone();
+    let model = deepseek
+        .default_model
+        .clone()
+        .ok_or("the built-in deepseek provider has no default_model")?;
     let provider = config
         .providers
         .get_mut("deepseek")
@@ -152,7 +155,7 @@ fn deepseek_assembles_the_documented_openai_request() -> Result<(), Box<dyn Erro
     provider.api_key_env = None;
 
     let mut store = Store::open_in_memory()?;
-    let mut chat = chat_for(&mut store, "deepseek", "deepseek-flash");
+    let mut chat = chat_for(&mut store, "deepseek", &model);
     chat.prompt_path = Some(prompt_path);
     chat.params = params;
 
