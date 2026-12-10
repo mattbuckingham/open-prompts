@@ -803,6 +803,9 @@ const DEFAULT_PROMPT: &str = "You are a helpful assistant.\n";
 
 /// Write the commented starter config and a `default.md` system prompt.
 ///
+/// This performs blocking file I/O, so callers on the async runtime (the CLI's
+/// `init` in T11) must run it under `spawn_blocking`.
+///
 /// The config file is created with mode 0600 on Unix and is never replaced
 /// unless `force` is set. `default.md` is created only when missing, so `init`
 /// cannot throw away a prompt the user has edited.
@@ -1128,6 +1131,8 @@ default_model = "gpt-6.2-sol"
         assert!(!is_openai_cloud("https://api.openai.com.example/v1"));
         assert!(!is_openai_cloud("https://example.test/v1"));
         assert!(!is_openai_cloud("api.openai.com"));
+        assert!(!is_openai_cloud("https://"));
+        assert!(!is_openai_cloud("https://[::1]:443/v1"));
     }
 
     #[test]
