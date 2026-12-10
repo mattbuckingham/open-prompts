@@ -12,8 +12,8 @@ use super::{Chat, ChatId, Message, Result};
 ///
 /// Headers are deliberately omitted: chat headers can carry credentials, and
 /// the key-masking rule wins over JSON "full fidelity". Params are included,
-/// but any occurrence of a header value is replaced so a duplicated secret
-/// cannot slip out through a param.
+/// but any credential-looking header value that appears in them is replaced so
+/// a duplicated secret cannot slip out through a param.
 #[derive(serde::Serialize)]
 struct JsonChat<'a> {
     id: ChatId,
@@ -120,17 +120,31 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
     Ok(serde_json::to_string_pretty(&export)?)
 }
 
-/// Clone the params, replacing any header value that appears inside them.
+/// Clone the params, replacing credential-looking header values inside them.
 fn redacted_params(chat: &Chat) -> Value {
     let mut params = Value::Object(chat.params.clone());
     let secrets = chat
         .headers
-        .values()
-        .filter(|value| !value.is_empty())
-        .cloned()
+        .iter()
+        .filter(|(name, value)| is_secret_header(name) && !value.is_empty())
+        .map(|(_, value)| value.clone())
         .collect::<Vec<_>>();
     redact_header_values(&mut params, &secrets);
     params
+}
+
+/// Whether a header name usually carries a credential.
+fn is_secret_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "authorization"
+        || name == "proxy-authorization"
+        || name == "cookie"
+        || name.contains("api-key")
+        || name.contains("apikey")
+        || name.contains("token")
+        || name.contains("secret")
+        || name.contains("password")
+        || name.ends_with("-key")
 }
 
 /// Walk a JSON value and replace every occurrence of a header value.
@@ -186,10 +200,13 @@ mod tests {
         new.params.insert("temperature".to_string(), json!(0.2));
         new.params
             .insert("token".to_string(), json!("Bearer test-secret"));
+        new.params.insert("tenant".to_string(), json!("acme"));
         new.headers.insert(
             "authorization".to_string(),
             "Bearer test-secret".to_string(),
         );
+        new.headers
+            .insert("x-tenant".to_string(), "acme".to_string());
         let chat_id = store.create_chat(&new)?;
         let user =
             store.append_message(chat_id, &NewMessage::user("Where should I go?".to_string()))?;
@@ -264,6 +281,7 @@ mod tests {
         assert_eq!(parsed["chat"]["title"], "Trip plan");
         assert_eq!(parsed["chat"]["params"]["temperature"], 0.2);
         assert_eq!(parsed["chat"]["params"]["token"], "[redacted]");
+        assert_eq!(parsed["chat"]["params"]["tenant"], "acme");
         assert!(parsed["chat"].get("headers").is_none());
         assert_eq!(parsed["prompt_contents"], "# Be terse\n");
         assert_eq!(parsed["messages"][0]["role"], "user");

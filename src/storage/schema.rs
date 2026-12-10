@@ -21,6 +21,8 @@ pub const MIGRATIONS: &[&str] = &[
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
+    -- list_chats adds id DESC as a tiebreaker; the index itself matches
+    -- ARCHITECTURE §4.
     CREATE INDEX idx_chats_order ON chats(pinned DESC, updated_at DESC);
 
     CREATE TABLE messages (

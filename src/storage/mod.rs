@@ -430,6 +430,14 @@ mod tests {
             width: Some(1),
             height: Some(1),
         })?;
+        store.record_attachment(&crate::storage::Attachment {
+            sha256: "c".repeat(64),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 3,
+            width: Some(1),
+            height: Some(1),
+        })?;
         let attachments = temp.path().join("attachments");
         fs::create_dir(&attachments)?;
         fs::write(attachments.join(format!("{}.png", "a".repeat(64))), b"one")?;
@@ -440,13 +448,17 @@ mod tests {
         assert_eq!(
             report,
             VacuumReport {
-                removed_rows: 1,
+                removed_rows: 2,
                 removed_files: 1,
                 failed_files: 0
             }
         );
         assert!(attachments.join(format!("{}.png", "a".repeat(64))).exists());
         assert!(!attachments.join(format!("{}.png", "b".repeat(64))).exists());
+        let rows: i64 = store
+            .conn
+            .query_row("SELECT COUNT(*) FROM attachments", [], |row| row.get(0))?;
+        assert_eq!(rows, 1);
         Ok(())
     }
 }

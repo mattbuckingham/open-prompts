@@ -274,6 +274,9 @@ impl Store {
     }
 
     /// Load one message with its images, or `None` when it does not exist.
+    ///
+    /// A corrupt stored enum or JSON value returns an error rather than being
+    /// skipped, so the caller does not silently lose a message.
     pub fn message(&self, id: MessageId) -> Result<Option<Message>> {
         let raw = self
             .conn
@@ -296,6 +299,9 @@ impl Store {
         }
     }
     /// Load a chat's messages in position order, with their images.
+    ///
+    /// A corrupt stored enum or JSON value returns an error rather than being
+    /// skipped, so the caller does not silently lose a message.
     pub fn messages(&self, chat_id: ChatId) -> Result<Vec<Message>> {
         let mut statement = self.conn.prepare(
             "SELECT id, chat_id, position, role, content, provider, model, native,
