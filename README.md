@@ -9,8 +9,9 @@ exchange, and rewind to any message to edit it and get a new reply.
 > Stack: **Rust** · ratatui · tokio · reqwest (rustls) · SQLite (bundled) · released with cargo-dist.
 > (An earlier Python + Textual plan is superseded.)
 >
-> Status: planning. The app is built task by task by AI coding agents (OpenCode) following
-> the docs below.
+> Status: in development. The core library, CLI and the first TUI tasks (T1–T16) are merged;
+> request control, history editing, images and the release follow. The app is built task by
+> task by AI coding agents (OpenCode) following the docs below.
 
 ## Docs for agents
 
@@ -21,7 +22,7 @@ exchange, and rewind to any message to edit it and get a new reply.
 | [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md) | Features F1–F11 with acceptance criteria |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Modules, schema, request assembly, streaming, event loop, testing, release |
 | [`docs/PROVIDERS.md`](docs/PROVIDERS.md) | Raw HTTP formats, SSE shapes, image formats, model IDs (verified 2026-12-09) |
-| [`docs/TASKS.md`](docs/TASKS.md) | 24 ordered tasks in 5 milestones, one PR each |
+| [`docs/TASKS.md`](docs/TASKS.md) | Ordered tasks in 5 milestones plus cleanup tasks, one PR each, with a Done log |
 
 ## Using these docs with OpenCode
 
