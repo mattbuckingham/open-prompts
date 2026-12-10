@@ -30,8 +30,9 @@ use clap::Parser;
 async fn main() -> anyhow::Result<()> {
     cli::Cli::parse();
 
-    // Reading the files is blocking work, so keep it off the async runtime.
-    // TODO(T12): keep the loaded configuration when the TUI starts.
+    // Reading the files is blocking work, so keep it off the async runtime. The
+    // result is validated now and deliberately dropped; T12 keeps it once the
+    // TUI starts.
     let _config = tokio::task::spawn_blocking(load_configuration)
         .await
         .context("waiting for the configuration to load")??;
