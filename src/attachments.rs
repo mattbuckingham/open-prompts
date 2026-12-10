@@ -134,6 +134,18 @@ pub enum AttachmentError {
         /// The path that is already occupied.
         path: PathBuf,
     },
+    /// The source changed while it was being imported.
+    #[error("image `{}` changed while it was being imported", path.display())]
+    SourceChanged {
+        /// The source that changed.
+        path: PathBuf,
+    },
+    /// A stored file no longer matches the hash in its name.
+    #[error("stored attachment `{}` does not match its hash", path.display())]
+    Corrupt {
+        /// The stored file that failed verification.
+        path: PathBuf,
+    },
     /// The copied file could not be written.
     #[error("cannot write attachment `{}`: {source}", path.display())]
     Write {
@@ -200,6 +212,18 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     })?;
     let stored = attachments_dir.join(format!("{sha256}.{}", format.ext()));
     write_once(&stored, source)?;
+    // The source could have changed between the hash pass and the copy.
+    // Verify the bytes that are actually stored under the content address.
+    let stored_hash = hash_file(&stored).map_err(|source| AttachmentError::Read {
+        path: stored.clone(),
+        source,
+    })?;
+    if stored_hash != sha256 {
+        let _ = fs::remove_file(&stored);
+        return Err(AttachmentError::SourceChanged {
+            path: source.to_path_buf(),
+        });
+    }
 
     Ok(ImportedImage {
         sha256,
@@ -244,6 +268,21 @@ fn hash_and_header(path: &Path) -> Result<(String, Vec<u8>, u64), AttachmentErro
     Ok((hex_digest(&hasher.finalize()), header, total))
 }
 
+/// Hash a file in fixed-size chunks.
+fn hash_file(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex_digest(&hasher.finalize()))
+}
+
 /// Read a stored image by hash and extension.
 ///
 /// The hash must be 64 lowercase hex characters and the extension must be one
@@ -260,7 +299,11 @@ pub fn load(attachments_dir: &Path, sha256: &str, ext: &str) -> Result<Vec<u8>, 
         });
     }
     let path = attachments_dir.join(format!("{sha256}.{}", format.ext()));
-    fs::read(&path).map_err(|source| read_error(path, source))
+    let bytes = fs::read(&path).map_err(|source| read_error(path.clone(), source))?;
+    if hex_digest(&Sha256::digest(&bytes)) != sha256 {
+        return Err(AttachmentError::Corrupt { path });
+    }
+    Ok(bytes)
 }
 
 /// Detect the image format from its leading bytes.
@@ -629,6 +672,50 @@ mod tests {
         assert!(
             fs::symlink_metadata(&stored)?.file_type().is_symlink(),
             "the import replaced the symlink"
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_symlink_to_matching_bytes() -> Result<(), Box<dyn Error>> {
+        use std::os::unix::fs::symlink;
+
+        let directory = store()?;
+        let data = fs::read(fixture("tiny.png"))?;
+        let real = directory.path().join("real.png");
+        fs::write(&real, &data)?;
+        let stored = directory.path().join(format!("{}.png", sha256_hex(&data)));
+        symlink(&real, &stored)?;
+
+        let error = match import(&fixture("tiny.png"), directory.path()) {
+            Ok(_) => panic!("a symlink should be reported"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::NotRegularFile { ref path } if path == &stored),
+            "unexpected error: {error}"
+        );
+        assert!(fs::symlink_metadata(&stored)?.file_type().is_symlink());
+        Ok(())
+    }
+
+    #[test]
+    fn load_rejects_a_stored_file_that_does_not_match_its_hash() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let hash = "c".repeat(64);
+        let stored = directory.path().join(format!("{hash}.png"));
+        fs::write(&stored, b"tampered")?;
+
+        let error = match load(directory.path(), &hash, "png") {
+            Ok(_) => panic!("a mismatched stored file should fail"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::Corrupt { ref path } if path == &stored),
+            "unexpected error: {error}"
         );
         Ok(())
     }
