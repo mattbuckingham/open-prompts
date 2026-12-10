@@ -281,6 +281,64 @@ fn an_unknown_block_type_is_kept_as_its_start_object() {
 }
 
 #[test]
+fn a_signature_delta_creates_the_field_when_the_start_omits_it() {
+    let stream = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,",
+        "\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n",
+        "\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,",
+        "\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig\"}}\n",
+        "\n",
+    );
+
+    let (events, finished) = run(stream);
+
+    assert!(events.is_empty());
+    assert_eq!(
+        finished.native,
+        Some(json!([{"type": "thinking", "thinking": "", "signature": "sig"}]))
+    );
+}
+
+#[test]
+fn usage_without_token_counts_is_not_reported() {
+    let stream = concat!(
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{},\"usage\":{}}\n",
+        "\n",
+    );
+
+    let (events, finished) = run(stream);
+
+    assert!(events.is_empty());
+    assert_eq!(finished.usage, Usage::default());
+}
+
+#[test]
+fn a_repeated_stop_reason_is_reported_once() {
+    let stream = concat!(
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n",
+        "\n",
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n",
+        "\n",
+    );
+
+    let (events, _) = run(stream);
+
+    assert_eq!(
+        events,
+        vec![StreamEvent::Stop {
+            reason: "end_turn".to_string(),
+            details: None,
+        }]
+    );
+}
+
+#[test]
 fn an_error_event_is_returned_verbatim() {
     let (events, finished) = run(ERROR_STREAM);
 

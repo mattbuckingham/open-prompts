@@ -22,9 +22,10 @@ const MODELS_PATH: &str = "v1/models?limit=1000";
 /// Body fields the app writes; chat params may not replace them.
 ///
 /// `max_tokens` is deliberately absent: the API requires it, but its value is
-/// a chat param (the provider default supplies `16000`). `temperature`,
-/// `tools`, `metadata` and every other optional field are chat params too, so
-/// they stay under the user's control (ARCHITECTURE §6).
+/// a chat param. New chats copy the provider's `default_params` (which include
+/// `max_tokens`), and the engine deep-merges the chat's params over this body
+/// (ARCHITECTURE §6). `temperature`, `tools`, `metadata` and every other
+/// optional field are chat params too, so they stay under the user's control.
 const RESERVED_BODY_KEYS: &[&str] = &["model", "messages", "system", "stream"];
 
 /// The Anthropic Messages API adapter.
@@ -166,6 +167,8 @@ pub struct AnthropicAccumulator {
     stop_reason: Option<String>,
     /// The stop details sent with that reason, when there are any.
     stop_details: Option<Value>,
+    /// Whether `Stop` has been reported, so a repeated delta cannot emit it twice.
+    stop_reported: bool,
 }
 
 impl AnthropicAccumulator {
@@ -288,13 +291,19 @@ impl AnthropicAccumulator {
         }
 
         let mut events = Vec::new();
-        if data.get("usage").is_some() {
+        // A usage object with no counts would show an empty usage line.
+        if self.input_tokens.is_some() || self.output_tokens.is_some() {
             events.push(StreamEvent::Usage {
                 input_tokens: self.input_tokens,
                 output_tokens: self.output_tokens,
             });
         }
-        if let Some(reason) = &self.stop_reason {
+        // Anthropic sends one `message_delta`, but a repeated frame must not
+        // report the same stop twice.
+        if let Some(reason) = &self.stop_reason
+            && !self.stop_reported
+        {
+            self.stop_reported = true;
             events.push(StreamEvent::Stop {
                 reason: reason.clone(),
                 details: self.stop_details.clone(),
