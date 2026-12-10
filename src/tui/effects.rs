@@ -1,7 +1,9 @@
 //! Performs the effects returned by `App::update`.
 //!
-//! This is where generation and model-list tasks are spawned, files are
-//! exported and the editor runs. It must not render.
+//! This is where background work is spawned: model lists, exports and later
+//! generation sends. It must not render or block the UI loop.
+
+use std::path::PathBuf;
 
 use tokio::sync::mpsc;
 
@@ -9,9 +11,24 @@ use crate::engine::{self, ModelListError};
 use crate::storage::ChatId;
 
 use super::app::App;
+use super::app::export;
 
-/// A finished live model-list request.
-pub(crate) type ModelUpdate = (String, Result<Vec<String>, ModelListError>);
+/// A finished background job, delivered back to the UI loop.
+#[derive(Debug)]
+pub(crate) enum UiEvent {
+    /// One provider's live model list.
+    Models {
+        /// The provider that was asked.
+        provider: String,
+        /// Its models or its error.
+        result: Result<Vec<String>, ModelListError>,
+    },
+    /// A finished chat export.
+    Exported {
+        /// The two written paths, or the error to show.
+        result: Result<(PathBuf, PathBuf), String>,
+    },
+}
 
 /// Work that must happen outside the `App::update` state change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,19 +40,19 @@ pub(crate) enum Effect {
         /// The configured provider to ask.
         provider: String,
     },
-    /// Write the chat to Markdown and JSON.
+    /// Write the chat to Markdown and JSON without blocking the UI.
     ExportChat {
         /// The chat to export.
         chat_id: ChatId,
     },
 }
 
-/// What effects need: a shared HTTP client and a way to report model lists.
+/// What effects need: a shared HTTP client and a way to report back.
 pub(crate) struct Context {
     /// The one client every request uses.
     pub(crate) client: reqwest::Client,
-    /// Sends a finished model list back to the UI loop.
-    pub(crate) events: mpsc::UnboundedSender<ModelUpdate>,
+    /// Sends a finished background job to the UI loop.
+    pub(crate) events: mpsc::UnboundedSender<UiEvent>,
 }
 
 /// Apply `effects` in order.
@@ -43,18 +60,40 @@ pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
     for effect in effects {
         match effect {
             Effect::Quit => app.should_quit = true,
-            Effect::ExportChat { chat_id } => app.export_chat(chat_id),
-            Effect::ListModels { provider } => {
-                let Some(config) = app.config().providers.get(&provider).cloned() else {
-                    continue;
-                };
-                let client = context.client.clone();
-                let events = context.events.clone();
-                tokio::spawn(async move {
-                    let result = engine::list_models(&client, &config).await;
-                    let _ = events.send((provider, result));
-                });
-            }
+            Effect::ExportChat { chat_id } => start_export(app, context, chat_id),
+            Effect::ListModels { provider } => start_model_list(app, context, provider),
         }
     }
+}
+
+/// Load the chat on the UI loop, then write its files on a blocking thread.
+fn start_export(app: &mut App, context: &Context, chat_id: ChatId) {
+    let payload = match app.export_payload(chat_id) {
+        Ok(payload) => payload,
+        Err(error) => {
+            app.set_status(error);
+            return;
+        }
+    };
+    let data_dir = app.data_dir().to_path_buf();
+    let events = context.events.clone();
+    tokio::spawn(async move {
+        let result = tokio::task::spawn_blocking(move || export::write(payload, &data_dir))
+            .await
+            .unwrap_or_else(|error| Err(format!("Export task failed: {error}")));
+        let _ = events.send(UiEvent::Exported { result });
+    });
+}
+
+/// Fetch one provider's models in the background.
+fn start_model_list(app: &App, context: &Context, provider: String) {
+    let Some(config) = app.config().providers.get(&provider).cloned() else {
+        return;
+    };
+    let client = context.client.clone();
+    let events = context.events.clone();
+    tokio::spawn(async move {
+        let result = engine::list_models(&client, &config).await;
+        let _ = events.send(UiEvent::Models { provider, result });
+    });
 }

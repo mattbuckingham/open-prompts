@@ -115,13 +115,13 @@ async fn event_loop(
     app.set_screen_height(terminal.size()?.height);
     let mut events = EventStream::new();
 
-    // Model-list tasks report through this channel; one shared client serves
-    // them and, later, generation tasks.
+    // Background jobs report through this channel; one shared client serves
+    // model lists and, later, generation tasks.
     let client = engine::new_client().map_err(io::Error::other)?;
-    let (model_sender, mut model_updates) = tokio::sync::mpsc::unbounded_channel();
+    let (ui_sender, mut ui_events) = tokio::sync::mpsc::unbounded_channel();
     let context = effects::Context {
         client,
-        events: model_sender,
+        events: ui_sender,
     };
 
     // Draw the first frame now; the periodic tick then only handles pending
@@ -141,8 +141,15 @@ async fn event_loop(
                     break;
                 }
             }
-            Some((provider, result)) = model_updates.recv() => {
-                app.models_loaded(provider, result);
+            Some(event) = ui_events.recv() => {
+                match event {
+                    effects::UiEvent::Models { provider, result } => {
+                        app.models_loaded(provider, result);
+                    }
+                    effects::UiEvent::Exported { result } => {
+                        app.export_finished(result);
+                    }
+                }
             }
             _ = redraw.tick() => {
                 app.refresh_due_search(std::time::Instant::now());

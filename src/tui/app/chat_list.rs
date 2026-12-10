@@ -236,12 +236,20 @@ impl App {
         };
         let chat_id = chat.id;
         let title = chat.title.clone();
-        let messages = self.store.messages(chat_id).map(|m| m.len()).unwrap_or(0);
-        let exchanges = self
-            .store
-            .list_exchanges(chat_id)
-            .map(|list| list.len())
-            .unwrap_or(0);
+        let messages = match self.store.messages(chat_id) {
+            Ok(messages) => messages.len(),
+            Err(error) => {
+                self.status = Some(format!("Cannot read the chat: {error}"));
+                return;
+            }
+        };
+        let exchanges = match self.store.list_exchanges(chat_id) {
+            Ok(exchanges) => exchanges.len(),
+            Err(error) => {
+                self.status = Some(format!("Cannot read the chat's exchanges: {error}"));
+                return;
+            }
+        };
         self.screen = Some(Screen::Confirm(Confirm::new(
             "Delete chat",
             format!(

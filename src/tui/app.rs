@@ -6,7 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ratatui::text::Text;
 
@@ -20,7 +20,7 @@ use super::screens::model_picker::ModelPicker;
 use super::screens::text_input::TextInput;
 
 mod chat_list;
-mod export;
+pub(crate) mod export;
 mod input;
 mod target;
 
@@ -157,6 +157,17 @@ impl App {
     /// The configuration, for effects that need a provider's URL or headers.
     pub(crate) fn config(&self) -> &Config {
         &self.config
+    }
+
+    /// Where exports are written.
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Show a one-line status and request a redraw.
+    pub(crate) fn set_status(&mut self, status: String) {
+        self.status = Some(status);
+        self.needs_redraw = true;
     }
 
     /// Whether the placeholder help overlay is showing.

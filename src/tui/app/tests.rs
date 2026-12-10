@@ -473,16 +473,17 @@ fn exporting_writes_markdown_and_json() {
     store
         .append_message(chat_id, &NewMessage::user("hello".to_string()))
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
-    let mut app = App::test_app_with(
+    let app = App::test_app_with(
         crate::test_support::test_config("anthropic"),
         store,
         directory.path().to_path_buf(),
     );
 
-    app.export_chat(chat_id);
-
-    let markdown = directory.path().join("exports").join("1-my-chat.md");
-    let json = directory.path().join("exports").join("1-my-chat.json");
+    let payload = app
+        .export_payload(chat_id)
+        .unwrap_or_else(|error| panic!("failed to build the export: {error}"));
+    let (markdown, json) = super::export::write(payload, directory.path())
+        .unwrap_or_else(|error| panic!("failed to write the export: {error}"));
     let markdown_text = std::fs::read_to_string(&markdown)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", markdown.display()));
     let json_text = std::fs::read_to_string(&json)
@@ -490,6 +491,45 @@ fn exporting_writes_markdown_and_json() {
     assert!(markdown_text.contains("My Chat"));
     assert!(markdown_text.contains("hello"));
     assert!(json_text.contains("\"title\": \"My Chat\""));
+}
+
+#[tokio::test]
+async fn the_export_effect_writes_files_and_reports_back() {
+    let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("tempdir: {error}"));
+    let mut store = Store::open_in_memory()
+        .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
+    let chat_id = create_chat(&mut store, "Effect export");
+    let mut app = App::test_app_with(
+        crate::test_support::test_config("anthropic"),
+        store,
+        directory.path().to_path_buf(),
+    );
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let context = effects::Context {
+        client: crate::engine::new_client()
+            .unwrap_or_else(|error| panic!("failed to build the test client: {error}")),
+        events: sender,
+    };
+
+    effects::perform(vec![Effect::ExportChat { chat_id }], &mut app, &context);
+
+    let event = tokio::time::timeout(Duration::from_secs(5), receiver.recv())
+        .await
+        .unwrap_or_else(|_| panic!("the export task did not report back"))
+        .unwrap_or_else(|| panic!("the export channel closed"));
+    match event {
+        effects::UiEvent::Exported { result } => {
+            result.unwrap_or_else(|error| panic!("the export failed: {error}"));
+        }
+        effects::UiEvent::Models { .. } => panic!("the export task sent the wrong event"),
+    }
+    assert!(
+        directory
+            .path()
+            .join("exports")
+            .join("1-effect-export.md")
+            .exists()
+    );
 }
 
 #[test]
