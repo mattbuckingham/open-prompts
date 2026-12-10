@@ -20,14 +20,16 @@ const MESSAGES_PATH: &str = "v1/messages";
 /// Models endpoint, including the page size from docs/PROVIDERS.md.
 const MODELS_PATH: &str = "v1/models?limit=1000";
 /// Body fields the app writes; chat params may not replace them.
+///
+/// `max_tokens` is deliberately absent: the API requires it, but its value is
+/// a chat param (the provider default supplies `16000`). `temperature`,
+/// `tools`, `metadata` and every other optional field are chat params too, so
+/// they stay under the user's control (ARCHITECTURE §6).
 const RESERVED_BODY_KEYS: &[&str] = &["model", "messages", "system", "stream"];
 
 /// The Anthropic Messages API adapter.
 #[derive(Debug, Clone, Copy)]
 pub struct AnthropicAdapter;
-
-/// The adapter instance returned by [`super::adapter_for`].
-pub static ANTHROPIC: AnthropicAdapter = AnthropicAdapter;
 
 impl Adapter for AnthropicAdapter {
     fn reserved_body_keys(&self) -> &'static [&'static str] {
@@ -45,6 +47,8 @@ impl Adapter for AnthropicAdapter {
             "messages".to_string(),
             Value::Array(input.turns.iter().map(message_for).collect()),
         );
+        // v1 only streams (PRODUCT_SPEC F3), so `stream` is app-owned and a
+        // chat param may not replace it.
         body.insert("stream".to_string(), Value::Bool(true));
 
         BuiltRequest {

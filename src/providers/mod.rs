@@ -9,7 +9,7 @@ pub mod openai;
 
 use serde_json::Value;
 
-use crate::config::{ProviderConfig, ProviderType};
+use crate::config::ProviderConfig;
 use crate::sse::SseEvent;
 
 /// Who wrote a turn.
@@ -144,7 +144,8 @@ pub trait Adapter {
 /// Collects one response stream into events and a [`Finished`] value.
 ///
 /// There is one variant per provider type. The OpenAI and Gemini variants
-/// arrive with their adapters in T7 and T8.
+/// arrive with their adapters in T7 and T8, and the `adapter_for` factory is
+/// added then too so it never has an arm without an adapter.
 #[derive(Debug)]
 pub enum Accumulator {
     /// Anthropic Messages API.
@@ -167,17 +168,6 @@ impl Accumulator {
     }
 }
 
-/// The adapter for a provider type.
-pub fn adapter_for(provider_type: ProviderType) -> &'static dyn Adapter {
-    match provider_type {
-        ProviderType::Anthropic => &anthropic::ANTHROPIC,
-        // T7 and T8 add these. Nothing calls `adapter_for` until the engine
-        // (T9), by which time both arms are real.
-        ProviderType::OpenAi => todo!("the OpenAI adapter is added in T7"),
-        ProviderType::Gemini => todo!("the Gemini adapter is added in T8"),
-    }
-}
-
 /// Join a base URL and a path with exactly one slash between them.
 pub(crate) fn join_url(base_url: &str, path: &str) -> String {
     format!(
@@ -189,7 +179,19 @@ pub(crate) fn join_url(base_url: &str, path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::join_url;
+    use serde_json::{Value, json};
+
+    use super::anthropic::AnthropicAdapter;
+    use super::{Adapter, StreamEvent, join_url};
+    use crate::sse::SseEvent;
+
+    fn frame(event: &str, data: Value) -> SseEvent {
+        SseEvent {
+            event: Some(event.to_string()),
+            data: data.to_string(),
+            id: None,
+        }
+    }
 
     #[test]
     fn a_url_join_keeps_exactly_one_slash() {
@@ -204,6 +206,40 @@ mod tests {
         assert_eq!(
             join_url("http://localhost:11434/v1", "chat/completions"),
             "http://localhost:11434/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn the_accumulator_delegates_to_the_anthropic_accumulator() {
+        let mut accumulator = AnthropicAdapter.new_accumulator();
+        let start = frame(
+            "content_block_start",
+            json!({
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            }),
+        );
+        assert!(accumulator.on_sse(&start).is_empty());
+
+        let delta = frame(
+            "content_block_delta",
+            json!({
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "hi"},
+            }),
+        );
+        assert_eq!(
+            accumulator.on_sse(&delta),
+            vec![StreamEvent::TextDelta("hi".to_string())]
+        );
+
+        let finished = accumulator.finish();
+        assert_eq!(finished.text, "hi");
+        assert_eq!(
+            finished.native,
+            Some(json!([{"type": "text", "text": "hi"}]))
         );
     }
 }
