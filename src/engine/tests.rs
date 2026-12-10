@@ -132,6 +132,52 @@ async fn a_missing_prompt_file_blocks_the_send_without_http() -> Result<(), Box<
 }
 
 #[test]
+fn deepseek_assembles_the_documented_openai_request() -> Result<(), Box<dyn Error>> {
+    let directory = TempDir::new()?;
+    let prompt_path = directory.path().join("prompt.md");
+    std::fs::write(&prompt_path, "You are terse.")?;
+
+    let mut config = Config::with_defaults(directory.path());
+    let deepseek = config
+        .providers
+        .get("deepseek")
+        .ok_or("the built-in deepseek provider is missing")?;
+    let params = deepseek.default_params.clone();
+    let model = deepseek
+        .default_model
+        .clone()
+        .ok_or("the built-in deepseek provider has no default_model")?;
+    let provider = config
+        .providers
+        .get_mut("deepseek")
+        .ok_or("the built-in deepseek provider is missing")?;
+    provider.api_key = Some("test-deepseek-key".to_string());
+    provider.api_key_env = None;
+
+    let mut store = Store::open_in_memory()?;
+    let mut chat = chat_for(&mut store, "deepseek", &model);
+    chat.prompt_path = Some(prompt_path);
+    chat.params = params;
+
+    let wire = assemble_request(&config, &store, &chat, None)?;
+
+    assert_eq!(wire.url, "https://api.deepseek.com/chat/completions");
+    assert!(wire.headers.contains(&(
+        "authorization".to_string(),
+        "Bearer test-deepseek-key".to_string()
+    )));
+    assert_eq!(
+        wire.body.pointer("/messages/0"),
+        Some(&json!({"role": "system", "content": "You are terse."}))
+    );
+    assert_eq!(
+        wire.body.pointer("/stream_options/include_usage"),
+        Some(&json!(true))
+    );
+    Ok(())
+}
+
+#[test]
 fn the_system_prompt_goes_in_each_providers_native_field() -> Result<(), Box<dyn Error>> {
     let directory = TempDir::new()?;
     let prompt_path = directory.path().join("prompt.md");

@@ -71,6 +71,18 @@ async fn gemini_image() -> Result<(), Box<dyn Error>> {
     run_live("gemini", true).await
 }
 
+#[tokio::test]
+#[ignore = "live test; set OPEN_PROMPTS_LIVE=1"]
+async fn deepseek_text() -> Result<(), Box<dyn Error>> {
+    run_live("deepseek", false).await
+}
+
+#[tokio::test]
+#[ignore = "live test; set OPEN_PROMPTS_LIVE=1"]
+async fn deepseek_image() -> Result<(), Box<dyn Error>> {
+    run_live("deepseek", true).await
+}
+
 /// Send one text or image request through the real engine.
 async fn run_live(name: &str, image: bool) -> Result<(), Box<dyn Error>> {
     if !live_requested() {

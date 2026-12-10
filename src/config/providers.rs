@@ -23,6 +23,7 @@ pub(super) const SUGGESTED_GEMINI_MODELS: &[&str] = &[
     "gemini-3.5-flash-lite",
     "gemini-3.1-pro-preview",
 ];
+pub(super) const SUGGESTED_DEEPSEEK_MODELS: &[&str] = &["deepseek-flash", "deepseek-v4-pro"];
 
 /// The built-in providers from `docs/PROVIDERS.md`.
 pub(super) fn builtin_providers() -> BTreeMap<String, ProviderConfig> {
@@ -30,6 +31,7 @@ pub(super) fn builtin_providers() -> BTreeMap<String, ProviderConfig> {
     providers.insert("anthropic".to_string(), anthropic_provider());
     providers.insert("openai".to_string(), openai_provider());
     providers.insert("gemini".to_string(), gemini_provider());
+    providers.insert("deepseek".to_string(), deepseek_provider());
     providers.insert("ollama".to_string(), ollama_provider());
     providers
 }
@@ -78,6 +80,26 @@ fn gemini_provider() -> ProviderConfig {
         default_model: Some("gemini-3.8-flash".to_string()),
         models: strings(SUGGESTED_GEMINI_MODELS),
         default_params: Map::new(),
+        headers: BTreeMap::new(),
+        system_role: "system".to_string(),
+        local: false,
+        enabled: true,
+    }
+}
+
+fn deepseek_provider() -> ProviderConfig {
+    ProviderConfig {
+        name: "deepseek".to_string(),
+        // DeepSeek speaks the OpenAI Chat Completions API, so it uses the same
+        // adapter as `openai` (docs/PROVIDERS.md, "DeepSeek").
+        provider_type: ProviderType::OpenAi,
+        api_key: None,
+        api_key_env: Some("DEEPSEEK_API_KEY".to_string()),
+        // No `/v1`: the documented paths are /chat/completions and /models.
+        base_url: "https://api.deepseek.com".to_string(),
+        default_model: Some("deepseek-flash".to_string()),
+        models: strings(SUGGESTED_DEEPSEEK_MODELS),
+        default_params: usage_params(),
         headers: BTreeMap::new(),
         system_role: "system".to_string(),
         local: false,
@@ -156,7 +178,7 @@ mod tests {
     #[test]
     fn builtin_providers_match_the_providers_doc() {
         let config = Config::with_defaults(&config_dir());
-        assert_eq!(config.providers.len(), 4);
+        assert_eq!(config.providers.len(), 5);
 
         let anthropic = provider(&config, "anthropic");
         assert_eq!(anthropic.provider_type, ProviderType::Anthropic);
@@ -189,6 +211,18 @@ mod tests {
         assert_eq!(gemini.base_url, "https://generativelanguage.googleapis.com");
         assert_eq!(gemini.api_key_env.as_deref(), Some("GEMINI_API_KEY"));
         assert_eq!(gemini.default_model.as_deref(), Some("gemini-3.8-flash"));
+
+        let deepseek = provider(&config, "deepseek");
+        assert_eq!(deepseek.provider_type, ProviderType::OpenAi);
+        assert_eq!(deepseek.base_url, "https://api.deepseek.com");
+        assert_eq!(deepseek.api_key_env.as_deref(), Some("DEEPSEEK_API_KEY"));
+        assert_eq!(deepseek.default_model.as_deref(), Some("deepseek-flash"));
+        assert_eq!(deepseek.models, strings(SUGGESTED_DEEPSEEK_MODELS));
+        assert_eq!(deepseek.default_params, usage_params());
+        assert!(deepseek.headers.is_empty());
+        assert_eq!(deepseek.system_role, "system");
+        assert!(!deepseek.local);
+        assert!(deepseek.enabled);
 
         let ollama = provider(&config, "ollama");
         assert_eq!(ollama.provider_type, ProviderType::OpenAi);

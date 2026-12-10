@@ -143,6 +143,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lists_deepseek_models_without_a_v1_path() -> Result<(), Box<dyn Error>> {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/models"))
+            .and(header("authorization", "Bearer test-key-0123456789"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "object": "list",
+                "data": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]
+            })))
+            .mount(&server)
+            .await;
+        let config = config_for(&server, "deepseek");
+        let provider = config
+            .providers
+            .get("deepseek")
+            .ok_or("test config has no deepseek provider")?;
+
+        let models = list_models(&new_client()?, provider).await?;
+        assert_eq!(models, ["deepseek-flash", "deepseek-v4-pro"]);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn shows_the_provider_error_body() -> Result<(), Box<dyn Error>> {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
