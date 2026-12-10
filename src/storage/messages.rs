@@ -358,6 +358,10 @@ impl Store {
     }
 
     /// Delete one message and renumber the messages after it.
+    ///
+    /// A chat whose stored positions are negative returns
+    /// [`StorageError::NonContiguousPositions`] before the transaction opens, so
+    /// nothing changes in the UI's live history.
     pub fn delete_message(&mut self, id: MessageId) -> Result<bool> {
         let found: Option<(ChatId, i64)> = self
             .conn
@@ -462,6 +466,9 @@ impl Store {
     /// attachment, missing file or an ordinal already used by that message.
     /// An in-memory store has no attachment directory, so it skips the
     /// file-existence check; only file-backed stores enforce it.
+    ///
+    /// The check is one `stat` on top of SQLite work. Callers must run this on
+    /// the store's thread, not inside an async task.
     pub fn link_attachment(
         &mut self,
         message_id: MessageId,
