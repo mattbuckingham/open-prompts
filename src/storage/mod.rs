@@ -330,10 +330,14 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
         || name == "cookie"
         || name == "set-cookie"
         || name.contains("api-key")
+        || name.contains("api_key")
         || name.contains("apikey")
+        || name.contains("auth")
+        || name.contains("credential")
         || name.contains("token")
         || name.contains("secret")
         || name.contains("password")
+        || name.contains("passwd")
         || name.ends_with("-key")
 }
 

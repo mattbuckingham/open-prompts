@@ -133,12 +133,34 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
     Ok(serde_json::to_string_pretty(&export)?)
 }
 
-/// Clone the params, replacing credential-looking header values inside them.
+/// Clone the params, redacting secret-named fields and credential values.
 fn redacted_params(chat: &Chat) -> Value {
     let mut params = Value::Object(chat.params.clone());
+    redact_named_params(&mut params);
     let secrets = header_secrets(chat);
     redact_header_values(&mut params, &secrets);
     params
+}
+
+/// Redact every param whose name looks like a credential.
+fn redact_named_params(value: &mut Value) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                redact_named_params(item);
+            }
+        }
+        Value::Object(map) => {
+            for (name, item) in map.iter_mut() {
+                if super::is_secret_header(name) {
+                    *item = Value::String("[redacted]".to_string());
+                } else {
+                    redact_named_params(item);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Credential values from chat headers, including tokens inside them.
@@ -237,6 +259,8 @@ mod tests {
         new.params
             .insert("only_token".to_string(), json!("test-secret"));
         new.params.insert("tenant".to_string(), json!("acme"));
+        new.params
+            .insert("client_secret".to_string(), json!("unmatched-value"));
         let chat_id = store.create_chat(&new)?;
         // New chats refuse credential headers, but an older database may still
         // hold one, so export must redact it.
@@ -331,7 +355,9 @@ mod tests {
         assert_eq!(parsed["chat"]["params"]["temperature"], 0.2);
         assert_eq!(parsed["chat"]["params"]["token"], "[redacted]");
         assert_eq!(parsed["chat"]["params"]["only_token"], "[redacted]");
+        assert_eq!(parsed["chat"]["params"]["client_secret"], "[redacted]");
         assert_eq!(parsed["chat"]["params"]["tenant"], "acme");
+        assert!(!json.contains("unmatched-value"));
         assert!(parsed["chat"].get("headers").is_none());
         assert_eq!(parsed["prompt_contents"], "# Be terse\n");
         assert_eq!(parsed["messages"][0]["role"], "user");

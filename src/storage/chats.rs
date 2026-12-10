@@ -535,6 +535,7 @@ mod tests {
         store.append_message(bodies, &NewMessage::user("buy a pineapple".to_string()))?;
         let literal = store.create_chat(&chat("100% done"))?;
         let accented = store.create_chat(&chat("CAFÉ"))?;
+        let backslash = store.create_chat(&chat(r"back\slash"))?;
 
         let by_title = store.search_chats("project")?;
         assert_eq!(by_title.len(), 1);
@@ -550,6 +551,10 @@ mod tests {
 
         let underscore = store.search_chats("_")?;
         assert!(underscore.is_empty());
+
+        let escaped = store.search_chats(r"back\slash")?;
+        assert_eq!(escaped.len(), 1);
+        assert_eq!(escaped[0].id, backslash);
 
         // SQLite's LIKE only folds ASCII case; the doc comment records this.
         assert!(store.search_chats("café")?.is_empty());
