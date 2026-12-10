@@ -30,10 +30,8 @@ use clap::Parser;
 async fn main() -> anyhow::Result<()> {
     cli::Cli::parse();
 
-    // Reading the files is blocking work, so keep it off the async runtime. The
-    // result is validated now and deliberately dropped; T12 keeps it once the
-    // TUI starts.
-    let _config = tokio::task::spawn_blocking(load_configuration)
+    // Reading the files is blocking work, so keep it off the async runtime.
+    tokio::task::spawn_blocking(load_configuration)
         .await
         .context("waiting for the configuration to load")??;
 
@@ -43,12 +41,14 @@ async fn main() -> anyhow::Result<()> {
 /// Resolve the app's directories and load the configuration.
 ///
 /// An unknown provider `type` fails here with a message naming the provider
-/// (PRODUCT_SPEC F1.5). The TUI (T12) keeps the loaded configuration.
+/// (PRODUCT_SPEC F1.5). When the TUI arrives (T12) this will return the loaded
+/// configuration instead.
 ///
 /// This must stay runtime-free: `main` runs it on a blocking pool thread.
-fn load_configuration() -> anyhow::Result<config::Config> {
+fn load_configuration() -> anyhow::Result<()> {
     let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
     let config_file = paths.config_file();
     config::Config::load(&config_file, &paths.config_dir)
-        .with_context(|| format!("loading configuration from {}", config_file.display()))
+        .with_context(|| format!("loading configuration from {}", config_file.display()))?;
+    Ok(())
 }

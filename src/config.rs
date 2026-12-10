@@ -560,7 +560,8 @@ fn finish_provider(
     if !valid_base_url(&provider.base_url) {
         return Err(ConfigError::InvalidField {
             context: format!("provider `{name}`"),
-            problem: "`base_url` must be an absolute http(s) URL with a host".to_string(),
+            problem: "`base_url` must be an absolute http(s) URL with a host and no credentials"
+                .to_string(),
         });
     }
     if document_system_role && provider.provider_type != ProviderType::OpenAi {
@@ -592,10 +593,18 @@ fn is_openai_cloud(base_url: &str) -> bool {
     }
 }
 
-/// Whether `base_url` is an absolute http(s) URL with a host.
+/// Whether `base_url` is an absolute http(s) URL with a host and no credentials.
+///
+/// Keys belong in `api_key`; a credential embedded in the URL would be sent to
+/// every proxy that logs it, so it is rejected rather than silently accepted.
 fn valid_base_url(base_url: &str) -> bool {
     match Url::parse(base_url) {
-        Ok(url) => matches!(url.scheme(), "http" | "https") && url.host_str().is_some(),
+        Ok(url) => {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        }
         Err(_) => false,
     }
 }
@@ -672,9 +681,13 @@ fn bool_field(context: &str, field: &str, value: &toml::Value) -> Result<bool, C
 }
 
 fn u64_field(context: &str, field: &str, value: &toml::Value) -> Result<u64, ConfigError> {
-    let number = value
-        .as_integer()
-        .ok_or_else(|| invalid(context, field, "must be a non-negative integer"))?;
+    let number = value.as_integer().ok_or_else(|| {
+        invalid(
+            context,
+            field,
+            "must be a non-negative integer (a TOML integer, not a string or float)",
+        )
+    })?;
     u64::try_from(number).map_err(|_| invalid(context, field, "must be a non-negative integer"))
 }
 
@@ -1228,6 +1241,14 @@ default_model = "gpt-6.2-sol"
             error.to_string().contains("base_url"),
             "unexpected error: {error}"
         );
+
+        let error = from_toml_error(
+            "[providers.work]\ntype = \"openai\"\nbase_url = \"https://user:key@example.test/v1\"\n",
+        );
+        assert!(
+            error.to_string().contains("base_url"),
+            "unexpected error: {error}"
+        );
     }
 
     #[test]
@@ -1278,11 +1299,6 @@ default_params = { token = "test-param-secret" }
 [providers.anthropic.headers]
 authorization = "Bearer test-header-secret"
 x-mode = "fast"
-
-[providers.proxy]
-type = "openai"
-base_url = "https://user:test-url-secret@example.test/v1"
-default_model = "test-model"
 "#;
         let config = Config::from_toml(text, &config_dir())?;
 
@@ -1303,14 +1319,17 @@ default_model = "test-model"
             debug.contains("<masked>"),
             "values were not masked: {debug}"
         );
-
-        let debug = format!("{:?}", provider(&config, "proxy"));
-        assert!(
-            !debug.contains("test-url-secret"),
-            "leaked URL credentials: {debug}"
-        );
-        assert!(debug.contains("example.test"), "unexpected URL: {debug}");
         Ok(())
+    }
+
+    #[test]
+    fn the_debug_url_hides_credentials() {
+        let url = masked_base_url("https://user:test-url-secret@example.test/v1");
+        assert!(
+            !url.contains("test-url-secret"),
+            "leaked URL credentials: {url}"
+        );
+        assert!(url.contains("example.test"), "unexpected URL: {url}");
     }
 
     #[test]
