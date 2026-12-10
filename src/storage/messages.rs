@@ -359,18 +359,41 @@ impl Store {
         };
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
-        // Move the following rows out of the positive range first. A plain
-        // `position - 1` can collide with a row that has not moved yet under
-        // `UNIQUE (chat_id, position)`.
+        let (minimum, maximum): (Option<i64>, Option<i64>) = tx.query_row(
+            "SELECT MIN(position), MAX(position) FROM messages WHERE chat_id = ?1",
+            [chat_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let (Some(minimum), Some(maximum)) = (minimum, maximum) else {
+            return Err(StorageError::InvalidValue {
+                column: "position",
+                value: "missing after delete".to_string(),
+            });
+        };
+        let offset = match maximum
+            .checked_sub(minimum)
+            .and_then(|span| span.checked_add(1))
+        {
+            Some(offset) => offset,
+            None => {
+                return Err(StorageError::InvalidValue {
+                    column: "position",
+                    value: format!("{minimum}..{maximum}"),
+                });
+            }
+        };
+        // Move the following rows above the old maximum first, then shift them
+        // back. A plain `position - 1` can collide with a row that has not
+        // moved yet under `UNIQUE (chat_id, position)`.
         tx.execute(
-            "UPDATE messages SET position = -position
+            "UPDATE messages SET position = position + ?3
              WHERE chat_id = ?1 AND position > ?2",
-            params![chat_id, position],
+            params![chat_id, position, offset],
         )?;
         tx.execute(
-            "UPDATE messages SET position = -position - 1
-             WHERE chat_id = ?1 AND position < 0",
-            [chat_id],
+            "UPDATE messages SET position = position - ?3 - 1
+             WHERE chat_id = ?1 AND position > ?2",
+            params![chat_id, maximum, offset],
         )?;
         tx.execute(
             "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
@@ -728,6 +751,31 @@ mod tests {
         assert_eq!(
             messages.iter().map(|m| m.position).collect::<Vec<_>>(),
             vec![0, 1, 2]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_from_negative_positions_does_not_collide() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Negative")?;
+        for text in ["a", "b", "c"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        store.conn.execute(
+            "UPDATE messages SET position = position - 3 WHERE chat_id = ?1",
+            [chat],
+        )?;
+
+        let messages = store.messages(chat)?;
+        assert!(store.delete_message(messages[1].id)?);
+        let messages = store.messages(chat)?;
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a", "c"]
         );
         Ok(())
     }

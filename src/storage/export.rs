@@ -4,14 +4,16 @@
 //! read the prompt file or perform HTTP; the caller passes in the prompt file's
 //! current contents.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::{Chat, ChatId, Message, Result};
 
 /// The chat fields an export may contain.
 ///
 /// Headers are deliberately omitted: chat headers can carry credentials, and
-/// the key-masking rule wins over JSON "full fidelity". Params are included.
+/// the key-masking rule wins over JSON "full fidelity". Params are included,
+/// but any occurrence of a header value is replaced so a duplicated secret
+/// cannot slip out through a param.
 #[derive(serde::Serialize)]
 struct JsonChat<'a> {
     id: ChatId,
@@ -19,7 +21,7 @@ struct JsonChat<'a> {
     provider: &'a str,
     model: &'a str,
     prompt_path: Option<&'a std::path::PathBuf>,
-    params: &'a Map<String, Value>,
+    params: &'a Value,
     preview_before_send: Option<bool>,
     pinned: bool,
     created_at: i64,
@@ -98,6 +100,7 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
 ///
 /// Chat headers are left out because they may hold credentials; see [`JsonChat`].
 pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> Result<String> {
+    let params = redacted_params(chat);
     let export = JsonExport {
         chat: JsonChat {
             id: chat.id,
@@ -105,7 +108,7 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
             provider: &chat.provider,
             model: &chat.model,
             prompt_path: chat.prompt_path.as_ref(),
-            params: &chat.params,
+            params: &params,
             preview_before_send: chat.preview_before_send,
             pinned: chat.pinned,
             created_at: chat.created_at,
@@ -115,6 +118,43 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
         messages,
     };
     Ok(serde_json::to_string_pretty(&export)?)
+}
+
+/// Clone the params, replacing any header value that appears inside them.
+fn redacted_params(chat: &Chat) -> Value {
+    let mut params = Value::Object(chat.params.clone());
+    let secrets = chat
+        .headers
+        .values()
+        .filter(|value| !value.is_empty())
+        .cloned()
+        .collect::<Vec<_>>();
+    redact_header_values(&mut params, &secrets);
+    params
+}
+
+/// Walk a JSON value and replace every occurrence of a header value.
+fn redact_header_values(value: &mut Value, secrets: &[String]) {
+    match value {
+        Value::String(text) => {
+            for secret in secrets {
+                if text.contains(secret.as_str()) {
+                    *text = text.replace(secret.as_str(), "[redacted]");
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redact_header_values(item, secrets);
+            }
+        }
+        Value::Object(map) => {
+            for item in map.values_mut() {
+                redact_header_values(item, secrets);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Collapse whitespace so a title cannot break the Markdown heading structure.
@@ -144,6 +184,8 @@ mod tests {
             ..NewChat::default()
         };
         new.params.insert("temperature".to_string(), json!(0.2));
+        new.params
+            .insert("token".to_string(), json!("Bearer test-secret"));
         new.headers.insert(
             "authorization".to_string(),
             "Bearer test-secret".to_string(),
@@ -189,6 +231,7 @@ mod tests {
         assert!(markdown.contains("## User\n\nWhere should I go?"));
         assert!(markdown.contains("Images: `map.png`"));
         assert!(markdown.contains("## Assistant\n\nTry Lisbon."));
+        assert!(!markdown.contains("test-secret"));
         Ok(())
     }
 
@@ -220,6 +263,7 @@ mod tests {
 
         assert_eq!(parsed["chat"]["title"], "Trip plan");
         assert_eq!(parsed["chat"]["params"]["temperature"], 0.2);
+        assert_eq!(parsed["chat"]["params"]["token"], "[redacted]");
         assert!(parsed["chat"].get("headers").is_none());
         assert_eq!(parsed["prompt_contents"], "# Be terse\n");
         assert_eq!(parsed["messages"][0]["role"], "user");
