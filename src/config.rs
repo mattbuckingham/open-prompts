@@ -91,7 +91,7 @@ impl fmt::Debug for ProviderConfig {
             .field("provider_type", &self.provider_type)
             .field("api_key", &self.api_key.as_ref().map(|_| "<masked>"))
             .field("api_key_env", &self.api_key_env)
-            .field("base_url", &self.base_url)
+            .field("base_url", &masked_base_url(&self.base_url))
             .field("default_model", &self.default_model)
             .field("models", &self.models)
             .field("default_params", &masked_params(&self.default_params))
@@ -100,6 +100,20 @@ impl fmt::Debug for ProviderConfig {
             .field("local", &self.local)
             .field("enabled", &self.enabled)
             .finish()
+    }
+}
+
+/// A `Debug` view of a base URL with any embedded credentials removed.
+fn masked_base_url(base_url: &str) -> String {
+    match Url::parse(base_url) {
+        Ok(mut url) => {
+            if !url.username().is_empty() || url.password().is_some() {
+                let _ = url.set_username("");
+                let _ = url.set_password(None);
+            }
+            url.to_string()
+        }
+        Err(_) => String::from("<invalid URL>"),
     }
 }
 
@@ -1264,6 +1278,11 @@ default_params = { token = "test-param-secret" }
 [providers.anthropic.headers]
 authorization = "Bearer test-header-secret"
 x-mode = "fast"
+
+[providers.proxy]
+type = "openai"
+base_url = "https://user:test-url-secret@example.test/v1"
+default_model = "test-model"
 "#;
         let config = Config::from_toml(text, &config_dir())?;
 
@@ -1284,6 +1303,13 @@ x-mode = "fast"
             debug.contains("<masked>"),
             "values were not masked: {debug}"
         );
+
+        let debug = format!("{:?}", provider(&config, "proxy"));
+        assert!(
+            !debug.contains("test-url-secret"),
+            "leaked URL credentials: {debug}"
+        );
+        assert!(debug.contains("example.test"), "unexpected URL: {debug}");
         Ok(())
     }
 
