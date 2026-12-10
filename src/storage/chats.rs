@@ -176,6 +176,34 @@ impl Store {
         Ok(changed > 0)
     }
 
+    /// Replace the chat's params, extra headers and preview override at once.
+    ///
+    /// Params are stored verbatim, so unknown provider fields survive. A header
+    /// that looks like a credential is refused before anything is written; keys
+    /// belong in the provider config. Returns `false` when the chat is gone.
+    pub fn set_chat_request_settings(
+        &mut self,
+        id: ChatId,
+        params: &Map<String, Value>,
+        headers: &BTreeMap<String, String>,
+        preview_before_send: Option<bool>,
+    ) -> Result<bool> {
+        for name in headers.keys() {
+            if is_secret_header(name) {
+                return Err(StorageError::SecretHeader { name: name.clone() });
+            }
+        }
+        let params = serde_json::to_string(params)?;
+        let headers = serde_json::to_string(headers)?;
+        let changed = self.conn.execute(
+            "UPDATE chats
+             SET params = ?2, headers = ?3, preview_before_send = ?4, updated_at = ?5
+             WHERE id = ?1",
+            params![id, params, headers, preview_before_send, now_millis()],
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Copy a chat's settings, and optionally its messages, into a new chat.
     ///
     /// The copy shares the original prompt file and attachment files. The
@@ -464,6 +492,59 @@ mod tests {
 
         assert!(!store.set_chat_target(999, "openai", "gpt-6.2-sol")?);
         assert!(!store.set_chat_prompt_path(999, None)?);
+        Ok(())
+    }
+
+    #[test]
+    fn set_request_settings_keeps_unknown_params() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let id = store.create_chat(&chat("Settings"))?;
+        store
+            .conn
+            .execute("UPDATE chats SET updated_at = 1 WHERE id = ?1", [id])?;
+
+        let mut params = Map::new();
+        params.insert(
+            "custom_field".to_string(),
+            serde_json::json!({"nested": true}),
+        );
+        let mut headers = BTreeMap::new();
+        headers.insert("x-chat".to_string(), "another".to_string());
+
+        assert!(store.set_chat_request_settings(id, &params, &headers, Some(true))?);
+        let updated = match store.chat(id)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        assert_eq!(updated.params, params);
+        assert_eq!(updated.headers, headers);
+        assert_eq!(updated.preview_before_send, Some(true));
+        assert!(updated.updated_at > 1);
+
+        assert!(store.set_chat_request_settings(id, &params, &headers, None)?);
+        let cleared = match store.chat(id)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        assert_eq!(cleared.preview_before_send, None);
+
+        let mut secret = BTreeMap::new();
+        secret.insert("x-api-key".to_string(), "test-secret".to_string());
+        let error = match store.set_chat_request_settings(id, &params, &secret, Some(false)) {
+            Ok(_) => panic!("a credential header should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::SecretHeader { ref name } if name == "x-api-key"),
+            "unexpected error: {error}"
+        );
+        let unchanged = match store.chat(id)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        assert_eq!(unchanged.preview_before_send, None);
+
+        assert!(!store.set_chat_request_settings(999, &params, &headers, Some(true))?);
         Ok(())
     }
 

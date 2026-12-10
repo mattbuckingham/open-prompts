@@ -42,6 +42,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
             Screen::Picker(picker) => picker.draw(frame, area),
             Screen::Text(input) => input.draw(frame, area),
             Screen::Confirm(confirm) => confirm.draw(frame, area),
+            Screen::Params(editor) => editor.draw(frame, area),
         }
     }
 
@@ -117,6 +118,22 @@ mod tests {
     #[test]
     fn chat_list_snapshot_at_80x24() {
         insta::assert_snapshot!("chat_list_80x24", render_app(&chat_list_app(), 80, 24));
+    }
+
+    #[test]
+    fn params_editor_draws_over_the_layout() {
+        use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+        let mut app = App::with_conversation(Vec::new());
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char('t'),
+            KeyModifiers::CONTROL,
+        )));
+
+        let screen = render_app(&app, 80, 24);
+        assert!(screen.contains("Params · anthropic"), "screen:\n{screen}");
+        assert!(screen.contains("\"params\""), "screen:\n{screen}");
+        assert!(screen.contains("Ctrl+S save"), "screen:\n{screen}");
     }
 
     #[test]
