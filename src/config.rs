@@ -139,6 +139,9 @@ impl ProviderConfig {
         if let Some(key) = non_empty(self.api_key.clone()) {
             return Some(key);
         }
+        // Only a provider that is still Gemini gets the extra fallback: when a
+        // user routes the `gemini` entry through another type, its named env
+        // var is the only source.
         // docs/PROVIDERS.md gives Gemini two key env vars: GEMINI_API_KEY and,
         // as a fallback, GOOGLE_API_KEY. Other provider types only use the env
         // var the user names, so there is no provider-specific guess to hide.
@@ -480,8 +483,8 @@ fn provider_from(
                     })?;
                 type_seen = true;
             }
-            "api_key" => provider.api_key = Some(string_field(&context, field, value)?),
-            "api_key_env" => provider.api_key_env = Some(string_field(&context, field, value)?),
+            "api_key" => provider.api_key = Some(key_field(&context, field, value)?),
+            "api_key_env" => provider.api_key_env = Some(key_field(&context, field, value)?),
             "base_url" => provider.base_url = string_field(&context, field, value)?,
             "default_model" => {
                 provider.default_model = Some(string_field(&context, field, value)?);
@@ -612,6 +615,15 @@ fn string_field(context: &str, field: &str, value: &toml::Value) -> Result<Strin
         .as_str()
         .map(str::to_string)
         .ok_or_else(|| invalid(context, field, "must be a string"))
+}
+
+/// A key or key-variable name: an empty string is a mistake, not "unset".
+fn key_field(context: &str, field: &str, value: &toml::Value) -> Result<String, ConfigError> {
+    let text = string_field(context, field, value)?;
+    if text.is_empty() {
+        return Err(invalid(context, field, "must not be empty"));
+    }
+    Ok(text)
 }
 
 fn bool_field(context: &str, field: &str, value: &toml::Value) -> Result<bool, ConfigError> {
@@ -772,7 +784,8 @@ base_url = "http://localhost:11434/v1"
 local = true
 default_model = "llama3.3"
 
-# Any other OpenAI-compatible endpoint only needs type, base_url, a key and a model:
+# Any other OpenAI-compatible endpoint only needs type, base_url, a key and a model.
+# It uses the `system` role unless its base_url is api.openai.com (`developer`).
 # [providers.openrouter]
 # type = "openai"
 # base_url = "https://openrouter.ai/api/v1"
@@ -1100,6 +1113,18 @@ default_model = "gpt-6.2-sol"
     }
 
     #[test]
+    fn the_openai_host_check_ignores_userinfo_and_ports() {
+        assert!(is_openai_cloud("https://api.openai.com/v1"));
+        assert!(is_openai_cloud(
+            "https://user:password@api.openai.com:443/v1"
+        ));
+        assert!(is_openai_cloud("https://API.OPENAI.COM/v1"));
+        assert!(!is_openai_cloud("https://api.openai.com.example/v1"));
+        assert!(!is_openai_cloud("https://example.test/v1"));
+        assert!(!is_openai_cloud("api.openai.com"));
+    }
+
+    #[test]
     fn a_builtin_openai_role_override_is_kept() -> Result<(), Box<dyn Error>> {
         let config = Config::from_toml(
             "[providers.openai]\nsystem_role = \"system\"\n",
@@ -1339,6 +1364,25 @@ prompts_dir = "/prompts"
             from_toml_error("[providers.anthropic]\ndefault_params = { when = 2026-12-10 }\n");
         assert!(
             error.to_string().contains("default_params.when"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn an_empty_key_is_rejected() {
+        let error = from_toml_error("[providers.anthropic]\napi_key = \"\"\n");
+        assert!(
+            error.to_string().contains("api_key"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            error.to_string().contains("must not be empty"),
+            "unexpected error: {error}"
+        );
+
+        let error = from_toml_error("[providers.anthropic]\napi_key_env = \"\"\n");
+        assert!(
+            error.to_string().contains("api_key_env"),
             "unexpected error: {error}"
         );
     }
