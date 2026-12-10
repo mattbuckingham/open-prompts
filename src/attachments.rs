@@ -2,3 +2,483 @@
 //!
 //! Images are stored exactly as received. This module must not resize or
 //! re-encode them.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use sha2::{Digest, Sha256};
+use thiserror::Error;
+
+/// The image formats the app accepts.
+///
+/// The format comes from the file signature, never from the file extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageFormat {
+    /// PNG (`image/png`).
+    Png,
+    /// JPEG (`image/jpeg`), including files named `.png`.
+    Jpeg,
+    /// GIF (`image/gif`).
+    Gif,
+    /// WebP (`image/webp`).
+    WebP,
+}
+
+impl ImageFormat {
+    /// The MIME type used when the image is sent to a provider.
+    pub const fn mime(self) -> &'static str {
+        match self {
+            ImageFormat::Png => "image/png",
+            ImageFormat::Jpeg => "image/jpeg",
+            ImageFormat::Gif => "image/gif",
+            ImageFormat::WebP => "image/webp",
+        }
+    }
+
+    /// The stored-file extension, without a dot.
+    pub const fn ext(self) -> &'static str {
+        match self {
+            ImageFormat::Png => "png",
+            ImageFormat::Jpeg => "jpg",
+            ImageFormat::Gif => "gif",
+            ImageFormat::WebP => "webp",
+        }
+    }
+
+    /// Parse an extension previously stored by [`Self::ext`].
+    pub fn from_extension(extension: &str) -> Option<ImageFormat> {
+        match extension {
+            "png" => Some(ImageFormat::Png),
+            "jpg" => Some(ImageFormat::Jpeg),
+            "gif" => Some(ImageFormat::Gif),
+            "webp" => Some(ImageFormat::WebP),
+            _ => None,
+        }
+    }
+}
+
+/// The metadata of an image copied into the attachment store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedImage {
+    /// Lowercase hex SHA-256 of the file contents.
+    pub sha256: String,
+    /// The format detected from the file signature.
+    pub format: ImageFormat,
+    /// File size in bytes.
+    pub bytes: u32,
+    /// Image width in pixels.
+    pub width: u32,
+    /// Image height in pixels.
+    pub height: u32,
+}
+
+/// Why an image could not be imported or loaded.
+#[derive(Debug, Error)]
+pub enum AttachmentError {
+    /// The source or stored file could not be read.
+    #[error("cannot read attachment `{}`: {source}", path.display())]
+    Read {
+        /// The file that failed.
+        path: PathBuf,
+        /// The operating-system error.
+        #[source]
+        source: io::Error,
+    },
+    /// The bytes are not a PNG, JPEG, GIF or WebP image.
+    #[error("`{}` is not a PNG, JPEG, GIF or WebP image", path.display())]
+    UnsupportedFormat {
+        /// The rejected source file.
+        path: PathBuf,
+    },
+    /// The image signature is recognised but its dimensions cannot be read.
+    #[error("cannot read the dimensions of `{}`: {source}", path.display())]
+    Dimensions {
+        /// The rejected source file.
+        path: PathBuf,
+        /// The decoder error.
+        #[source]
+        source: imagesize::ImageError,
+    },
+    /// A dimension does not fit the stored `u32` column.
+    #[error("image `{}` is too large to record", path.display())]
+    DimensionsTooLarge {
+        /// The rejected source file.
+        path: PathBuf,
+    },
+    /// The file is larger than the stored `u32` byte count allows.
+    #[error("image `{}` is larger than 4 GiB", path.display())]
+    TooLarge {
+        /// The rejected source file.
+        path: PathBuf,
+    },
+    /// The attachment directory could not be created.
+    #[error("cannot create the attachment directory `{}`: {source}", path.display())]
+    CreateDir {
+        /// The directory that failed.
+        path: PathBuf,
+        /// The operating-system error.
+        #[source]
+        source: io::Error,
+    },
+    /// The copied file could not be written.
+    #[error("cannot write attachment `{}`: {source}", path.display())]
+    Write {
+        /// The target file that failed.
+        path: PathBuf,
+        /// The operating-system error.
+        #[source]
+        source: io::Error,
+    },
+    /// The stored file is no longer in the attachment directory.
+    #[error("attachment `{}` is missing", path.display())]
+    Missing {
+        /// The path that no longer exists.
+        path: PathBuf,
+    },
+    /// A stored hash or extension is not one this module writes.
+    #[error("invalid attachment reference `{value}`")]
+    InvalidReference {
+        /// The rejected value.
+        value: String,
+    },
+}
+
+/// Copy an image into `attachments_dir` and return its metadata.
+///
+/// The file is stored as `<sha256>.<ext>`. Importing the same bytes again is a
+/// no-op, and the original file can be deleted afterwards (PRODUCT_SPEC F9.3).
+pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, AttachmentError> {
+    let data = fs::read(source).map_err(|source_error| AttachmentError::Read {
+        path: source.to_path_buf(),
+        source: source_error,
+    })?;
+    let format = sniff(&data).ok_or_else(|| AttachmentError::UnsupportedFormat {
+        path: source.to_path_buf(),
+    })?;
+    let size = imagesize::blob_size(&data).map_err(|source_error| AttachmentError::Dimensions {
+        path: source.to_path_buf(),
+        source: source_error,
+    })?;
+    let width = u32::try_from(size.width).map_err(|_| AttachmentError::DimensionsTooLarge {
+        path: source.to_path_buf(),
+    })?;
+    let height = u32::try_from(size.height).map_err(|_| AttachmentError::DimensionsTooLarge {
+        path: source.to_path_buf(),
+    })?;
+    let bytes = u32::try_from(data.len()).map_err(|_| AttachmentError::TooLarge {
+        path: source.to_path_buf(),
+    })?;
+    let sha256 = sha256_hex(&data);
+
+    fs::create_dir_all(attachments_dir).map_err(|source_error| AttachmentError::CreateDir {
+        path: attachments_dir.to_path_buf(),
+        source: source_error,
+    })?;
+    let stored = attachments_dir.join(format!("{sha256}.{}", format.ext()));
+    write_once(&stored, &data)?;
+
+    Ok(ImportedImage {
+        sha256,
+        format,
+        bytes,
+        width,
+        height,
+    })
+}
+
+/// Read a stored image by hash and extension.
+///
+/// The hash must be 64 lowercase hex characters and the extension must be one
+/// this module writes, so a stored reference cannot reach outside
+/// `attachments_dir`.
+pub fn load(attachments_dir: &Path, sha256: &str, ext: &str) -> Result<Vec<u8>, AttachmentError> {
+    let format =
+        ImageFormat::from_extension(ext).ok_or_else(|| AttachmentError::InvalidReference {
+            value: ext.to_string(),
+        })?;
+    if !is_sha256(sha256) {
+        return Err(AttachmentError::InvalidReference {
+            value: sha256.to_string(),
+        });
+    }
+    let path = attachments_dir.join(format!("{sha256}.{}", format.ext()));
+    fs::read(&path).map_err(|source| read_error(path, source))
+}
+
+/// Detect the image format from its leading bytes.
+pub fn sniff(data: &[u8]) -> Option<ImageFormat> {
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if data.starts_with(PNG) {
+        Some(ImageFormat::Png)
+    } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some(ImageFormat::Jpeg)
+    } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+        Some(ImageFormat::Gif)
+    } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some(ImageFormat::WebP)
+    } else {
+        None
+    }
+}
+
+/// A SHA-256 in the lowercase hex form used for stored file names.
+fn is_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Format a digest as lowercase hex without an extra dependency.
+fn sha256_hex(data: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(data);
+    let mut text = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        text.push(HEX[usize::from(byte >> 4)] as char);
+        text.push(HEX[usize::from(byte & 0x0F)] as char);
+    }
+    text
+}
+
+/// Write the file only if it does not exist yet, atomically.
+fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
+    if path.exists() {
+        return Ok(());
+    }
+    let temporary = temporary_sibling(path);
+    let result = fs::write(&temporary, data).and_then(|()| fs::rename(&temporary, path));
+    match result {
+        Ok(()) => Ok(()),
+        Err(source) => {
+            let _ = fs::remove_file(&temporary);
+            // Another import of the same bytes may have won the race.
+            if path.exists() {
+                return Ok(());
+            }
+            Err(AttachmentError::Write {
+                path: path.to_path_buf(),
+                source,
+            })
+        }
+    }
+}
+
+/// A unique sibling used while writing an attachment.
+fn temporary_sibling(path: &Path) -> PathBuf {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.{}.tmp", std::process::id(), sequence));
+    path.with_file_name(name)
+}
+
+/// Distinguish a file that has gone away from one that cannot be read.
+fn read_error(path: PathBuf, source: io::Error) -> AttachmentError {
+    if source.kind() == io::ErrorKind::NotFound {
+        AttachmentError::Missing { path }
+    } else {
+        AttachmentError::Read { path, source }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use tempfile::{TempDir, tempdir};
+
+    use super::*;
+
+    /// A fixture image from `tests/fixtures/images`.
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("images")
+            .join(name)
+    }
+
+    /// A temporary directory to treat as the attachment store.
+    fn store() -> Result<TempDir, Box<dyn Error>> {
+        Ok(tempdir()?)
+    }
+
+    #[test]
+    fn imports_a_png_and_records_its_metadata() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+
+        let image = import(&fixture("tiny.png"), directory.path())?;
+
+        assert_eq!(image.format, ImageFormat::Png);
+        assert_eq!(image.format.mime(), "image/png");
+        assert_eq!(image.format.ext(), "png");
+        assert_eq!(image.width, 2);
+        assert_eq!(image.height, 3);
+        assert_eq!(
+            image.bytes,
+            u32::try_from(fs::metadata(fixture("tiny.png"))?.len())?
+        );
+        assert_eq!(image.sha256.len(), 64);
+        assert!(
+            image
+                .sha256
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+            "the hash is not lowercase hex: {}",
+            image.sha256
+        );
+        assert_eq!(
+            fs::read(directory.path().join(format!("{}.png", image.sha256)))?,
+            fs::read(fixture("tiny.png"))?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_jpeg_named_png_is_stored_as_jpeg() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+
+        let image = import(&fixture("jpeg_named.png"), directory.path())?;
+
+        assert_eq!(image.format, ImageFormat::Jpeg);
+        assert_eq!(image.format.mime(), "image/jpeg");
+        assert_eq!(image.format.ext(), "jpg");
+        assert!(
+            directory
+                .path()
+                .join(format!("{}.jpg", image.sha256))
+                .exists(),
+            "the stored file did not use the sniffed extension"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_a_file_that_is_not_an_image() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let source = directory.path().join("notes.txt");
+        fs::write(&source, "this is not an image")?;
+        let attachments = directory.path().join("attachments");
+
+        let error = match import(&source, &attachments) {
+            Ok(_) => panic!("a text file should be rejected"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::UnsupportedFormat { ref path } if path == &source),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !attachments.exists(),
+            "a rejected import created the attachment directory"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn importing_the_same_bytes_reuses_the_stored_file() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+
+        let first = import(&fixture("tiny.png"), directory.path())?;
+        let second = import(&fixture("tiny.png"), directory.path())?;
+
+        assert_eq!(first, second);
+        assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_the_original_keeps_the_attachment_loadable() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let source = directory.path().join("original.png");
+        let expected = fs::read(fixture("tiny.png"))?;
+        fs::write(&source, &expected)?;
+        let attachments = directory.path().join("attachments");
+        let image = import(&source, &attachments)?;
+
+        fs::remove_file(&source)?;
+
+        assert_eq!(
+            load(&attachments, &image.sha256, image.format.ext())?,
+            expected
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn imports_gif_and_webp_fixtures() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+
+        let gif = import(&fixture("tiny.gif"), directory.path())?;
+        let webp = import(&fixture("tiny.webp"), directory.path())?;
+
+        assert_eq!(gif.format, ImageFormat::Gif);
+        assert_eq!((gif.width, gif.height), (4, 5));
+        assert_eq!(webp.format, ImageFormat::WebP);
+        assert_eq!((webp.width, webp.height), (6, 7));
+        Ok(())
+    }
+
+    #[test]
+    fn sniff_detects_each_supported_signature() {
+        assert_eq!(
+            sniff(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00]),
+            Some(ImageFormat::Png)
+        );
+        assert_eq!(sniff(&[0xFF, 0xD8, 0xFF, 0xE0]), Some(ImageFormat::Jpeg));
+        assert_eq!(sniff(b"GIF89a...."), Some(ImageFormat::Gif));
+        assert_eq!(
+            sniff(b"RIFF\x00\x00\x00\x00WEBPVP8 "),
+            Some(ImageFormat::WebP)
+        );
+        assert_eq!(sniff(b"RIFF\x00\x00\x00\x00WAVE"), None);
+        assert_eq!(sniff(b"not an image"), None);
+    }
+
+    #[test]
+    fn load_rejects_references_outside_the_store() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let hash = "a".repeat(64);
+
+        assert!(matches!(
+            load(directory.path(), "../escape", "png"),
+            Err(AttachmentError::InvalidReference { .. })
+        ));
+        assert!(matches!(
+            load(directory.path(), &"A".repeat(64), "png"),
+            Err(AttachmentError::InvalidReference { .. })
+        ));
+        assert!(matches!(
+            load(directory.path(), &hash, "../png"),
+            Err(AttachmentError::InvalidReference { .. })
+        ));
+        assert!(matches!(
+            load(directory.path(), &hash, "tiff"),
+            Err(AttachmentError::InvalidReference { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn load_reports_a_missing_stored_file() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+
+        let error = match load(directory.path(), &"b".repeat(64), "png") {
+            Ok(_) => panic!("a missing attachment should fail"),
+            Err(error) => error,
+        };
+
+        let AttachmentError::Missing { path } = &error else {
+            panic!("unexpected error: {error}");
+        };
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png")
+        );
+        Ok(())
+    }
+}

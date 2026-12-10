@@ -5,16 +5,19 @@
 
 #![forbid(unsafe_code)]
 
-// The module tree mirrors ARCHITECTURE §2. The stubs are declared now so every
-// later task adds code in its documented place; empty modules produce no
-// dead-code warnings. A module that gains unused items will be wired in by the
-// task that needs it, so no blanket `dead_code` allow is hidden here.
+// The module tree mirrors ARCHITECTURE §2. A module that gains its public API
+// before its consumer exists carries a scoped allow naming the task that wires
+// it in, so unused scaffolding cannot hide elsewhere in the crate.
+// Attachments are used by request assembly (T9) and the TUI (T21); prompt
+// files by request assembly (T9) and the chat workflow (T16).
+#[allow(dead_code)]
 mod attachments;
 mod cli;
 mod config;
 mod engine;
 mod generation;
 mod paths;
+#[allow(dead_code)]
 mod prompts;
 mod providers;
 mod sse;
