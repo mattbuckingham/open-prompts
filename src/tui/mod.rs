@@ -3,6 +3,28 @@
 //! This module owns the terminal and drives `App::update` and `view::draw`. It
 //! must not build requests or touch SQLite outside the event loop.
 
+use std::fs::{File, OpenOptions};
+use std::io::{self, IsTerminal, Stdout, Write};
+use std::panic;
+use std::path::Path;
+use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use ratatui::Terminal;
+use ratatui::backend::{Backend, CrosstermBackend};
+use ratatui::crossterm::event::{
+    DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyboardEnhancementFlags,
+    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+};
+use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    supports_keyboard_enhancement,
+};
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
+
 mod action;
 mod app;
 mod clipboard;
@@ -13,3 +35,434 @@ mod keymap;
 mod markdown;
 pub(crate) mod screens;
 pub(crate) mod view;
+
+use app::App;
+
+/// The terminal type the event loop draws to.
+type TuiTerminal = Terminal<CrosstermBackend<Stdout>>;
+
+/// How often a pending redraw may happen, in milliseconds.
+///
+/// Stream deltas and key presses only set `App::needs_redraw`; this tick draws
+/// them in one frame instead of one frame per event.
+const REDRAW_INTERVAL: Duration = Duration::from_millis(16);
+
+/// Whether this process has raw mode enabled.
+static RAW_MODE: AtomicBool = AtomicBool::new(false);
+/// Whether this process entered the alternate screen.
+static ALTERNATE_SCREEN: AtomicBool = AtomicBool::new(false);
+/// Whether this process enabled bracketed paste.
+static BRACKETED_PASTE: AtomicBool = AtomicBool::new(false);
+/// Whether this process pushed the kitty keyboard flags and must pop them.
+///
+/// The panic hook reads this flag too, so a panic restores only what was
+/// actually enabled. Sending a pop for flags another program set would corrupt
+/// the terminal after exit.
+static KEYBOARD_FLAGS_PUSHED: AtomicBool = AtomicBool::new(false);
+
+/// Guards the one panic-hook installation per process.
+static PANIC_HOOK: Once = Once::new();
+
+/// Run the terminal UI until the user quits.
+///
+/// Returns an error if the process is not attached to a terminal, or if the
+/// terminal cannot be set up, drawn to, or restored. The terminal is restored
+/// on every exit path, including panics.
+pub(crate) async fn run() -> io::Result<()> {
+    require_interactive(io::stdin().is_terminal(), io::stdout().is_terminal())?;
+
+    // Terminal setup includes the kitty-support probe, which blocks on the
+    // terminal's reply, so keep it off the async runtime.
+    let mut terminal = tokio::task::spawn_blocking(setup_terminal)
+        .await
+        .map_err(io::Error::other)??;
+    let result = event_loop(&mut terminal).await;
+    restore_terminal();
+    result
+}
+
+/// Refuse to start when stdin or stdout is not a terminal.
+fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io::Result<()> {
+    if stdin_is_terminal && stdout_is_terminal {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotConnected,
+        "open-prompts needs an interactive terminal on stdin and stdout",
+    ))
+}
+
+/// Wait for terminal events, apply them to `App`, and draw pending frames.
+async fn event_loop(terminal: &mut TuiTerminal) -> io::Result<()> {
+    let mut app = App::new();
+    let mut events = EventStream::new();
+
+    // Draw the first frame now; the periodic tick then only handles pending
+    // redraws, so it does not need to fire immediately.
+    draw_pending(terminal, &mut app)?;
+    let mut redraw = interval_at(Instant::now() + REDRAW_INTERVAL, REDRAW_INTERVAL);
+    redraw.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            // Process pending input before the redraw tick so a key burst can
+            // never starve input handling.
+            biased;
+
+            event = events.next() => {
+                if !apply_event(&mut app, event)? {
+                    break;
+                }
+            }
+            _ = redraw.tick() => {
+                draw_pending(terminal, &mut app)?;
+            }
+        }
+
+        if app.should_quit {
+            break;
+        }
+    }
+
+    Ok(())
+}
+
+/// Apply one terminal event. Returns false when the event stream ended.
+fn apply_event(app: &mut App, event: Option<io::Result<Event>>) -> io::Result<bool> {
+    match event {
+        Some(Ok(event)) => {
+            let effects = app.update(event);
+            effects::perform(effects, app);
+            Ok(true)
+        }
+        Some(Err(error)) => Err(error),
+        None => Ok(false),
+    }
+}
+
+/// Draw the pending frame, if any.
+///
+/// The flag is cleared before drawing so an event that arrives during the draw
+/// marks the frame dirty again instead of being lost. A draw failure restores
+/// the flag so the next tick retries.
+fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<(), B::Error> {
+    if !app.needs_redraw {
+        return Ok(());
+    }
+
+    app.needs_redraw = false;
+    if let Err(error) = terminal.draw(|frame| view::draw(frame, app)) {
+        app.needs_redraw = true;
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Enter raw mode and the alternate screen, then enable the extra input modes.
+fn setup_terminal() -> io::Result<TuiTerminal> {
+    if let Err(error) = enable_terminal_modes() {
+        restore_terminal();
+        return Err(error);
+    }
+    // Install the hook only after the modes it restores are actually enabled.
+    install_panic_hook();
+
+    // `Terminal::new` may fail after the screen has already changed; restore in
+    // that case too so a failed launch never leaves the shell in raw mode.
+    match Terminal::new(CrosstermBackend::new(io::stdout())) {
+        Ok(terminal) => Ok(terminal),
+        Err(error) => {
+            restore_terminal();
+            Err(error)
+        }
+    }
+}
+
+/// Enter raw mode, the alternate screen, bracketed paste and, when the terminal
+/// supports it, the kitty keyboard protocol so Shift+Enter is distinguishable
+/// from Enter.
+///
+/// Each mode gets its own flag only after it is enabled, so a failure part-way
+/// through leaves the restore path with an accurate list of what to undo.
+fn enable_terminal_modes() -> io::Result<()> {
+    enable_raw_mode()?;
+    RAW_MODE.store(true, Ordering::SeqCst);
+
+    execute!(io::stdout(), EnterAlternateScreen)?;
+    ALTERNATE_SCREEN.store(true, Ordering::SeqCst);
+
+    execute!(io::stdout(), EnableBracketedPaste)?;
+    BRACKETED_PASTE.store(true, Ordering::SeqCst);
+
+    // A failed probe is treated as "unsupported" and is not retried.
+    if supports_keyboard_enhancement().unwrap_or(false) {
+        execute!(
+            io::stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        )?;
+        KEYBOARD_FLAGS_PUSHED.store(true, Ordering::SeqCst);
+    }
+
+    Ok(())
+}
+
+/// Undo every terminal change made by [`enable_terminal_modes`].
+///
+/// Only modes recorded as enabled are undone, so this is safe to call from both
+/// the normal exit path and the panic hook.
+fn restore_terminal() {
+    let mut writer = restore_writer(Path::new(terminal_device_path()));
+    restore_modes(&mut writer);
+}
+
+/// Where restore sequences are written.
+enum RestoreWriter {
+    /// The controlling terminal, independent of stdout and stderr redirection.
+    Terminal(File),
+    /// Fallback when the controlling terminal cannot be opened. `run` has
+    /// already checked that stdout is a terminal.
+    Stdout(Stdout),
+}
+
+impl Write for RestoreWriter {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        match self {
+            RestoreWriter::Terminal(file) => file.write(buffer),
+            RestoreWriter::Stdout(stdout) => stdout.write(buffer),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            RestoreWriter::Terminal(file) => file.flush(),
+            RestoreWriter::Stdout(stdout) => stdout.flush(),
+        }
+    }
+}
+
+/// The path of the controlling terminal on this platform.
+fn terminal_device_path() -> &'static str {
+    if cfg!(windows) { "CONOUT$" } else { "/dev/tty" }
+}
+
+/// Open `path` for restore writes, falling back to stdout.
+fn restore_writer(path: &Path) -> RestoreWriter {
+    match OpenOptions::new().write(true).open(path) {
+        Ok(file) => RestoreWriter::Terminal(file),
+        Err(_) => RestoreWriter::Stdout(io::stdout()),
+    }
+}
+
+/// Write the pending restore commands to `writer`.
+///
+/// The separate writer keeps the panic path from waiting on the stdout lock
+/// held by a draw, and keeps cleanup working when stderr is redirected.
+fn restore_modes<W: Write>(writer: &mut W) {
+    if KEYBOARD_FLAGS_PUSHED.swap(false, Ordering::SeqCst) {
+        let _ = execute!(writer, PopKeyboardEnhancementFlags);
+    }
+    if BRACKETED_PASTE.swap(false, Ordering::SeqCst) {
+        let _ = execute!(writer, DisableBracketedPaste);
+    }
+    if ALTERNATE_SCREEN.swap(false, Ordering::SeqCst) {
+        let _ = execute!(writer, LeaveAlternateScreen);
+    }
+    // Leave raw mode last: the exit sequences above should be written while the
+    // terminal is still not line-processing them.
+    if RAW_MODE.swap(false, Ordering::SeqCst) {
+        let _ = disable_raw_mode();
+    }
+    let _ = writer.flush();
+}
+
+/// Restore the terminal before the previous panic hook prints the message.
+///
+/// Installed once per process, even if `run` is called again.
+fn install_panic_hook() {
+    PANIC_HOOK.call_once(|| {
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            restore_terminal();
+            previous(info);
+        }));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+
+    use ratatui::Terminal;
+    use ratatui::backend::{ClearType, TestBackend, WindowSize};
+    use ratatui::buffer::Cell;
+    use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::layout::{Position, Size};
+
+    use super::*;
+
+    fn test_terminal() -> Terminal<TestBackend> {
+        Terminal::new(TestBackend::new(80, 24))
+            .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"))
+    }
+
+    fn key_event(code: KeyCode, modifiers: KeyModifiers) -> Event {
+        Event::Key(KeyEvent::new(code, modifiers))
+    }
+
+    fn result_bool(result: io::Result<bool>) -> bool {
+        result.unwrap_or_else(|error| panic!("unexpected event result: {error}"))
+    }
+
+    #[test]
+    fn a_non_tty_is_refused() {
+        assert!(require_interactive(true, true).is_ok());
+
+        match require_interactive(false, true) {
+            Ok(()) => panic!("stdin without a tty should be refused"),
+            Err(error) => {
+                assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+                assert!(error.to_string().contains("interactive terminal"));
+            }
+        }
+        assert!(require_interactive(true, false).is_err());
+    }
+
+    #[test]
+    fn the_terminal_device_path_matches_the_platform() {
+        let expected = if cfg!(windows) { "CONOUT$" } else { "/dev/tty" };
+        assert_eq!(terminal_device_path(), expected);
+    }
+
+    #[test]
+    fn a_missing_terminal_device_falls_back_to_stdout() {
+        let writer = restore_writer(std::path::Path::new("/definitely/not/a/tty"));
+        assert!(matches!(writer, RestoreWriter::Stdout(_)));
+    }
+
+    #[test]
+    fn ctrl_q_stops_the_loop() {
+        let mut app = App::new();
+        let event = key_event(KeyCode::Char('q'), KeyModifiers::CONTROL);
+
+        assert!(result_bool(apply_event(&mut app, Some(Ok(event)))));
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn a_stream_end_stops_the_loop() {
+        let mut app = App::new();
+        assert!(!result_bool(apply_event(&mut app, None)));
+    }
+
+    #[test]
+    fn a_stream_error_is_returned() {
+        let mut app = App::new();
+        match apply_event(&mut app, Some(Err(io::Error::other("reader failed")))) {
+            Ok(_) => panic!("a stream error should stop the loop with an error"),
+            Err(error) => assert_eq!(error.kind(), io::ErrorKind::Other),
+        }
+    }
+
+    #[test]
+    fn a_draw_error_is_returned() {
+        let mut app = App::new();
+        let backend = FailingBackend {
+            inner: TestBackend::new(80, 24),
+        };
+        let mut terminal = Terminal::new(backend)
+            .unwrap_or_else(|error| panic!("failed to create the failing terminal: {error}"));
+
+        match draw_pending(&mut terminal, &mut app) {
+            Ok(()) => panic!("a draw error should be returned"),
+            Err(error) => assert_eq!(error.kind(), io::ErrorKind::Other),
+        }
+        assert!(app.needs_redraw, "a failed draw must stay pending");
+    }
+
+    #[test]
+    fn an_event_marks_the_frame_dirty_and_the_tick_draws_it() {
+        let mut app = App::new();
+        let mut terminal = test_terminal();
+        draw_pending(&mut terminal, &mut app)
+            .unwrap_or_else(|error| panic!("failed to draw the first frame: {error}"));
+        assert!(!app.needs_redraw);
+        assert!(!terminal.backend().to_string().contains("Help"));
+
+        let help = key_event(KeyCode::F(1), KeyModifiers::NONE);
+        assert!(result_bool(apply_event(&mut app, Some(Ok(help)))));
+        assert!(app.needs_redraw);
+        // Handling the event must not draw; the next tick does that.
+        assert!(!terminal.backend().to_string().contains("Help"));
+
+        draw_pending(&mut terminal, &mut app)
+            .unwrap_or_else(|error| panic!("failed to draw the help frame: {error}"));
+        assert!(!app.needs_redraw);
+        assert!(terminal.backend().to_string().contains("Help"));
+    }
+
+    /// A backend whose draw step always fails, to cover the propagation path.
+    struct FailingBackend {
+        inner: TestBackend,
+    }
+
+    /// Turn a `TestBackend` result that can never fail into its value.
+    fn infallible<T>(result: Result<T, Infallible>) -> T {
+        match result {
+            Ok(value) => value,
+            Err(never) => match never {},
+        }
+    }
+
+    impl Backend for FailingBackend {
+        type Error = io::Error;
+
+        fn draw<'a, I>(&mut self, _content: I) -> io::Result<()>
+        where
+            I: Iterator<Item = (u16, u16, &'a Cell)>,
+        {
+            Err(io::Error::other("draw failed"))
+        }
+
+        fn hide_cursor(&mut self) -> io::Result<()> {
+            infallible(self.inner.hide_cursor());
+            Ok(())
+        }
+
+        fn show_cursor(&mut self) -> io::Result<()> {
+            infallible(self.inner.show_cursor());
+            Ok(())
+        }
+
+        fn get_cursor_position(&mut self) -> io::Result<Position> {
+            Ok(infallible(self.inner.get_cursor_position()))
+        }
+
+        fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
+            infallible(self.inner.set_cursor_position(position));
+            Ok(())
+        }
+
+        fn clear(&mut self) -> io::Result<()> {
+            infallible(self.inner.clear());
+            Ok(())
+        }
+
+        fn clear_region(&mut self, clear_type: ClearType) -> io::Result<()> {
+            infallible(self.inner.clear_region(clear_type));
+            Ok(())
+        }
+
+        fn size(&self) -> io::Result<Size> {
+            Ok(infallible(self.inner.size()))
+        }
+
+        fn window_size(&mut self) -> io::Result<WindowSize> {
+            Ok(infallible(self.inner.window_size()))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            infallible(self.inner.flush());
+            Ok(())
+        }
+    }
+}

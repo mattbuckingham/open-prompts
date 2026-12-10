@@ -53,15 +53,20 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("waiting for the configuration to load")??;
 
+    // F11: launching with no subcommand opens the TUI. T11 adds the other
+    // subcommands, which return before this point. `tui::run` refuses a
+    // non-interactive stdin/stdout with a clear error.
+    tui::run().await.context("running the terminal interface")?;
+
     Ok(())
 }
 
 /// Resolve the app's directories and load the configuration.
 ///
 /// An unknown provider `type` fails here with a message naming the provider
-/// (PRODUCT_SPEC F1.5). The value is intentionally discarded until T12 passes
-/// it to the TUI; loading it once at startup is what makes a broken config fail
-/// before the first request instead of after the user has typed one.
+/// (PRODUCT_SPEC F1.5). The value is intentionally discarded until T13 needs it
+/// for the first-run notice; loading it once at startup is what makes a broken
+/// config fail before the first request instead of after the user has typed one.
 ///
 /// This must stay runtime-free: `main` runs it on a blocking pool thread.
 fn load_configuration() -> anyhow::Result<()> {
