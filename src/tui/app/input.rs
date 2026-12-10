@@ -10,12 +10,14 @@ use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModif
 use serde_json::{Map, Value};
 
 use crate::engine::{ModelListError, UserDraft};
+use crate::storage::ExchangeId;
 use crate::wire::WireRequest;
 
 use super::super::action::Action;
 use super::super::effects::Effect;
 use super::super::keymap;
 use super::super::screens::confirm::{ConfirmEvent, ConfirmKind};
+use super::super::screens::exchange_log::ExchangeLogEvent;
 use super::super::screens::model_picker::{ModelPicker, PickerEvent, PickerPurpose};
 use super::super::screens::params_editor::{ParamsEdits, ParamsEvent};
 use super::super::screens::request_preview::PreviewEvent;
@@ -50,6 +52,8 @@ enum ScreenOutcome {
     PreviewParams(Map<String, Value>),
     /// Copy the preview's curl command.
     PreviewCurl(String),
+    /// Load one exchange into the open log screen.
+    ExchangeOpen(ExchangeId),
 }
 
 impl App {
@@ -259,6 +263,11 @@ impl App {
                 Some(PreviewEvent::KeepParams(params)) => ScreenOutcome::PreviewParams(params),
                 Some(PreviewEvent::CopyCurl(command)) => ScreenOutcome::PreviewCurl(command),
             },
+            Screen::ExchangeLog(log) => match log.handle_key(key) {
+                None => ScreenOutcome::Keep,
+                Some(ExchangeLogEvent::Cancel) => ScreenOutcome::Close,
+                Some(ExchangeLogEvent::Open(id)) => ScreenOutcome::ExchangeOpen(id),
+            },
         };
 
         let effects = self.apply_outcome(outcome, screen);
@@ -306,6 +315,11 @@ impl App {
                 self.screen = Some(screen);
                 vec![Effect::CopyToClipboard { text: command }]
             }
+            ScreenOutcome::ExchangeOpen(id) => {
+                self.screen = Some(screen);
+                self.show_exchange(id);
+                Vec::new()
+            }
         }
     }
 
@@ -333,6 +347,7 @@ impl App {
             Action::ExportChat => self.export_selected(),
             Action::Send => self.request_send(),
             Action::PreviewRequest => self.preview_request(),
+            Action::ShowExchangeLog => self.open_exchange_log(),
             Action::InsertNewline => self.insert_newline(),
             Action::StopSend => self.stop_send(),
             Action::EditPrompt => vec![Effect::EditPrompt],

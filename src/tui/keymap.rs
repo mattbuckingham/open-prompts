@@ -44,6 +44,9 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('f' | 'F') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::FocusSearch)
         }
+        KeyCode::Char('l' | 'L') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::ShowExchangeLog)
+        }
         KeyCode::Tab | KeyCode::BackTab => Some(Action::FocusNext),
         KeyCode::F(1) => Some(Action::ToggleHelp),
         KeyCode::F(4) => Some(Action::EditPrompt),
@@ -370,6 +373,24 @@ mod tests {
                 Focus::Prompt
             ),
             Some(Action::EditParams)
+        );
+    }
+
+    #[test]
+    fn ctrl_l_opens_the_exchange_log() {
+        for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+            assert_eq!(
+                mapped(KeyCode::Char('l'), KeyModifiers::CONTROL, focus),
+                Some(Action::ShowExchangeLog)
+            );
+        }
+        assert_eq!(
+            mapped(
+                KeyCode::Char('L'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                Focus::Prompt
+            ),
+            Some(Action::ShowExchangeLog)
         );
     }
 
