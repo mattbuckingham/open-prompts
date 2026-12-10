@@ -352,6 +352,29 @@ fn o_opens_the_selected_messages_stored_image() {
 }
 
 #[test]
+fn o_opens_the_highlighted_chip() {
+    let directory = match tempdir() {
+        Ok(directory) => directory,
+        Err(error) => panic!("failed to create a temp directory: {error}"),
+    };
+    let (store, chat_id, id, attachment) = store_with_attached_message(&directory);
+    let mut app = test_app_with(&directory, 5_000_000, store, chat_id);
+    app.select_message_for_test(Some(id));
+    app.update(key(KeyCode::Char('e')));
+    assert_eq!(app.pending_images().len(), 1);
+    app.update(key(KeyCode::Tab));
+    assert_eq!(app.focus(), Focus::Attachments);
+
+    let effects = app.update(key(KeyCode::Char('o')));
+
+    let path = app
+        .store
+        .attachment_path(&attachment.sha256, &attachment.ext)
+        .unwrap_or_else(|| panic!("the store should have the attachment path"));
+    assert_eq!(effects, vec![Effect::OpenImage { path }]);
+}
+
+#[test]
 fn o_without_an_image_changes_nothing() {
     let directory = match tempdir() {
         Ok(directory) => directory,
