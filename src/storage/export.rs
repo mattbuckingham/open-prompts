@@ -114,6 +114,8 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
 /// [`JsonChat`].
 pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> Result<String> {
     let params = redacted_params(chat);
+    let secrets = header_secrets(chat);
+    let prompt_contents = prompt_contents.map(|text| redact_text(text, &secrets));
     let export = JsonExport {
         chat: JsonChat {
             id: chat.id,
@@ -127,7 +129,7 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
             created_at: chat.created_at,
             updated_at: chat.updated_at,
         },
-        prompt_contents,
+        prompt_contents: prompt_contents.as_deref(),
         messages,
     };
     Ok(serde_json::to_string_pretty(&export)?)
@@ -346,7 +348,7 @@ mod tests {
     #[test]
     fn json_keeps_params_messages_and_attachments() -> Result<()> {
         let (_store, chat, messages) = exported_chat()?;
-        let json = to_json(&chat, &messages, Some("# Be terse\n"))?;
+        let json = to_json(&chat, &messages, Some("# Be terse\ntest-secret\n"))?;
         assert!(!json.contains("test-secret"));
         assert!(!json.contains("native-only"));
         let parsed: Value = serde_json::from_str(&json)?;
@@ -355,11 +357,11 @@ mod tests {
         assert_eq!(parsed["chat"]["params"]["temperature"], 0.2);
         assert_eq!(parsed["chat"]["params"]["token"], "[redacted]");
         assert_eq!(parsed["chat"]["params"]["only_token"], "[redacted]");
+        assert_eq!(parsed["prompt_contents"], "# Be terse\n[redacted]\n");
         assert_eq!(parsed["chat"]["params"]["client_secret"], "[redacted]");
         assert_eq!(parsed["chat"]["params"]["tenant"], "acme");
         assert!(!json.contains("unmatched-value"));
         assert!(parsed["chat"].get("headers").is_none());
-        assert_eq!(parsed["prompt_contents"], "# Be terse\n");
         assert_eq!(parsed["messages"][0]["role"], "user");
         assert_eq!(parsed["messages"][0]["content"], "Where should I go?");
         assert_eq!(
