@@ -65,6 +65,8 @@ pub struct SseParser {
     data: Vec<String>,
     /// The `id:` field of the frame being built.
     id: Option<String>,
+    /// Whether any line has been handled yet, so a leading BOM is stripped once.
+    started: bool,
 }
 
 impl SseParser {
@@ -84,6 +86,7 @@ impl SseParser {
         // already a broken stream.
         if chunk.len() > MAX_LINE_BYTES.saturating_sub(self.pending.len()) {
             self.pending.clear();
+            self.started = false;
             self.clear_frame();
             return Err(SseError::LineTooLong {
                 limit: MAX_LINE_BYTES,
@@ -124,6 +127,13 @@ impl SseParser {
 
     /// Apply one complete line (without its terminator) to the frame state.
     fn handle_line(&mut self, line: &str, events: &mut Vec<SseEvent>) {
+        // A stream may start with a BOM; the spec says to ignore it.
+        let line = if self.started {
+            line
+        } else {
+            self.started = true;
+            line.strip_prefix('\u{feff}').unwrap_or(line)
+        };
         if line.is_empty() {
             // Only an exactly empty line dispatches; a whitespace-only line is
             // an unknown field and is ignored below.
@@ -216,6 +226,13 @@ mod tests {
         }
         events.extend(parser.finish());
         events
+    }
+
+    #[test]
+    fn a_leading_bom_is_ignored() {
+        let events = parse_all(&[b"\xef\xbb\xbfdata: one\n\n"]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "one");
     }
 
     #[test]
