@@ -79,14 +79,16 @@ impl WireRequest {
         Ok(serde_json::to_string(&body)?)
     }
 
-    /// A runnable `curl` command that reads the API key from `key_env`.
+    /// A curl command for copying from the preview.
     ///
-    /// The body is serialized exactly as [`Self::body_for_sending`] does, so
-    /// the command carries the wire body (with attachment placeholders still in
-    /// place). Headers whose whole value is the key (`x-api-key`, `api-key`,
-    /// `x-goog-api-key`) use `$key_env`; `authorization` is masked because this
-    /// path cannot tell the provider key from another credential. Use
-    /// [`Self::to_curl_with_key`] when the key is known.
+    /// The body is serialized exactly as [`Self::body_for_sending`] does, so the
+    /// command carries the wire body unchanged, including any attachment
+    /// placeholders; expand them with [`Self::body_for_sending`] and pass the
+    /// result to [`Self::to_curl_with_body`] for a fully runnable command.
+    /// Headers whose whole value is the key (`x-api-key`, `api-key`,
+    /// `x-goog-api-key`) use `$key_env`. `authorization` is masked because this
+    /// path does not know the key; use [`Self::to_curl_with_key`] for a runnable
+    /// command with a Bearer authorization.
     pub fn to_curl(&self, key_env: &str) -> Result<String, WireError> {
         let body = serde_json::to_string(&self.body)?;
         self.to_curl_with_body(key_env, None, &body)
@@ -114,7 +116,12 @@ impl WireRequest {
         key: Option<&str>,
         body: &str,
     ) -> Result<String, WireError> {
-        if !is_valid_env_name(key_env) {
+        // Only reject a bad env name when the command actually expands it.
+        let uses_env = self
+            .headers
+            .iter()
+            .any(|(name, value)| key_header_prefix(name, value, key).is_some());
+        if uses_env && !is_valid_env_name(key_env) {
             return Err(WireError::InvalidEnvName {
                 name: key_env.to_string(),
             });
@@ -192,8 +199,9 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
 
 /// Mask a secret for display: keep the first six and last four characters.
 ///
-/// Short values are fully masked. The result is safe to show but never
-/// reversible, which is why stored and logged values use it too.
+/// Short values are fully masked to a single `…`, so every short secret looks
+/// the same. The result is safe to show but never reversible, which is why
+/// stored and logged values use it too.
 pub(crate) fn mask_secret(value: &str) -> String {
     let characters = value.chars().collect::<Vec<_>>();
     if characters.len() <= 10 {
@@ -568,7 +576,7 @@ mod tests {
 
     #[test]
     fn curl_rejects_an_env_name_the_shell_would_rewrite() {
-        let wire = request_with(&[], json!({}));
+        let wire = request_with(&[("x-api-key", "secret")], json!({}));
         for name in ["", "1KEY", "A-B", "KEY;rm", "$KEY"] {
             let result = wire.to_curl(name);
             let Err(WireError::InvalidEnvName { name: rejected }) = result else {
@@ -585,6 +593,29 @@ mod tests {
             wire.to_curl_with_body("ANTHROPIC_API_KEY", None, r#"{"text":"expanded"}"#)?;
         assert!(command.contains(r#"--data-raw '{"text":"expanded"}'"#));
         assert!(!command.contains("placeholder"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_env_name_is_only_validated_when_it_is_used() -> Result<(), Box<dyn std::error::Error>> {
+        let plain = request_with(&[("content-type", "application/json")], json!({}));
+        let command = plain.to_curl("not a valid name")?;
+        assert!(command.starts_with("curl "));
+
+        let keyed = request_with(&[("x-api-key", "secret")], json!({}));
+        let result = keyed.to_curl("not a valid name");
+        let Err(WireError::InvalidEnvName { .. }) = result else {
+            panic!("expected the used env name to be rejected, got {result:?}");
+        };
+        Ok(())
+    }
+
+    #[test]
+    fn to_curl_keeps_attachment_placeholders() -> Result<(), Box<dyn std::error::Error>> {
+        let sha256 = hash('d');
+        let wire = request_with(&[], json!({"text": format!("{ATTACHMENT_PREFIX}{sha256}")}));
+        let command = wire.to_curl("SOME_KEY")?;
+        assert!(command.contains(&format!("{ATTACHMENT_PREFIX}{sha256}")));
         Ok(())
     }
 

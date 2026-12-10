@@ -282,6 +282,24 @@ mod tests {
     }
 
     #[test]
+    fn finish_dispatches_a_line_terminated_without_a_blank_line() {
+        let mut parser = SseParser::new();
+        assert!(parser.feed(b"data: one\n").is_empty());
+        let events = parser.finish();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "one");
+    }
+
+    #[test]
+    fn finish_dispatches_a_crlf_line_without_a_blank_line() {
+        let mut parser = SseParser::new();
+        assert!(parser.feed(b"data: one\r\n").is_empty());
+        let events = parser.finish();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "one");
+    }
+
+    #[test]
     fn finish_treats_a_final_cr_as_a_line_terminator() {
         let mut parser = SseParser::new();
         assert!(parser.feed(b"data: last\r").is_empty());
