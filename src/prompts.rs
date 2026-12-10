@@ -170,6 +170,8 @@ fn write_new(path: &Path, contents: &[u8]) -> Result<(), PromptError> {
         Ok(mut file) => {
             if let Err(source) = file.write_all(contents) {
                 drop(file);
+                // `create_new` proved the file did not exist, so this removes
+                // only our own partial write and never a user's prompt.
                 let _ = fs::remove_file(path);
                 return Err(PromptError::Write {
                     path: path.to_path_buf(),
@@ -236,8 +238,9 @@ mod tests {
         let path = create_for_chat(&prompts, &missing_default, 3, "New chat")?;
 
         assert_eq!(path, prompts.join("3-new-chat.md"));
-        assert_eq!(read(&path)?, "");
-        assert!(is_blank(&read(&path)?));
+        let contents = read(&path)?;
+        assert!(contents.is_empty());
+        assert!(is_blank(&contents));
         Ok(())
     }
 

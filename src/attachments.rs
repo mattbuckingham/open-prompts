@@ -92,14 +92,12 @@ pub enum AttachmentError {
         /// The rejected source file.
         path: PathBuf,
     },
-    /// The image signature is recognised but its dimensions cannot be read.
-    #[error("cannot read the dimensions of `{}`: {source}", path.display())]
-    Dimensions {
+    /// The signature is recognised but the image cannot be decoded, or the
+    /// decoder and the signature sniffer disagree about the format.
+    #[error("`{}` is not a decodable PNG, JPEG, GIF or WebP image", path.display())]
+    NotDecodable {
         /// The rejected source file.
         path: PathBuf,
-        /// The decoder error.
-        #[source]
-        source: imagesize::ImageError,
     },
     /// A dimension does not fit the stored `u32` column.
     #[error("image `{}` is too large to record", path.display())]
@@ -150,6 +148,16 @@ pub enum AttachmentError {
 /// The file is stored as `<sha256>.<ext>`. Importing the same bytes again is a
 /// no-op, and the original file can be deleted afterwards (PRODUCT_SPEC F9.3).
 pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, AttachmentError> {
+    let metadata = fs::metadata(source).map_err(|source_error| AttachmentError::Read {
+        path: source.to_path_buf(),
+        source: source_error,
+    })?;
+    // Refuse before loading a huge file: the stored byte count is a `u32`.
+    if metadata.len() > u64::from(u32::MAX) {
+        return Err(AttachmentError::TooLarge {
+            path: source.to_path_buf(),
+        });
+    }
     let data = fs::read(source).map_err(|source_error| AttachmentError::Read {
         path: source.to_path_buf(),
         source: source_error,
@@ -157,9 +165,16 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     let format = sniff(&data).ok_or_else(|| AttachmentError::UnsupportedFormat {
         path: source.to_path_buf(),
     })?;
-    let size = imagesize::blob_size(&data).map_err(|source_error| AttachmentError::Dimensions {
+    // The decoder is the authority on whether the body is usable; requiring it
+    // to agree with the signature stops a broken RIFF/WEBP header from being
+    // stored as an image the TUI cannot render.
+    if decodable_format(&data) != Some(format) {
+        return Err(AttachmentError::NotDecodable {
+            path: source.to_path_buf(),
+        });
+    }
+    let size = imagesize::blob_size(&data).map_err(|_| AttachmentError::NotDecodable {
         path: source.to_path_buf(),
-        source: source_error,
     })?;
     let width = u32::try_from(size.width).map_err(|_| AttachmentError::DimensionsTooLarge {
         path: source.to_path_buf(),
@@ -223,6 +238,20 @@ pub fn sniff(data: &[u8]) -> Option<ImageFormat> {
     }
 }
 
+/// The format the `imagesize` decoder recognises, when it is one we accept.
+///
+/// Comparing this with [`sniff`] keeps the stored extension and the decoder in
+/// agreement.
+fn decodable_format(data: &[u8]) -> Option<ImageFormat> {
+    match imagesize::image_type(data).ok()? {
+        imagesize::ImageType::Png => Some(ImageFormat::Png),
+        imagesize::ImageType::Jpeg => Some(ImageFormat::Jpeg),
+        imagesize::ImageType::Gif => Some(ImageFormat::Gif),
+        imagesize::ImageType::Webp => Some(ImageFormat::WebP),
+        _ => None,
+    }
+}
+
 /// A SHA-256 in the lowercase hex form used for stored file names.
 fn is_sha256(value: &str) -> bool {
     value.len() == 64
@@ -254,7 +283,8 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
         Ok(()) => Ok(()),
         Err(source) => {
             let _ = fs::remove_file(&temporary);
-            // Another import of the same bytes may have won the race.
+            // The target can only appear here when a concurrent import of the
+            // same bytes won the race; its contents are identical to ours.
             if path.exists() {
                 return Ok(());
             }
@@ -370,6 +400,29 @@ mod tests {
 
         assert!(
             matches!(error, AttachmentError::UnsupportedFormat { ref path } if path == &source),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !attachments.exists(),
+            "a rejected import created the attachment directory"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_a_truncated_image_with_a_valid_signature() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let source = directory.path().join("broken.png");
+        fs::write(&source, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])?;
+        let attachments = directory.path().join("attachments");
+
+        let error = match import(&source, &attachments) {
+            Ok(_) => panic!("a truncated image should be rejected"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::NotDecodable { ref path } if path == &source),
             "unexpected error: {error}"
         );
         assert!(
