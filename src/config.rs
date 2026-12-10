@@ -1202,6 +1202,22 @@ api_key_env = "MY_ANTHROPIC_KEY"
     }
 
     #[test]
+    fn an_empty_environment_value_falls_through_to_the_file_key() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml(
+            "[providers.anthropic]\napi_key = \"test-file-key\"\napi_key_env = \"MY_KEY\"\n",
+            &config_dir(),
+        )?;
+        let anthropic = provider(&config, "anthropic");
+
+        let env = fake_env(&[("MY_KEY", "")]);
+        assert_eq!(
+            anthropic.resolved_api_key_from(&env).as_deref(),
+            Some("test-file-key")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn debug_output_does_not_reveal_keys() -> Result<(), Box<dyn Error>> {
         let text = r#"
 [providers.anthropic]
@@ -1549,6 +1565,17 @@ default_prompt_file = "/shared/base.md"
             Some(&Value::from(16000))
         );
         assert!(provider(&config, "ollama").local);
+        Ok(())
+    }
+
+    #[test]
+    fn paths_are_taken_literally() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml("[settings]\nprompts_dir = \"~/prompts\"\n", &config_dir())?;
+        assert_eq!(config.settings.prompts_dir, PathBuf::from("~/prompts"));
+        assert_eq!(
+            config.settings.default_prompt_file,
+            PathBuf::from("~/prompts").join("default.md")
+        );
         Ok(())
     }
 
