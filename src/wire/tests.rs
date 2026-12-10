@@ -46,6 +46,17 @@ fn masked_hides_every_credential_header_and_keeps_the_original() {
 }
 
 #[test]
+fn debug_does_not_print_auth_header_values() {
+    let wire = request_with(
+        &[("authorization", "Bearer sk-secret-1234567890")],
+        json!({"model": "test"}),
+    );
+    let shown = format!("{wire:?}");
+    assert!(!shown.contains("sk-secret-1234567890"));
+    assert!(shown.contains("Bearer…7890"));
+}
+
+#[test]
 fn masked_fully_hides_short_values() {
     let wire = request_with(&[("authorization", "short")], json!({}));
     assert_eq!(wire.masked().headers[0].1, "…");

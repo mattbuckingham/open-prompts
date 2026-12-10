@@ -6,6 +6,7 @@
 //! cannot build a hidden request here.
 
 use std::collections::HashMap;
+use std::fmt;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -23,7 +24,7 @@ pub const ATTACHMENT_PREFIX: &str = "$attachment:";
 ///
 /// `headers` keeps its order because the preview and the wire show the same
 /// order. The body keeps its key order (`serde_json`'s `preserve_order`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct WireRequest {
     /// The HTTP method, normally `POST`.
     pub method: String,
@@ -34,6 +35,20 @@ pub struct WireRequest {
     pub headers: Vec<(String, String)>,
     /// The JSON body, with attachment placeholders still in place.
     pub body: serde_json::Value,
+}
+
+/// Formats the masked request, so debug output and panics never print a key.
+impl fmt::Debug for WireRequest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let masked = self.masked();
+        formatter
+            .debug_struct("WireRequest")
+            .field("method", &masked.method)
+            .field("url", &masked.url)
+            .field("headers", &masked.headers)
+            .field("body", &masked.body)
+            .finish()
+    }
 }
 
 impl WireRequest {
