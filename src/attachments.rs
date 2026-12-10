@@ -321,18 +321,31 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
         Ok(()) => Ok(()),
         Err(source) => {
             let _ = fs::remove_file(&temporary);
-            // On Windows the rename fails instead of replacing an existing
-            // target. Only a concurrent import of the same bytes is recoverable;
-            // every other failure is a real write error.
-            if cfg!(windows) && matches!(compare_entry(path, data), Ok(ExistingEntry::SameBytes)) {
-                return Ok(());
-            }
-            Err(AttachmentError::Write {
-                path: path.to_path_buf(),
-                source,
-            })
+            recovery_after_rename(path, data, source)
         }
     }
+}
+
+/// Decide what a failed rename means.
+///
+/// Windows refuses to replace an existing target, so a concurrent import of the
+/// same bytes is recoverable. Every other failure is a real write error.
+fn recovery_after_rename(
+    path: &Path,
+    data: &[u8],
+    source: io::Error,
+) -> Result<(), AttachmentError> {
+    let recoverable = matches!(
+        source.kind(),
+        io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
+    );
+    if recoverable && matches!(compare_entry(path, data), Ok(ExistingEntry::SameBytes)) {
+        return Ok(());
+    }
+    Err(AttachmentError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 /// What already occupies a content-addressed path.
@@ -506,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_imports_share_one_stored_file() -> Result<(), Box<dyn Error>> {
+    fn concurrent_imports_do_not_duplicate_the_store() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
         let attachments = directory.path().join("attachments");
         let source = fixture("tiny.png");
@@ -604,6 +617,76 @@ mod tests {
             matches!(error, AttachmentError::Write { ref source, .. } if source.kind() == io::ErrorKind::InvalidInput),
             "unexpected error: {error}"
         );
+    }
+
+    #[test]
+    fn writing_the_same_bytes_twice_is_a_no_op() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let data = fs::read(fixture("tiny.png"))?;
+        let stored = directory.path().join("stored.png");
+
+        write_once(&stored, &data)?;
+        write_once(&stored, &data)?;
+
+        assert_eq!(fs::read(&stored)?, data);
+        Ok(())
+    }
+
+    #[test]
+    fn a_matching_concurrent_write_is_accepted() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let data = fs::read(fixture("tiny.png"))?;
+        let stored = directory.path().join("stored.png");
+        fs::write(&stored, &data)?;
+
+        recovery_after_rename(
+            &stored,
+            &data,
+            io::Error::from(io::ErrorKind::AlreadyExists),
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_rename_error_with_different_bytes_is_not_masked() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let data = fs::read(fixture("tiny.png"))?;
+        let stored = directory.path().join("stored.png");
+        fs::write(&stored, b"other")?;
+
+        let error = match recovery_after_rename(
+            &stored,
+            &data,
+            io::Error::from(io::ErrorKind::AlreadyExists),
+        ) {
+            Ok(()) => panic!("different bytes should not be accepted"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, AttachmentError::Write { .. }),
+            "unexpected error: {error}"
+        );
+        assert_eq!(fs::read(&stored)?, b"other");
+        Ok(())
+    }
+
+    #[test]
+    fn a_rename_error_with_unrelated_kind_is_not_masked() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let data = fs::read(fixture("tiny.png"))?;
+        let stored = directory.path().join("stored.png");
+        fs::write(&stored, &data)?;
+
+        let error =
+            match recovery_after_rename(&stored, &data, io::Error::from(io::ErrorKind::Other)) {
+                Ok(()) => panic!("an unrelated rename error should surface"),
+                Err(error) => error,
+            };
+        assert!(
+            matches!(error, AttachmentError::Write { .. }),
+            "unexpected error: {error}"
+        );
+        Ok(())
     }
 
     #[test]
