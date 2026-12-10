@@ -2,9 +2,9 @@
 //!
 //! The state lives here; input handling is in `input`, chat-list commands in
 //! `chat_list`, target changes in `target`, prompt-file changes in
-//! `prompt_file`, params changes in `params`, the request preview in `preview`
-//! and exports in `export`. `update` never performs HTTP, and the app's one
-//! `Store` is used only on the UI loop.
+//! `prompt_file`, params changes in `params`, the request preview in `preview`,
+//! the exchange log in `exchange_log` and exports in `export`. `update` never
+//! performs HTTP, and the app's one `Store` is used only on the UI loop.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -20,12 +20,14 @@ use crate::prompts::PromptFileInfo;
 use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Store};
 
 use super::screens::confirm::Confirm;
+use super::screens::exchange_log::ExchangeLog;
 use super::screens::model_picker::ModelPicker;
 use super::screens::params_editor::ParamsEditor;
 use super::screens::request_preview::RequestPreview;
 use super::screens::text_input::TextInput;
 
 mod chat_list;
+pub(crate) mod exchange_log;
 pub(crate) mod export;
 mod input;
 mod params;
@@ -93,6 +95,8 @@ pub(crate) enum Screen {
     ///
     /// Boxed for the same reason as the params editor: it dwarfs the rest.
     Preview(Box<RequestPreview>),
+    /// The open chat's raw request/response log.
+    ExchangeLog(ExchangeLog),
 }
 
 /// Rows outside the conversation's inner area: header, attachment chips,

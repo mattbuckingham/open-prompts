@@ -46,6 +46,8 @@ pub(crate) enum Action {
     Send,
     /// Show the assembled request for the current prompt without sending it.
     PreviewRequest,
+    /// Show the open chat's raw request/response log.
+    ShowExchangeLog,
     /// Insert a newline in the prompt instead of sending.
     InsertNewline,
     /// Stop the open chat's running reply.

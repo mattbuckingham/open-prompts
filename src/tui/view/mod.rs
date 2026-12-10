@@ -44,6 +44,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
             Screen::Confirm(confirm) => confirm.draw(frame, area),
             Screen::Params(editor) => editor.draw(frame, area),
             Screen::Preview(preview) => preview.draw(frame, area),
+            Screen::ExchangeLog(log) => log.draw(frame, area),
         }
     }
 
@@ -148,6 +149,21 @@ mod tests {
         assert!(screen.contains("Request preview"), "screen:\n{screen}");
         assert!(screen.contains("POST"), "screen:\n{screen}");
         assert!(screen.contains("Ctrl+S send"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn exchange_log_draws_over_the_layout() {
+        use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+        let mut app = App::with_conversation(Vec::new());
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char('l'),
+            KeyModifiers::CONTROL,
+        )));
+
+        let screen = render_app(&app, 80, 24);
+        assert!(screen.contains("Exchange log"), "screen:\n{screen}");
+        assert!(screen.contains("No exchanges yet"), "screen:\n{screen}");
     }
 
     #[test]
