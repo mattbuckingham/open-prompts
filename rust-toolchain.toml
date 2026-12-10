@@ -1,0 +1,5 @@
+# AGENTS.md pins the stable channel (not an exact version), so CI follows the
+# current stable toolchain. Rust 1.100.1 was current when this was verified.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
