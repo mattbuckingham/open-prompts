@@ -484,6 +484,25 @@ mod tests {
     }
 
     #[test]
+    fn attachment_filenames_follow_the_store_pattern() {
+        assert!(is_attachment_file(&format!("{}.png", "a".repeat(64))));
+        assert!(!is_attachment_file("notes.png"));
+        assert!(!is_attachment_file(&format!("{}.png", "A".repeat(64))));
+        assert!(!is_attachment_file(&format!("{}.", "a".repeat(64))));
+        assert!(!is_attachment_file(&format!("{}.png", "a".repeat(63))));
+    }
+
+    #[test]
+    fn vacuum_works_without_an_attachments_directory() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut store = Store::open(&temp.path().join("chats.db"))?;
+        fs::remove_dir_all(temp.path().join("attachments"))?;
+        let report = store.vacuum_attachments()?;
+        assert_eq!(report, VacuumReport::default());
+        Ok(())
+    }
+
+    #[test]
     fn vacuum_removes_unreferenced_rows_and_files() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let mut store = Store::open(&temp.path().join("chats.db"))?;

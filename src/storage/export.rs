@@ -283,6 +283,14 @@ mod tests {
     }
 
     #[test]
+    fn secret_parts_include_bearer_and_cookie_tokens() {
+        assert!(secret_parts("Bearer abcdefghijk").contains(&"abcdefghijk".to_string()));
+        let cookie = secret_parts("session=abcdefghijk; theme=dark");
+        assert!(cookie.contains(&"abcdefghijk".to_string()));
+        assert!(!cookie.contains(&"dark".to_string()));
+    }
+
+    #[test]
     fn json_keeps_params_messages_and_attachments() -> Result<()> {
         let (_store, chat, messages) = exported_chat()?;
         let json = to_json(&chat, &messages, Some("# Be terse\n"))?;
