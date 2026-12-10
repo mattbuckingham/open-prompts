@@ -1,0 +1,330 @@
+//! Terminal input: key routing, the keymap and the actions it produces.
+//!
+//! This is the only place that turns an `Event` into state changes and
+//! `Effect`s. It must not perform HTTP.
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use crate::engine::ModelListError;
+
+use super::super::action::Action;
+use super::super::effects::Effect;
+use super::super::keymap;
+use super::super::screens::confirm::{ConfirmEvent, ConfirmKind};
+use super::super::screens::model_picker::{ModelPicker, PickerEvent, PickerPurpose};
+use super::super::screens::text_input::{TextEvent, TextPurpose};
+use super::{App, Focus, NON_CONVERSATION_ROWS, Screen};
+
+/// How long the search box waits after the last key before querying messages.
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
+
+/// What a modal key press asks the app to do next.
+enum ScreenOutcome {
+    /// Keep the screen open.
+    Keep,
+    /// Close the screen and do nothing else.
+    Close,
+    /// Use a validated target.
+    Target(PickerPurpose, String),
+    /// Apply submitted dialog text.
+    Text(TextPurpose, String),
+    /// Perform a confirmed destructive action.
+    Confirmed(ConfirmKind),
+}
+
+impl App {
+    /// Apply one terminal event, returning the effects it requires.
+    ///
+    /// Only key presses are acted on; repeats and releases are ignored so a
+    /// held key does not repeat a command.
+    pub(crate) fn update(&mut self, event: Event) -> Vec<Effect> {
+        match event {
+            Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),
+            Event::Resize(_, height) => {
+                self.set_screen_height(height);
+                // Cached renderings include the pane width.
+                self.clear_render_cache();
+                self.needs_redraw = true;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Apply a live model list to the open picker, if any.
+    pub(crate) fn models_loaded(
+        &mut self,
+        provider: String,
+        result: Result<Vec<String>, ModelListError>,
+    ) {
+        let Some(Screen::Picker(picker)) = &mut self.screen else {
+            return;
+        };
+        match result {
+            Ok(models) => picker.add_live(&provider, models),
+            Err(error) => picker.add_fetch_error(&provider, &error.to_string()),
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Run the debounced sidebar search once its deadline has passed.
+    pub(crate) fn refresh_due_search(&mut self, now: Instant) {
+        let Some(due) = self.search_due else {
+            return;
+        };
+        if now < due {
+            return;
+        }
+        self.search_due = None;
+        self.reload_chats();
+        self.needs_redraw = true;
+    }
+
+    /// Map a key press through the active screen, the sidebar or the keymap.
+    fn handle_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        // Quitting and help stay available behind every modal.
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('q' | 'Q'))
+        {
+            self.needs_redraw = true;
+            return vec![Effect::Quit];
+        }
+        if key.code == KeyCode::F(1) {
+            self.help_visible = !self.help_visible;
+            self.needs_redraw = true;
+            return Vec::new();
+        }
+        if self.screen.is_some() {
+            self.handle_screen_key(key);
+            return Vec::new();
+        }
+        if self.focus == Focus::Sidebar {
+            match key.code {
+                KeyCode::Up => {
+                    self.move_selection(-1);
+                    return Vec::new();
+                }
+                KeyCode::Down => {
+                    self.move_selection(1);
+                    return Vec::new();
+                }
+                KeyCode::Enter => {
+                    self.open_selected();
+                    return Vec::new();
+                }
+                KeyCode::Esc => {
+                    if self.search.is_empty() {
+                        self.focus = Focus::Conversation;
+                    } else {
+                        self.search.clear();
+                        self.reload_chats();
+                    }
+                    self.needs_redraw = true;
+                    return Vec::new();
+                }
+                _ => {
+                    if self.search_key(key) {
+                        return Vec::new();
+                    }
+                }
+            }
+        }
+        match keymap::action_for_key(key) {
+            Some(action) => self.apply(action),
+            None => Vec::new(),
+        }
+    }
+
+    /// Put a printable character or backspace into the search box.
+    ///
+    /// Returns false for keys the sidebar does not own so they can fall through
+    /// to the global keymap.
+    fn search_key(&mut self, key: KeyEvent) -> bool {
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return false;
+        }
+        match key.code {
+            KeyCode::Char(character) => {
+                self.search.push(character);
+            }
+            KeyCode::Backspace => {
+                self.search.pop();
+            }
+            _ => return false,
+        }
+        self.needs_redraw = true;
+        if self.search.trim().is_empty() {
+            self.search_due = None;
+            self.reload_chats();
+        } else {
+            self.search_due = Some(Instant::now() + SEARCH_DEBOUNCE);
+        }
+        true
+    }
+
+    /// Route one key press to the open modal.
+    fn handle_screen_key(&mut self, key: KeyEvent) {
+        // The screen is taken so the outcome handlers can borrow all of `self`.
+        let Some(mut screen) = self.screen.take() else {
+            return;
+        };
+        let outcome = match &mut screen {
+            Screen::Picker(picker) => match picker.handle_key(key) {
+                None => ScreenOutcome::Keep,
+                Some(PickerEvent::Cancel) => ScreenOutcome::Close,
+                Some(PickerEvent::Target(target)) => {
+                    ScreenOutcome::Target(picker.purpose(), target)
+                }
+            },
+            Screen::Text(input) => match input.handle_key(key) {
+                None => ScreenOutcome::Keep,
+                Some(TextEvent::Cancel) => ScreenOutcome::Close,
+                Some(TextEvent::Submit(value)) => ScreenOutcome::Text(input.purpose(), value),
+            },
+            Screen::Confirm(confirm) => match confirm.handle_key(key) {
+                None => ScreenOutcome::Keep,
+                Some(ConfirmEvent::Cancel) => ScreenOutcome::Close,
+                Some(ConfirmEvent::Confirmed) => ScreenOutcome::Confirmed(confirm.kind()),
+            },
+        };
+
+        match outcome {
+            ScreenOutcome::Keep => self.screen = Some(screen),
+            ScreenOutcome::Close => {}
+            ScreenOutcome::Target(purpose, target) => self.choose_target(purpose, &target),
+            ScreenOutcome::Text(purpose, value) => self.apply_text(purpose, &value),
+            ScreenOutcome::Confirmed(kind) => self.confirm_action(kind),
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Change state for `action` and return the effects it needs.
+    fn apply(&mut self, action: Action) -> Vec<Effect> {
+        self.needs_redraw = true;
+        match action {
+            Action::Quit => vec![Effect::Quit],
+            Action::ToggleHelp => {
+                self.help_visible = !self.help_visible;
+                Vec::new()
+            }
+            Action::ToggleRawView => {
+                self.raw_view = !self.raw_view;
+                self.clear_render_cache();
+                Vec::new()
+            }
+            Action::ScrollUp => {
+                self.scroll_back = self
+                    .scroll_back
+                    .saturating_add(1)
+                    .min(self.max_scroll_back());
+                Vec::new()
+            }
+            Action::ScrollDown => {
+                self.scroll_back = self
+                    .scroll_back
+                    .min(self.max_scroll_back())
+                    .saturating_sub(1);
+                Vec::new()
+            }
+            Action::ScrollPageUp => {
+                self.scroll_back = self
+                    .scroll_back
+                    .saturating_add(self.page_lines())
+                    .min(self.max_scroll_back());
+                Vec::new()
+            }
+            Action::ScrollPageDown => {
+                self.scroll_back = self
+                    .scroll_back
+                    .min(self.max_scroll_back())
+                    .saturating_sub(self.page_lines());
+                Vec::new()
+            }
+            Action::ScrollTop => {
+                self.scroll_back = self.max_scroll_back();
+                Vec::new()
+            }
+            Action::ScrollBottom => {
+                self.scroll_back = 0;
+                Vec::new()
+            }
+            Action::FocusNext => {
+                self.focus = match self.focus {
+                    Focus::Sidebar => Focus::Conversation,
+                    Focus::Conversation => Focus::Sidebar,
+                };
+                Vec::new()
+            }
+            Action::NewChat => self.open_picker(PickerPurpose::NewChat),
+            Action::ChangeTarget => self.open_picker(PickerPurpose::ChangeTarget),
+            Action::RenameChat => {
+                self.open_rename();
+                Vec::new()
+            }
+            Action::TogglePin => {
+                self.toggle_pin();
+                Vec::new()
+            }
+            Action::DuplicateChat => {
+                self.duplicate_selected();
+                Vec::new()
+            }
+            Action::DeleteChat => {
+                self.confirm_delete();
+                Vec::new()
+            }
+            Action::ExportChat => match self.selected_chat_id() {
+                Some(chat_id) => vec![Effect::ExportChat { chat_id }],
+                None => {
+                    self.status = Some("No chat selected".to_string());
+                    Vec::new()
+                }
+            },
+        }
+    }
+
+    /// The number of rows one page scroll moves: the visible conversation rows.
+    fn page_lines(&self) -> u16 {
+        self.screen_height
+            .saturating_sub(NON_CONVERSATION_ROWS)
+            .max(1)
+    }
+
+    /// Open the target picker and ask for every configured provider's models.
+    fn open_picker(&mut self, purpose: PickerPurpose) -> Vec<Effect> {
+        let configured: BTreeSet<String> = self
+            .config
+            .providers
+            .iter()
+            .filter(|(_, provider)| provider.is_configured())
+            .map(|(name, _)| name.clone())
+            .collect();
+        if configured.is_empty() {
+            self.status = Some(super::target::no_provider_notice(&self.config));
+            return Vec::new();
+        }
+        if purpose == PickerPurpose::ChangeTarget && self.selected_chat_id().is_none() {
+            self.status = Some("No chat selected".to_string());
+            return Vec::new();
+        }
+
+        let suggestions = super::target::model_suggestions(&self.config, &configured);
+        let effects = configured
+            .iter()
+            .cloned()
+            .map(|provider| Effect::ListModels { provider })
+            .collect();
+        self.screen = Some(Screen::Picker(ModelPicker::new(
+            purpose,
+            configured,
+            suggestions,
+        )));
+        effects
+    }
+}

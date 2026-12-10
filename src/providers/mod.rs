@@ -122,7 +122,7 @@ pub struct Finished {
 }
 
 /// One provider dialect: request shape, auth and response parsing.
-pub trait Adapter {
+pub trait Adapter: Sync {
     /// Body keys this adapter owns; a chat param may not override them. The set
     /// includes fields the adapter may omit, such as a system prompt no chat
     /// has set, as well as fields it always writes.

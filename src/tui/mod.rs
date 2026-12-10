@@ -25,6 +25,11 @@ use ratatui::crossterm::terminal::{
 };
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
+use crate::config::Config;
+use crate::engine;
+use crate::paths::Paths;
+use crate::storage::Store;
+
 mod action;
 mod app;
 mod clipboard;
@@ -65,18 +70,25 @@ static PANIC_HOOK: Once = Once::new();
 
 /// Run the terminal UI until the user quits.
 ///
-/// Returns an error if the process is not attached to a terminal, or if the
-/// terminal cannot be set up, drawn to, or restored. The terminal is restored
-/// on every exit path, including panics.
-pub(crate) async fn run() -> io::Result<()> {
+/// Returns an error if the process is not attached to a terminal, if the
+/// database cannot be opened, or if the terminal cannot be set up, drawn to, or
+/// restored. The terminal is restored on every exit path, including panics.
+pub(crate) async fn run(paths: Paths, config: Config) -> io::Result<()> {
     require_interactive(io::stdin().is_terminal(), io::stdout().is_terminal())?;
+
+    let database = paths.data_dir.join("chats.db");
+    let store_name = database.display().to_string();
+    let store = tokio::task::spawn_blocking(move || Store::open(&database))
+        .await
+        .map_err(io::Error::other)?
+        .map_err(|error| io::Error::other(format!("opening {store_name}: {error}")))?;
 
     // Terminal setup includes the kitty-support probe, which blocks on the
     // terminal's reply, so keep it off the async runtime.
     let mut terminal = tokio::task::spawn_blocking(setup_terminal)
         .await
         .map_err(io::Error::other)??;
-    let result = event_loop(&mut terminal).await;
+    let result = event_loop(&mut terminal, paths.data_dir, config, store).await;
     restore_terminal();
     result
 }
@@ -93,10 +105,24 @@ fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io:
 }
 
 /// Wait for terminal events, apply them to `App`, and draw pending frames.
-async fn event_loop(terminal: &mut TuiTerminal) -> io::Result<()> {
-    let mut app = App::new();
+async fn event_loop(
+    terminal: &mut TuiTerminal,
+    data_dir: std::path::PathBuf,
+    config: Config,
+    store: Store,
+) -> io::Result<()> {
+    let mut app = App::new(data_dir, config, store);
     app.set_screen_height(terminal.size()?.height);
     let mut events = EventStream::new();
+
+    // Model-list tasks report through this channel; one shared client serves
+    // them and, later, generation tasks.
+    let client = engine::new_client().map_err(io::Error::other)?;
+    let (model_sender, mut model_updates) = tokio::sync::mpsc::unbounded_channel();
+    let context = effects::Context {
+        client,
+        events: model_sender,
+    };
 
     // Draw the first frame now; the periodic tick then only handles pending
     // redraws, so it does not need to fire immediately.
@@ -111,11 +137,15 @@ async fn event_loop(terminal: &mut TuiTerminal) -> io::Result<()> {
             biased;
 
             event = events.next() => {
-                if !apply_event(&mut app, event)? {
+                if !apply_event(&mut app, event, &context)? {
                     break;
                 }
             }
+            Some((provider, result)) = model_updates.recv() => {
+                app.models_loaded(provider, result);
+            }
             _ = redraw.tick() => {
+                app.refresh_due_search(std::time::Instant::now());
                 draw_pending(terminal, &mut app)?;
             }
         }
@@ -129,11 +159,15 @@ async fn event_loop(terminal: &mut TuiTerminal) -> io::Result<()> {
 }
 
 /// Apply one terminal event. Returns false when the event stream ended.
-fn apply_event(app: &mut App, event: Option<io::Result<Event>>) -> io::Result<bool> {
+fn apply_event(
+    app: &mut App,
+    event: Option<io::Result<Event>>,
+    context: &effects::Context,
+) -> io::Result<bool> {
     match event {
         Some(Ok(event)) => {
             let effects = app.update(event);
-            effects::perform(effects, app);
+            effects::perform(effects, app, context);
             Ok(true)
         }
         Some(Err(error)) => Err(error),
@@ -317,6 +351,14 @@ mod tests {
         Event::Key(KeyEvent::new(code, modifiers))
     }
 
+    fn test_context() -> effects::Context {
+        effects::Context {
+            client: engine::new_client()
+                .unwrap_or_else(|error| panic!("failed to build the test client: {error}")),
+            events: tokio::sync::mpsc::unbounded_channel().0,
+        }
+    }
+
     fn result_bool(result: io::Result<bool>) -> bool {
         result.unwrap_or_else(|error| panic!("unexpected event result: {error}"))
     }
@@ -349,23 +391,31 @@ mod tests {
 
     #[test]
     fn ctrl_q_stops_the_loop() {
-        let mut app = App::new();
+        let mut app = App::test_app();
         let event = key_event(KeyCode::Char('q'), KeyModifiers::CONTROL);
 
-        assert!(result_bool(apply_event(&mut app, Some(Ok(event)))));
+        assert!(result_bool(apply_event(
+            &mut app,
+            Some(Ok(event)),
+            &test_context()
+        )));
         assert!(app.should_quit);
     }
 
     #[test]
     fn a_stream_end_stops_the_loop() {
-        let mut app = App::new();
-        assert!(!result_bool(apply_event(&mut app, None)));
+        let mut app = App::test_app();
+        assert!(!result_bool(apply_event(&mut app, None, &test_context())));
     }
 
     #[test]
     fn a_stream_error_is_returned() {
-        let mut app = App::new();
-        match apply_event(&mut app, Some(Err(io::Error::other("reader failed")))) {
+        let mut app = App::test_app();
+        match apply_event(
+            &mut app,
+            Some(Err(io::Error::other("reader failed"))),
+            &test_context(),
+        ) {
             Ok(_) => panic!("a stream error should stop the loop with an error"),
             Err(error) => assert_eq!(error.kind(), io::ErrorKind::Other),
         }
@@ -373,7 +423,7 @@ mod tests {
 
     #[test]
     fn a_draw_error_is_returned() {
-        let mut app = App::new();
+        let mut app = App::test_app();
         let backend = FailingBackend {
             inner: TestBackend::new(80, 24),
         };
@@ -389,7 +439,7 @@ mod tests {
 
     #[test]
     fn an_event_marks_the_frame_dirty_and_the_tick_draws_it() {
-        let mut app = App::new();
+        let mut app = App::test_app();
         let mut terminal = test_terminal();
         draw_pending(&mut terminal, &mut app)
             .unwrap_or_else(|error| panic!("failed to draw the first frame: {error}"));
@@ -397,7 +447,11 @@ mod tests {
         assert!(!terminal.backend().to_string().contains("Help"));
 
         let help = key_event(KeyCode::F(1), KeyModifiers::NONE);
-        assert!(result_bool(apply_event(&mut app, Some(Ok(help)))));
+        assert!(result_bool(apply_event(
+            &mut app,
+            Some(Ok(help)),
+            &test_context()
+        )));
         assert!(app.needs_redraw);
         // Handling the event must not draw; the next tick does that.
         assert!(!terminal.backend().to_string().contains("Help"));

@@ -1,1 +1,348 @@
 //! Target picker: config suggestions merged with live model lists.
+//!
+//! The picker is pure state. It receives live lists from the event loop and
+//! returns the chosen target; it must not perform HTTP itself.
+
+use std::collections::BTreeSet;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph};
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::target::Target;
+
+use super::text_input::centred_popup;
+
+/// What the chosen target is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PickerPurpose {
+    /// Create a new chat with this target.
+    NewChat,
+    /// Change the open chat's target, keeping its history.
+    ChangeTarget,
+}
+
+/// What the user chose in the picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PickerEvent {
+    /// Esc: change nothing.
+    Cancel,
+    /// A validated `provider:model`.
+    Target(String),
+}
+
+/// The picker's state: suggestions, live results, filter and selection.
+pub(crate) struct ModelPicker {
+    purpose: PickerPurpose,
+    configured: BTreeSet<String>,
+    entries: Vec<String>,
+    query: String,
+    selected: usize,
+    error: Option<String>,
+    fetch_errors: Vec<String>,
+}
+
+impl ModelPicker {
+    /// Start with the config suggestions, in the order the caller supplied.
+    pub(crate) fn new(
+        purpose: PickerPurpose,
+        configured: BTreeSet<String>,
+        suggestions: Vec<String>,
+    ) -> ModelPicker {
+        let mut entries: Vec<String> = Vec::new();
+        for suggestion in suggestions {
+            push_unique(&mut entries, suggestion);
+        }
+        ModelPicker {
+            purpose,
+            configured,
+            entries,
+            query: String::new(),
+            selected: 0,
+            error: None,
+            fetch_errors: Vec::new(),
+        }
+    }
+
+    /// What a chosen target will be used for.
+    pub(crate) fn purpose(&self) -> PickerPurpose {
+        self.purpose
+    }
+
+    /// Merge one provider's live list in after the suggestions.
+    ///
+    /// Duplicates keep their first position, so the config order wins
+    /// (PRODUCT_SPEC F5.1).
+    pub(crate) fn add_live(&mut self, provider: &str, models: Vec<String>) {
+        for model in models {
+            push_unique(&mut self.entries, format!("{provider}:{model}"));
+        }
+    }
+
+    /// Show a provider's list failure without failing the picker.
+    pub(crate) fn add_fetch_error(&mut self, provider: &str, message: &str) {
+        self.fetch_errors.push(format!("{provider}: {message}"));
+    }
+
+    /// Whether `entry` is among the suggestions or live results.
+    #[cfg(test)]
+    pub(crate) fn contains(&self, entry: &str) -> bool {
+        self.entries.iter().any(|candidate| candidate == entry)
+    }
+
+    /// Apply one key press, or return what the user chose.
+    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<PickerEvent> {
+        self.error = None;
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.modifiers.contains(KeyModifiers::ALT)
+        {
+            return None;
+        }
+        match key.code {
+            KeyCode::Esc => Some(PickerEvent::Cancel),
+            KeyCode::Enter => self.resolve(),
+            KeyCode::Char(character) => {
+                self.query.push(character);
+                self.selected = 0;
+                None
+            }
+            KeyCode::Backspace => {
+                self.query.pop();
+                self.selected = 0;
+                None
+            }
+            KeyCode::Up => {
+                self.selected = self.selected.saturating_sub(1);
+                None
+            }
+            KeyCode::Down => {
+                if self.selected + 1 < self.visible().len() {
+                    self.selected += 1;
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// The entries matching the current filter, in display order.
+    fn visible(&self) -> Vec<&String> {
+        let query = self.query.trim().to_lowercase();
+        self.entries
+            .iter()
+            .filter(|entry| query.is_empty() || entry.to_lowercase().contains(&query))
+            .collect()
+    }
+
+    /// Turn the filter or selection into a target.
+    ///
+    /// A value with a colon is free-text entry and must name a configured
+    /// provider (F5.2). Anything else selects from the visible list.
+    fn resolve(&mut self) -> Option<PickerEvent> {
+        let query = self.query.trim().to_string();
+        if query.contains(':') {
+            return match self.check_target(&query) {
+                Ok(target) => Some(PickerEvent::Target(target)),
+                Err(error) => {
+                    self.error = Some(error);
+                    None
+                }
+            };
+        }
+
+        let visible = self.visible();
+        match visible.get(self.selected) {
+            Some(entry) => Some(PickerEvent::Target((*entry).clone())),
+            None => {
+                self.error = Some("choose a model or type provider:model".to_string());
+                None
+            }
+        }
+    }
+
+    /// Validate a typed target without checking that the model exists.
+    fn check_target(&self, text: &str) -> Result<String, String> {
+        let target = Target::parse(text).map_err(|error| error.to_string())?;
+        if !self.configured.contains(&target.provider) {
+            return Err(format!("provider `{}` is not configured", target.provider));
+        }
+        Ok(target.to_string())
+    }
+
+    /// Draw the picker centred on `area`.
+    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect) {
+        let popup = centred_popup(area, 80, 20);
+        frame.render_widget(Clear, popup);
+        let block = Block::bordered().title(match self.purpose {
+            PickerPurpose::NewChat => " New chat target ",
+            PickerPurpose::ChangeTarget => " Change target ",
+        });
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+        if inner.height < 3 {
+            return;
+        }
+
+        let rows = Layout::vertical([
+            Constraint::Length(1), // filter
+            Constraint::Min(1),    // entries
+            Constraint::Length(3), // fetch errors
+            Constraint::Length(1), // hints
+        ])
+        .split(inner);
+
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled("> ", Style::new().fg(Color::Cyan)),
+                Span::raw(self.query.clone()),
+            ])),
+            rows[0],
+        );
+
+        let visible = self.visible();
+        let items = visible
+            .iter()
+            .map(|entry| ListItem::new((*entry).clone()))
+            .collect::<Vec<_>>();
+        let mut state = ListState::default();
+        if !visible.is_empty() {
+            state.select(Some(self.selected.min(visible.len() - 1)));
+        }
+        frame.render_stateful_widget(
+            List::new(items)
+                .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+                .block(Block::default()),
+            rows[1],
+            &mut state,
+        );
+
+        let mut notes = self.fetch_errors.clone();
+        if let Some(error) = &self.error {
+            notes.push(error.clone());
+        }
+        frame.render_widget(
+            Paragraph::new(notes.join("\n")).style(Style::new().fg(Color::Red)),
+            rows[2],
+        );
+        frame.render_widget(
+            Paragraph::new(" Enter choose · Esc cancel · type provider:model")
+                .style(Style::new().fg(Color::DarkGray)),
+            rows[3],
+        );
+    }
+}
+
+/// Append `entry` when it is not present yet.
+fn push_unique(entries: &mut Vec<String>, entry: String) {
+    if !entries.contains(&entry) {
+        entries.push(entry);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn configured() -> BTreeSet<String> {
+        BTreeSet::from(["anthropic".to_string(), "openai".to_string()])
+    }
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn type_text(picker: &mut ModelPicker, text: &str) {
+        for character in text.chars() {
+            picker.handle_key(key(KeyCode::Char(character)));
+        }
+    }
+
+    #[test]
+    fn live_models_merge_without_duplicates() {
+        let mut picker = ModelPicker::new(
+            PickerPurpose::NewChat,
+            configured(),
+            vec![
+                "anthropic:claude-opus-5-5".to_string(),
+                "openai:gpt-6.2-sol".to_string(),
+            ],
+        );
+        picker.add_live(
+            "openai",
+            vec!["gpt-6.2-sol".to_string(), "gpt-6.2-mini".to_string()],
+        );
+
+        let entries = &picker.entries;
+        assert_eq!(
+            entries,
+            &[
+                "anthropic:claude-opus-5-5",
+                "openai:gpt-6.2-sol",
+                "openai:gpt-6.2-mini"
+            ]
+        );
+    }
+
+    #[test]
+    fn typed_target_needs_a_configured_provider() {
+        let mut picker = ModelPicker::new(PickerPurpose::NewChat, configured(), Vec::new());
+        type_text(&mut picker, "ollama:qwen3:8b");
+
+        assert_eq!(picker.handle_key(key(KeyCode::Enter)), None);
+        assert!(
+            picker
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("not configured"))
+        );
+    }
+
+    #[test]
+    fn typed_target_is_accepted_for_a_configured_provider() {
+        let mut picker = ModelPicker::new(PickerPurpose::NewChat, configured(), Vec::new());
+        type_text(&mut picker, "openai:gpt-6.2-sol");
+        assert_eq!(
+            picker.handle_key(key(KeyCode::Enter)),
+            Some(PickerEvent::Target("openai:gpt-6.2-sol".to_string()))
+        );
+    }
+
+    #[test]
+    fn enter_chooses_the_selected_entry() {
+        let mut picker = ModelPicker::new(
+            PickerPurpose::ChangeTarget,
+            configured(),
+            vec![
+                "anthropic:claude-opus-5-5".to_string(),
+                "openai:gpt-6.2-sol".to_string(),
+            ],
+        );
+        picker.handle_key(key(KeyCode::Down));
+        assert_eq!(
+            picker.handle_key(key(KeyCode::Enter)),
+            Some(PickerEvent::Target("openai:gpt-6.2-sol".to_string()))
+        );
+    }
+
+    #[test]
+    fn the_filter_narrows_the_list() {
+        let mut picker = ModelPicker::new(
+            PickerPurpose::NewChat,
+            configured(),
+            vec![
+                "anthropic:claude-opus-5-5".to_string(),
+                "openai:gpt-6.2-sol".to_string(),
+            ],
+        );
+        type_text(&mut picker, "claude");
+        assert_eq!(picker.visible(), vec!["anthropic:claude-opus-5-5"]);
+        assert_eq!(
+            picker.handle_key(key(KeyCode::Enter)),
+            Some(PickerEvent::Target("anthropic:claude-opus-5-5".to_string()))
+        );
+    }
+}

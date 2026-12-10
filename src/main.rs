@@ -32,7 +32,9 @@ async fn main() -> anyhow::Result<()> {
         Some(command) => cli::run(command, &config, &paths).await,
         // F11: launching with no subcommand opens the TUI. `run_tui` refuses a
         // non-interactive stdin/stdout with a clear error.
-        None => run_tui().await.context("running the terminal interface"),
+        None => run_tui(paths.clone(), config)
+            .await
+            .context("running the terminal interface"),
     }
 }
 

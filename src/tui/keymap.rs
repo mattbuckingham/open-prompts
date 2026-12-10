@@ -16,6 +16,24 @@ pub(crate) fn action_for_key(key: KeyEvent) -> Option<Action> {
             Some(Action::ToggleRawView)
         }
         KeyCode::F(1) => Some(Action::ToggleHelp),
+        KeyCode::Tab => Some(Action::FocusNext),
+        KeyCode::Char('n' | 'N') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::NewChat)
+        }
+        KeyCode::Char('o' | 'O') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::ChangeTarget)
+        }
+        KeyCode::Char('p' | 'P') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::TogglePin)
+        }
+        KeyCode::Char('d' | 'D') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::DuplicateChat)
+        }
+        KeyCode::Char('x' | 'X') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::ExportChat)
+        }
+        KeyCode::F(2) => Some(Action::RenameChat),
+        KeyCode::Delete => Some(Action::DeleteChat),
         KeyCode::Up => Some(Action::ScrollUp),
         KeyCode::Down => Some(Action::ScrollDown),
         KeyCode::PageUp => Some(Action::ScrollPageUp),
@@ -110,13 +128,49 @@ mod tests {
     }
 
     #[test]
+    fn chat_commands_are_mapped() {
+        assert_eq!(
+            action_for_key(key(KeyCode::Tab, KeyModifiers::NONE)),
+            Some(Action::FocusNext)
+        );
+        assert_eq!(
+            action_for_key(key(KeyCode::Char('n'), KeyModifiers::CONTROL)),
+            Some(Action::NewChat)
+        );
+        assert_eq!(
+            action_for_key(key(KeyCode::Char('o'), KeyModifiers::CONTROL)),
+            Some(Action::ChangeTarget)
+        );
+        assert_eq!(
+            action_for_key(key(KeyCode::Char('p'), KeyModifiers::CONTROL)),
+            Some(Action::TogglePin)
+        );
+        assert_eq!(
+            action_for_key(key(KeyCode::Char('d'), KeyModifiers::CONTROL)),
+            Some(Action::DuplicateChat)
+        );
+        assert_eq!(
+            action_for_key(key(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+            Some(Action::ExportChat)
+        );
+        assert_eq!(
+            action_for_key(key(KeyCode::F(2), KeyModifiers::NONE)),
+            Some(Action::RenameChat)
+        );
+        assert_eq!(
+            action_for_key(key(KeyCode::Delete, KeyModifiers::NONE)),
+            Some(Action::DeleteChat)
+        );
+    }
+
+    #[test]
     fn other_keys_have_no_action() {
         assert_eq!(
             action_for_key(key(KeyCode::Char('q'), KeyModifiers::NONE)),
             None
         );
         assert_eq!(
-            action_for_key(key(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+            action_for_key(key(KeyCode::Char('z'), KeyModifiers::CONTROL)),
             None
         );
     }
