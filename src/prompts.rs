@@ -90,6 +90,10 @@ pub struct CreatedPrompt {
 /// readability and may fall back to `chat`. A missing default creates a blank
 /// file; an existing chat file is never overwritten, so the user's edits are
 /// safe. The result says whether this call actually created the file.
+///
+/// This only supplies the file a new chat starts with. Sharing is still allowed:
+/// the chat's stored `prompt_path` may point at any existing file, including
+/// another chat's prompt file (PRODUCT_SPEC F4.4).
 pub fn create_for_chat(
     prompts_dir: &Path,
     default_file: &Path,
