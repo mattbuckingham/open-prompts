@@ -4,12 +4,32 @@
 //! read the prompt file or perform HTTP; the caller passes in the prompt file's
 //! current contents.
 
-use super::{Chat, Message, Result};
+use serde_json::{Map, Value};
 
-/// A full-fidelity JSON snapshot of a chat.
+use super::{Chat, ChatId, Message, Result};
+
+/// The chat fields an export may contain.
+///
+/// Headers are deliberately omitted: chat headers can carry credentials, and
+/// the key-masking rule wins over JSON "full fidelity". Params are included.
+#[derive(serde::Serialize)]
+struct JsonChat<'a> {
+    id: ChatId,
+    title: &'a str,
+    provider: &'a str,
+    model: &'a str,
+    prompt_path: Option<&'a std::path::PathBuf>,
+    params: &'a Map<String, Value>,
+    preview_before_send: Option<bool>,
+    pinned: bool,
+    created_at: i64,
+    updated_at: i64,
+}
+
+/// A full-fidelity JSON snapshot of a chat, without its headers.
 #[derive(serde::Serialize)]
 struct JsonExport<'a> {
-    chat: &'a Chat,
+    chat: JsonChat<'a>,
     prompt_contents: Option<&'a str>,
     messages: &'a [Message],
 }
@@ -75,9 +95,22 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
 }
 
 /// Render a chat as pretty-printed JSON, including params and native content.
+///
+/// Chat headers are left out because they may hold credentials; see [`JsonChat`].
 pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> Result<String> {
     let export = JsonExport {
-        chat,
+        chat: JsonChat {
+            id: chat.id,
+            title: &chat.title,
+            provider: &chat.provider,
+            model: &chat.model,
+            prompt_path: chat.prompt_path.as_ref(),
+            params: &chat.params,
+            preview_before_send: chat.preview_before_send,
+            pinned: chat.pinned,
+            created_at: chat.created_at,
+            updated_at: chat.updated_at,
+        },
         prompt_contents,
         messages,
     };
@@ -111,6 +144,10 @@ mod tests {
             ..NewChat::default()
         };
         new.params.insert("temperature".to_string(), json!(0.2));
+        new.headers.insert(
+            "authorization".to_string(),
+            "Bearer test-secret".to_string(),
+        );
         let chat_id = store.create_chat(&new)?;
         let user =
             store.append_message(chat_id, &NewMessage::user("Where should I go?".to_string()))?;
@@ -178,10 +215,12 @@ mod tests {
     fn json_keeps_params_messages_and_attachments() -> Result<()> {
         let (_store, chat, messages) = exported_chat()?;
         let json = to_json(&chat, &messages, Some("# Be terse\n"))?;
+        assert!(!json.contains("test-secret"));
         let parsed: Value = serde_json::from_str(&json)?;
 
         assert_eq!(parsed["chat"]["title"], "Trip plan");
         assert_eq!(parsed["chat"]["params"]["temperature"], 0.2);
+        assert!(parsed["chat"].get("headers").is_none());
         assert_eq!(parsed["prompt_contents"], "# Be terse\n");
         assert_eq!(parsed["messages"][0]["role"], "user");
         assert_eq!(parsed["messages"][0]["content"], "Where should I go?");

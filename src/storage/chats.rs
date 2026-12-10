@@ -50,7 +50,7 @@ impl Default for NewChat {
 }
 
 /// A full chat record, loaded when the chat is opened.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Chat {
     /// The database ID.
     pub id: ChatId,

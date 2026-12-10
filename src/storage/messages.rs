@@ -346,8 +346,8 @@ impl Store {
 
     /// Delete one message and renumber the messages after it.
     pub fn delete_message(&mut self, id: MessageId) -> Result<bool> {
-        let tx = self.conn.transaction()?;
-        let found: Option<(ChatId, i64)> = tx
+        let found: Option<(ChatId, i64)> = self
+            .conn
             .query_row(
                 "SELECT chat_id, position FROM messages WHERE id = ?1",
                 [id],
@@ -357,6 +357,7 @@ impl Store {
         let Some((chat_id, position)) = found else {
             return Ok(false);
         };
+        let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
         // Move the following rows out of the positive range first. A plain
         // `position - 1` can collide with a row that has not moved yet under
