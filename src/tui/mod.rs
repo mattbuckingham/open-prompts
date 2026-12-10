@@ -77,7 +77,15 @@ static KEYBOARD_ENHANCEMENT: std::sync::OnceLock<bool> = std::sync::OnceLock::ne
 /// Returns an error if the process is not attached to a terminal, if the
 /// database cannot be opened, or if the terminal cannot be set up, drawn to, or
 /// restored. The terminal is restored on every exit path, including panics.
-pub(crate) async fn run(paths: Paths, config: Config) -> io::Result<()> {
+///
+/// When `bench_startup` is set, one frame is drawn, the terminal is restored,
+/// and the time from `started_at` to that frame is printed to stderr.
+pub(crate) async fn run(
+    paths: Paths,
+    config: Config,
+    bench_startup: bool,
+    started_at: std::time::Instant,
+) -> io::Result<()> {
     require_interactive(io::stdin().is_terminal(), io::stdout().is_terminal())?;
 
     let database = paths.data_dir.join("chats.db");
@@ -87,14 +95,31 @@ pub(crate) async fn run(paths: Paths, config: Config) -> io::Result<()> {
         .map_err(io::Error::other)?
         .map_err(|error| io::Error::other(format!("opening {store_name}: {error}")))?;
 
-    // Terminal setup includes the kitty-support probe, which blocks on the
-    // terminal's reply, so keep it off the async runtime.
+    // Terminal setup is blocking, so keep it off the async runtime.
     let mut terminal = tokio::task::spawn_blocking(setup_terminal)
         .await
         .map_err(io::Error::other)??;
-    let result = event_loop(&mut terminal, paths.data_dir, config, store).await;
+    let result = event_loop(
+        &mut terminal,
+        paths.data_dir,
+        config,
+        store,
+        bench_startup,
+        started_at,
+    )
+    .await;
     restore_terminal();
-    result
+
+    // Print after restoring so the measurement lands on the normal screen and
+    // excludes the restore work itself.
+    match result {
+        Ok(Some(elapsed)) => {
+            eprintln!("first frame: {:.1} ms", elapsed.as_secs_f64() * 1000.0);
+            Ok(())
+        }
+        Ok(None) => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Refuse to start when stdin or stdout is not a terminal.
@@ -109,14 +134,31 @@ fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io:
 }
 
 /// Wait for terminal events, apply them to `App`, and draw pending frames.
+///
+/// Returns the elapsed time when `bench_startup` stops the loop after the first
+/// frame, and `None` when the user quits.
 async fn event_loop(
     terminal: &mut TuiTerminal,
     data_dir: std::path::PathBuf,
     config: Config,
     store: Store,
-) -> io::Result<()> {
+    bench_startup: bool,
+    started_at: std::time::Instant,
+) -> io::Result<Option<Duration>> {
     let mut app = App::new(data_dir, config, store);
     app.set_screen_height(terminal.size()?.height);
+
+    // Draw before the keyboard probe, the shared HTTP client and the event
+    // stream. The probe can wait up to two seconds for a terminal that never
+    // answers, and none of the other work is needed to show the first frame.
+    draw_pending(terminal, &mut app)?;
+    if bench_startup {
+        return Ok(Some(started_at.elapsed()));
+    }
+
+    tokio::task::spawn_blocking(enable_keyboard_enhancement)
+        .await
+        .map_err(io::Error::other)??;
     let mut events = EventStream::new();
 
     // Background jobs report through this channel; one shared client serves
@@ -130,9 +172,8 @@ async fn event_loop(
         generation_events: generation_sender,
     };
 
-    // Draw the first frame now; the periodic tick then only handles pending
-    // redraws, so it does not need to fire immediately.
-    draw_pending(terminal, &mut app)?;
+    // The periodic tick handles pending redraws, so it does not need to fire
+    // immediately.
     let mut redraw = interval_at(Instant::now() + REDRAW_INTERVAL, REDRAW_INTERVAL);
     redraw.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
@@ -172,7 +213,7 @@ async fn event_loop(
         }
     }
 
-    Ok(())
+    Ok(None)
 }
 
 /// Apply one terminal event. Returns false when the event stream ended.
@@ -244,12 +285,11 @@ fn setup_terminal() -> io::Result<TuiTerminal> {
     }
 }
 
-/// Enter raw mode, the alternate screen, bracketed paste and, when the terminal
-/// supports it, the kitty keyboard protocol so Shift+Enter is distinguishable
-/// from Enter.
+/// Enter raw mode, the alternate screen and bracketed paste.
 ///
 /// Each mode gets its own flag only after it is enabled, so a failure part-way
-/// through leaves the restore path with an accurate list of what to undo.
+/// through leaves the restore path with an accurate list of what to undo. The
+/// kitty keyboard protocol is enabled separately, after the first frame.
 fn enable_terminal_modes() -> io::Result<()> {
     enable_raw_mode()?;
     RAW_MODE.store(true, Ordering::SeqCst);
@@ -260,9 +300,17 @@ fn enable_terminal_modes() -> io::Result<()> {
     execute!(io::stdout(), EnableBracketedPaste)?;
     BRACKETED_PASTE.store(true, Ordering::SeqCst);
 
-    // A failed probe is treated as "unsupported" and is not retried. The probe
-    // blocks on the terminal's reply, so later re-entries (after the external
-    // editor) reuse the first answer.
+    Ok(())
+}
+
+/// Push the kitty keyboard flags when the terminal supports them, so
+/// Shift+Enter is distinguishable from Enter.
+///
+/// The support probe waits for the terminal's reply and can block for up to two
+/// seconds, so the first frame is drawn before this runs. A failed probe is
+/// treated as "unsupported" and is not retried; later re-entries (after the
+/// external editor) reuse the cached answer and only re-push the flags.
+fn enable_keyboard_enhancement() -> io::Result<()> {
     let supported =
         *KEYBOARD_ENHANCEMENT.get_or_init(|| supports_keyboard_enhancement().unwrap_or(false));
     if supported {
@@ -272,7 +320,6 @@ fn enable_terminal_modes() -> io::Result<()> {
         )?;
         KEYBOARD_FLAGS_PUSHED.store(true, Ordering::SeqCst);
     }
-
     Ok(())
 }
 

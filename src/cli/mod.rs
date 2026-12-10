@@ -21,6 +21,12 @@ mod send;
 #[derive(Debug, Parser)]
 #[command(name = "open-prompts", version, about)]
 pub struct Cli {
+    /// Time the TUI from process start to its first frame, then exit.
+    ///
+    /// The time is printed to stderr. The terminal must still be interactive;
+    /// scripts can supply a pseudo-terminal with `script`.
+    #[arg(long)]
+    pub bench_startup: bool,
     /// The command to run; launching without one opens the TUI.
     #[command(subcommand)]
     pub command: Option<Command>,

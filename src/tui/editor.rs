@@ -37,8 +37,9 @@ pub(crate) fn edit_file(path: &Path) -> io::Result<()> {
 fn with_terminal_restored<T>(action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     super::restore_terminal();
     let result = action();
-    let restored = super::enable_terminal_modes();
-    restored?;
+    super::enable_terminal_modes()?;
+    // The cached probe answer is reused here; only the flags are pushed again.
+    super::enable_keyboard_enhancement()?;
     result
 }
 

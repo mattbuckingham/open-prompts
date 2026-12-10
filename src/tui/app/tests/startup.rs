@@ -1,0 +1,45 @@
+//! Startup tests: the app loads the chat list and nothing else.
+//!
+//! The release-mode budget for a large list lives in `tests/startup.rs`, which
+//! drives the built binary.
+
+use std::path::PathBuf;
+
+use crate::storage::{NewChat, NewMessage, Store};
+use crate::tui::app::App;
+
+/// Seed `count` chats with a few messages each.
+fn seed_chats(store: &mut Store, count: usize) {
+    for index in 0..count {
+        let chat = store
+            .create_chat(&NewChat {
+                title: format!("Chat {index}"),
+                provider: "anthropic".to_string(),
+                model: "claude-opus-5-5".to_string(),
+                ..NewChat::default()
+            })
+            .unwrap_or_else(|error| panic!("failed to create a chat: {error}"));
+        for turn in 0..3 {
+            store
+                .append_message(chat, &NewMessage::user(format!("message {turn}")))
+                .unwrap_or_else(|error| panic!("failed to add a message: {error}"));
+        }
+    }
+}
+
+#[test]
+fn startup_loads_the_chat_list_without_opening_a_chat() {
+    let mut store = Store::open_in_memory()
+        .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
+    seed_chats(&mut store, 25);
+
+    let app = App::new(
+        PathBuf::from("/nonexistent"),
+        crate::test_support::test_config("anthropic"),
+        store,
+    );
+
+    assert_eq!(app.chats().len(), 25);
+    assert!(app.conversation().is_none());
+    assert_eq!(app.cached_entries(), 0);
+}
