@@ -194,7 +194,6 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
         path: source.to_path_buf(),
     })?;
     let bytes = u32::try_from(data.len()).map_err(|_| AttachmentError::TooLarge {
-        // Defence in depth for a file that grew after the metadata check.
         path: source.to_path_buf(),
     })?;
     let sha256 = sha256_hex(&data);
@@ -252,8 +251,9 @@ pub fn sniff(data: &[u8]) -> Option<ImageFormat> {
 
 /// The format the `imagesize` decoder recognises, when it is one we accept.
 ///
-/// Import rejects a decoder result that names a different format from the
-/// signature, so the stored extension and the decoder cannot disagree.
+/// Import rejects a decoder result that names a different supported format from
+/// the signature. A decoder that cannot identify the data is left to the
+/// dimension read, which fails for a body that is not a usable image.
 fn decoder_format(data: &[u8]) -> Option<ImageFormat> {
     match imagesize::image_type(data).ok()? {
         imagesize::ImageType::Png => Some(ImageFormat::Png),
@@ -343,16 +343,21 @@ fn recovery_after_create(
     source: io::Error,
 ) -> Result<(), AttachmentError> {
     // Only "the target appeared" is recoverable; a permission failure is real.
-    let recoverable = source.kind() == io::ErrorKind::AlreadyExists;
+    if source.kind() != io::ErrorKind::AlreadyExists {
+        return Err(AttachmentError::Write {
+            path: path.to_path_buf(),
+            source,
+        });
+    }
     match compare_entry(path, data) {
-        Ok(ExistingEntry::SameBytes) if recoverable => Ok(()),
+        Ok(ExistingEntry::SameBytes) => Ok(()),
         Ok(ExistingEntry::OtherBytes) => Err(AttachmentError::Conflict {
             path: path.to_path_buf(),
         }),
         Ok(ExistingEntry::NotRegular) => Err(AttachmentError::NotRegularFile {
             path: path.to_path_buf(),
         }),
-        _ => Err(AttachmentError::Write {
+        Err(source) => Err(AttachmentError::Write {
             path: path.to_path_buf(),
             source,
         }),

@@ -86,9 +86,10 @@ pub struct CreatedPrompt {
 /// Create the prompt file a new chat starts with.
 ///
 /// The file is `<prompts_dir>/<chat_id>-<slug>.md` and holds a copy of
-/// `default_file`. A missing default creates a blank file; an existing chat
-/// file is never overwritten, so the user's edits are safe. The result says
-/// whether this call actually created the file.
+/// `default_file`. The chat ID is the uniqueness key; the slug is only there for
+/// readability and may fall back to `chat`. A missing default creates a blank
+/// file; an existing chat file is never overwritten, so the user's edits are
+/// safe. The result says whether this call actually created the file.
 pub fn create_for_chat(
     prompts_dir: &Path,
     default_file: &Path,
