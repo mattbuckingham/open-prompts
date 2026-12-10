@@ -137,7 +137,7 @@ pub async fn send(
 /// Convert the wire headers, naming any value that would break the request.
 ///
 /// The error never includes a header value: one of them is the API key.
-fn header_map(headers: &[(String, String)]) -> Result<HeaderMap, String> {
+pub(super) fn header_map(headers: &[(String, String)]) -> Result<HeaderMap, String> {
     let mut map = HeaderMap::new();
     for (name, value) in headers {
         let header_name = HeaderName::from_bytes(name.as_bytes())

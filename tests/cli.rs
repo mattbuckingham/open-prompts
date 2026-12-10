@@ -1,9 +1,108 @@
 //! Command-line surface tests.
 //!
 //! These run the compiled binary, so they cover the clap wiring that unit
-//! tests inside the crate cannot reach.
+//! tests inside the crate cannot reach. HTTP is answered by wiremock; no test
+//! needs a real provider or API key.
 
-use std::process::Command;
+use std::fs::File;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use open_prompts::storage::{Outcome, Role, Store};
+use tempfile::TempDir;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+/// A key no test's output may print.
+const SECRET: &str = "sk-test-secret-0123456789";
+
+/// An isolated set of XDG directories and a config file.
+struct TestEnv {
+    directory: TempDir,
+    config_dir: PathBuf,
+    data_dir: PathBuf,
+    state_dir: PathBuf,
+    config_file: PathBuf,
+}
+
+impl TestEnv {
+    fn new() -> TestEnv {
+        let directory = tempfile::tempdir()
+            .unwrap_or_else(|error| panic!("failed to create a temp dir: {error}"));
+        let config_dir = directory.path().join("config");
+        let config_home = config_dir.join("open-prompts");
+        let data_dir = directory.path().join("data");
+        let state_dir = directory.path().join("state");
+        std::fs::create_dir_all(&config_home)
+            .unwrap_or_else(|error| panic!("failed to create the config dir: {error}"));
+        TestEnv {
+            config_file: config_home.join("config.toml"),
+            config_dir,
+            data_dir,
+            state_dir,
+            directory,
+        }
+    }
+
+    /// Point the built-in Anthropic provider at `server` with a test key.
+    fn point_at(&self, server: &MockServer) {
+        let config = format!(
+            "[providers.anthropic]\nbase_url = \"{}\"\napi_key = \"{SECRET}\"\n",
+            server.uri()
+        );
+        self.write_config(&config);
+    }
+
+    /// Write the config file and keep the key, for tests with no server.
+    fn write_config(&self, config: &str) {
+        std::fs::write(&self.config_file, config)
+            .unwrap_or_else(|error| panic!("failed to write the config: {error}"));
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_open-prompts"));
+        command
+            .env_clear()
+            .env("OPEN_PROMPTS_CONFIG", &self.config_file)
+            .env("XDG_CONFIG_HOME", &self.config_dir)
+            .env("XDG_DATA_HOME", &self.data_dir)
+            .env("XDG_STATE_HOME", &self.state_dir)
+            .env("HOME", self.directory.path())
+            .env("USERPROFILE", self.directory.path());
+        command
+    }
+
+    fn database(&self) -> PathBuf {
+        self.data_dir.join("open-prompts").join("chats.db")
+    }
+}
+
+/// Run the binary and require success, returning stdout.
+fn stdout_of(command: &mut Command) -> String {
+    let output = command
+        .output()
+        .unwrap_or_else(|error| panic!("failed to run open-prompts: {error}"));
+    assert!(
+        output.status.success(),
+        "open-prompts failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// A mock server that answers one chat request with the text fixture.
+async fn text_server() -> MockServer {
+    let fixture = include_str!("fixtures/sse/anthropic_text.txt");
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(fixture.as_bytes(), "text/event-stream"),
+        )
+        .mount(&server)
+        .await;
+    server
+}
 
 #[test]
 fn version_flag_prints_the_package_version() {
@@ -62,4 +161,230 @@ fn help_flag_prints_usage() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Usage"), "unexpected help output: {stdout}");
+}
+
+#[tokio::test]
+async fn ask_dry_run_prints_the_masked_request_without_sending() {
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+
+    let mut command = env.command();
+    command.args([
+        "ask",
+        "-m",
+        "anthropic:claude-opus-5-5",
+        "--dry-run",
+        "hello",
+    ]);
+    let stdout = stdout_of(&mut command);
+
+    assert!(stdout.contains(&format!("POST {}/v1/messages", server.uri())));
+    assert!(stdout.contains("\"text\": \"hello\""));
+    assert!(stdout.contains("x-api-key: sk-tes…6789"));
+    assert!(!stdout.contains(SECRET), "the key leaked: {stdout}");
+    assert!(
+        server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .is_empty(),
+        "dry-run must not send a request"
+    );
+}
+
+#[tokio::test]
+async fn ask_reads_the_prompt_from_stdin() {
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+    let prompt_file = env.directory.path().join("prompt.txt");
+    std::fs::write(&prompt_file, "piped prompt")
+        .unwrap_or_else(|error| panic!("failed to write the prompt: {error}"));
+    let stdin = File::open(&prompt_file)
+        .unwrap_or_else(|error| panic!("failed to open the prompt: {error}"));
+
+    let mut command = env.command();
+    command
+        .args(["ask", "-m", "anthropic:claude-opus-5-5", "--dry-run"])
+        .stdin(Stdio::from(stdin));
+    let stdout = stdout_of(&mut command);
+    assert!(stdout.contains("\"text\": \"piped prompt\""));
+}
+
+#[tokio::test]
+async fn ask_without_save_streams_and_writes_no_chat() {
+    let server = text_server().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+
+    let stdout =
+        stdout_of(
+            env.command()
+                .args(["ask", "-m", "anthropic:claude-opus-5-5", "say hello"]),
+        );
+    assert!(
+        stdout.contains("Hello, world"),
+        "unexpected stdout: {stdout}"
+    );
+    assert!(
+        !env.database().exists(),
+        "an unsaved ask must not create the database"
+    );
+}
+
+#[tokio::test]
+async fn ask_save_persists_the_chat_messages_and_exchange() {
+    let server = text_server().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+
+    let mut command = env.command();
+    command.args([
+        "ask",
+        "-m",
+        "anthropic:claude-opus-5-5",
+        "--save",
+        "say hello",
+    ]);
+    let stdout = stdout_of(&mut command);
+    assert!(
+        stdout.contains("Hello, world"),
+        "unexpected stdout: {stdout}"
+    );
+
+    let store = Store::open(&env.database())
+        .unwrap_or_else(|error| panic!("failed to open the saved database: {error}"));
+    let chats = store
+        .list_chats()
+        .unwrap_or_else(|error| panic!("failed to list chats: {error}"));
+    assert_eq!(chats.len(), 1);
+    let messages = store
+        .messages(chats[0].id)
+        .unwrap_or_else(|error| panic!("failed to load messages: {error}"));
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].role, Role::User);
+    assert_eq!(messages[0].content, "say hello");
+    assert_eq!(messages[1].role, Role::Assistant);
+    assert!(messages[1].content.contains("Hello, world"));
+
+    let exchanges = store
+        .list_exchanges(chats[0].id)
+        .unwrap_or_else(|error| panic!("failed to list exchanges: {error}"));
+    assert_eq!(exchanges.len(), 1);
+    assert_eq!(exchanges[0].outcome, Some(Outcome::Ok));
+    let exchange = store
+        .exchange(exchanges[0].id)
+        .unwrap_or_else(|error| panic!("failed to load exchange: {error}"))
+        .unwrap_or_else(|| panic!("the exchange is missing"));
+    assert!(!exchange.request.contains(SECRET), "the key leaked");
+    assert!(
+        exchange
+            .response_raw
+            .unwrap_or_default()
+            .contains("message_stop")
+    );
+}
+
+#[test]
+fn init_force_replaces_a_broken_config() {
+    let env = TestEnv::new();
+    env.write_config("this is not TOML ===");
+
+    let stdout = stdout_of(env.command().args(["init", "--force"]));
+    assert!(
+        stdout.contains("config.toml"),
+        "unexpected stdout: {stdout}"
+    );
+    let config = std::fs::read_to_string(&env.config_file)
+        .unwrap_or_else(|error| panic!("failed to read the config: {error}"));
+    assert!(config.contains("[settings]"), "unexpected config: {config}");
+    assert!(
+        env.config_dir
+            .join("open-prompts")
+            .join("prompts")
+            .join("default.md")
+            .exists(),
+        "init must create the default prompt"
+    );
+}
+
+#[tokio::test]
+async fn chats_and_export_show_a_saved_chat() {
+    let server = text_server().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+    stdout_of(env.command().args([
+        "ask",
+        "-m",
+        "anthropic:claude-opus-5-5",
+        "--save",
+        "say hello",
+    ]));
+
+    let chats = stdout_of(env.command().args(["chats"]));
+    assert!(chats.contains("say hello"), "unexpected chats: {chats}");
+    assert!(chats.contains("anthropic:claude-opus-5-5"));
+
+    let markdown = stdout_of(env.command().args(["export", "1"]));
+    assert!(markdown.contains("# say hello"));
+    assert!(markdown.contains("Hello, world"));
+
+    let json = stdout_of(env.command().args(["export", "1", "--json"]));
+    assert!(json.contains("\"title\": \"say hello\""));
+    assert!(!json.contains(SECRET), "the key leaked: {json}");
+}
+
+#[tokio::test]
+async fn providers_never_prints_a_key_value() {
+    let env = TestEnv::new();
+    env.write_config(&format!("[providers.anthropic]\napi_key = \"{SECRET}\"\n"));
+
+    let stdout = stdout_of(env.command().args(["providers"]));
+    assert!(stdout.contains("anthropic"));
+    assert!(stdout.contains("ready"));
+    assert!(!stdout.contains(SECRET), "the key leaked: {stdout}");
+}
+
+#[tokio::test]
+async fn log_prints_the_masked_exchange() {
+    let server = text_server().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+
+    stdout_of(env.command().args([
+        "ask",
+        "-m",
+        "anthropic:claude-opus-5-5",
+        "--save",
+        "say hello",
+    ]));
+    let stdout = stdout_of(env.command().args(["log", "1", "--exchange", "1", "--raw"]));
+
+    assert!(stdout.contains("\"url\""), "unexpected log: {stdout}");
+    assert!(stdout.contains("sk-tes…6789"), "unexpected log: {stdout}");
+    assert!(!stdout.contains(SECRET), "the key leaked: {stdout}");
+    assert!(
+        stdout.contains("event: message_stop"),
+        "unexpected log: {stdout}"
+    );
+}
+
+#[tokio::test]
+async fn models_lists_live_ids() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": [{"id": "claude-opus-5-5"}, {"id": "claude-haiku-5-5"}]
+        })))
+        .mount(&server)
+        .await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+
+    let stdout = stdout_of(env.command().args(["models", "anthropic"]));
+    assert!(stdout.contains("claude-opus-5-5"));
+    assert!(stdout.contains("claude-haiku-5-5"));
+    assert!(!stdout.contains(SECRET), "the key leaked: {stdout}");
 }
