@@ -1,11 +1,11 @@
 //! Modal screens, each with its own state, key handling and drawing.
 
-mod attach_path;
-mod confirm;
-mod exchange_log;
-mod help;
-mod model_picker;
-mod palette;
-mod params_editor;
-mod request_preview;
-mod text_input;
+pub(crate) mod attach_path;
+pub(crate) mod confirm;
+pub(crate) mod exchange_log;
+pub(crate) mod help;
+pub(crate) mod model_picker;
+pub(crate) mod palette;
+pub(crate) mod params_editor;
+pub(crate) mod request_preview;
+pub(crate) mod text_input;

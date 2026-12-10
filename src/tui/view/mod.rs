@@ -2,9 +2,9 @@
 //!
 //! Views only read state; all mutations happen in `App::update`.
 
-mod attachments;
-mod conversation;
-mod footer;
-mod header;
-mod prompt;
-mod sidebar;
+pub(crate) mod attachments;
+pub(crate) mod conversation;
+pub(crate) mod footer;
+pub(crate) mod header;
+pub(crate) mod prompt;
+pub(crate) mod sidebar;

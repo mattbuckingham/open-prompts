@@ -11,5 +11,5 @@ mod effects;
 mod highlight;
 mod keymap;
 mod markdown;
-mod screens;
-mod view;
+pub(crate) mod screens;
+pub(crate) mod view;

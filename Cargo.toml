@@ -34,6 +34,9 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 thiserror = "2"
+# Features match the AGENTS.md stack table exactly. Streaming goes through
+# reqwest (whose `stream` feature pulls tokio's IO support), so our code never
+# calls tokio's `net` or `io-util` APIs directly.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs"] }
 tokio-util = "0.7"
 toml = "1"
