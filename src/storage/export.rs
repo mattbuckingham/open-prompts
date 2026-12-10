@@ -128,25 +128,11 @@ fn redacted_params(chat: &Chat) -> Value {
     let secrets = chat
         .headers
         .iter()
-        .filter(|(name, value)| is_secret_header(name) && !value.is_empty())
+        .filter(|(name, value)| super::is_secret_header(name) && !value.is_empty())
         .map(|(_, value)| value.clone())
         .collect::<Vec<_>>();
     redact_header_values(&mut params, &secrets);
     params
-}
-
-/// Whether a header name usually carries a credential.
-fn is_secret_header(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    name == "authorization"
-        || name == "proxy-authorization"
-        || name == "cookie"
-        || name.contains("api-key")
-        || name.contains("apikey")
-        || name.contains("token")
-        || name.contains("secret")
-        || name.contains("password")
-        || name.ends_with("-key")
 }
 
 /// Walk a JSON value and replace every occurrence of a header value.

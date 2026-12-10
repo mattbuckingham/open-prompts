@@ -138,7 +138,14 @@ impl Store {
     }
 
     /// Record how a running exchange finished. Returns `false` when it is gone.
+    ///
+    /// Response header values that look like credentials are masked before
+    /// storage, because the SQLite file is readable even though it is not a log.
     pub fn finish_exchange(&mut self, id: ExchangeId, update: &ExchangeUpdate) -> Result<bool> {
+        let response_headers = update
+            .response_headers
+            .as_deref()
+            .map(mask_response_headers);
         let changed = self.conn.execute(
             "UPDATE exchanges
              SET finished_at = ?2, status_code = ?3, response_headers = ?4,
@@ -148,7 +155,7 @@ impl Store {
                 id,
                 now_millis(),
                 update.status_code,
-                update.response_headers,
+                response_headers,
                 update.response_raw,
                 update.outcome.as_str()
             ],
@@ -302,6 +309,33 @@ fn parse_status_code(value: Option<i64>) -> Result<Option<u16>> {
     }
 }
 
+/// Mask credential-looking values in raw response header lines.
+fn mask_response_headers(headers: &str) -> String {
+    headers
+        .lines()
+        .map(|line| match line.split_once(':') {
+            Some((name, value)) if super::is_secret_header(name.trim()) => {
+                format!("{}: {}", name, mask_secret(value.trim()))
+            }
+            _ => line.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Keep the first six and last four characters, as the key-masking rule says.
+fn mask_secret(value: &str) -> String {
+    let characters = value.chars().collect::<Vec<_>>();
+    if characters.len() <= 10 {
+        return "…".to_string();
+    }
+    let prefix = characters[..6].iter().collect::<String>();
+    let suffix = characters[characters.len() - 4..]
+        .iter()
+        .collect::<String>();
+    format!("{prefix}…{suffix}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,15 +390,20 @@ mod tests {
         assert_eq!(running[0].outcome, None);
         assert_eq!(running[0].finished_at, None);
 
-        assert!(store.finish_exchange(
-            id,
-            &ExchangeUpdate {
-                status_code: Some(200),
-                response_headers: Some("content-type: text/event-stream".to_string()),
-                response_raw: Some("data: [DONE]\n\n".to_string()),
-                outcome: Outcome::Ok,
-            }
-        )?);
+        assert!(
+            store.finish_exchange(
+                id,
+                &ExchangeUpdate {
+                    status_code: Some(200),
+                    response_headers: Some(
+                        "content-type: text/event-stream\nset-cookie: session=abcdefghijklmnop"
+                            .to_string(),
+                    ),
+                    response_raw: Some("data: [DONE]\n\n".to_string()),
+                    outcome: Outcome::Ok,
+                }
+            )?
+        );
         assert!(!store.finish_exchange(
             999,
             &ExchangeUpdate {
@@ -390,6 +429,13 @@ mod tests {
         );
         assert_eq!(exchange.response_raw.as_deref(), Some("data: [DONE]\n\n"));
         assert_eq!(exchange.message_id, Some(message));
+        let headers = match exchange.response_headers.as_deref() {
+            Some(headers) => headers,
+            None => panic!("the response headers should be stored"),
+        };
+        assert!(headers.contains("content-type: text/event-stream"));
+        assert!(headers.contains("set-cookie: sessio…mnop"));
+        assert!(!headers.contains("abcdefghijklmnop"));
 
         assert!(store.delete_chat(chat)?);
         assert!(store.list_exchanges(chat)?.is_empty());

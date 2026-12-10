@@ -370,31 +370,25 @@ impl Store {
         let Some((chat_id, position)) = found else {
             return Ok(false);
         };
+        let maximum: Option<i64> = self.conn.query_row(
+            "SELECT MAX(position) FROM messages WHERE chat_id = ?1",
+            [chat_id],
+            |row| row.get(0),
+        )?;
+        let maximum = match maximum {
+            Some(maximum) => maximum,
+            None => position,
+        };
+        if position < 0 || maximum < 0 {
+            return Err(StorageError::NonContiguousPositions { chat_id });
+        }
+        let offset = match maximum.checked_add(1) {
+            Some(offset) => offset,
+            None => return Err(StorageError::NonContiguousPositions { chat_id }),
+        };
+
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
-        let (minimum, maximum): (Option<i64>, Option<i64>) = tx.query_row(
-            "SELECT MIN(position), MAX(position) FROM messages WHERE chat_id = ?1",
-            [chat_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        let (Some(minimum), Some(maximum)) = (minimum, maximum) else {
-            return Err(StorageError::InvalidValue {
-                column: "position",
-                value: "missing after delete".to_string(),
-            });
-        };
-        let offset = match maximum
-            .checked_sub(minimum)
-            .and_then(|span| span.checked_add(1))
-        {
-            Some(offset) => offset,
-            None => {
-                return Err(StorageError::InvalidValue {
-                    column: "position",
-                    value: format!("{minimum}..{maximum}"),
-                });
-            }
-        };
         // Move the following rows above the old maximum first, then shift them
         // back. A plain `position - 1` can collide with a row that has not
         // moved yet under `UNIQUE (chat_id, position)`.
@@ -769,7 +763,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_from_negative_positions_does_not_collide() -> Result<()> {
+    fn deleting_from_negative_positions_is_refused() -> Result<()> {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Negative")?;
         for text in ["a", "b", "c"] {
@@ -781,15 +775,15 @@ mod tests {
         )?;
 
         let messages = store.messages(chat)?;
-        assert!(store.delete_message(messages[1].id)?);
-        let messages = store.messages(chat)?;
-        assert_eq!(
-            messages
-                .iter()
-                .map(|m| m.content.as_str())
-                .collect::<Vec<_>>(),
-            vec!["a", "c"]
+        let error = match store.delete_message(messages[1].id) {
+            Ok(_) => panic!("negative positions should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::NonContiguousPositions { chat_id } if chat_id == chat),
+            "unexpected error: {error}"
         );
+        assert_eq!(store.messages(chat)?.len(), 3);
         Ok(())
     }
 

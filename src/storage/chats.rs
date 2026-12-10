@@ -552,7 +552,7 @@ mod tests {
             height: Some(3),
         })?;
         let attachments = temp.path().join("attachments");
-        std::fs::create_dir(&attachments)?;
+        std::fs::create_dir_all(&attachments)?;
         std::fs::write(attachments.join(format!("{sha256}.png")), b"image")?;
         store.link_attachment(message, 0, &sha256, "kept.png")?;
         let exchange = store.start_exchange(&NewExchange {

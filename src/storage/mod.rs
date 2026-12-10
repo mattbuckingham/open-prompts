@@ -136,10 +136,18 @@ impl Store {
     /// Open the database at `database`, creating it and applying migrations.
     ///
     /// Attachment files live in an `attachments` directory next to the
-    /// database file.
+    /// database file; the directory is created here if it is missing.
     pub fn open(database: &Path) -> Result<Store> {
+        if let Some(parent) = database.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
         let conn = Connection::open(database)?;
         let attachments_dir = database.parent().map(|parent| parent.join("attachments"));
+        if let Some(dir) = &attachments_dir {
+            std::fs::create_dir_all(dir)?;
+        }
         Store::prepare(conn, attachments_dir)
     }
 
@@ -290,6 +298,21 @@ impl Store {
         }
         Ok(attachments)
     }
+}
+
+/// Whether a header name usually carries a credential.
+pub(crate) fn is_secret_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "authorization"
+        || name == "proxy-authorization"
+        || name == "cookie"
+        || name == "set-cookie"
+        || name.contains("api-key")
+        || name.contains("apikey")
+        || name.contains("token")
+        || name.contains("secret")
+        || name.contains("password")
+        || name.ends_with("-key")
 }
 
 /// Whether a filename is an app-owned `<64 lowercase hex>.<ext>` attachment.
@@ -486,7 +509,7 @@ mod tests {
             height: Some(1),
         })?;
         let attachments = temp.path().join("attachments");
-        fs::create_dir(&attachments)?;
+        fs::create_dir_all(&attachments)?;
         fs::write(attachments.join(format!("{}.png", "a".repeat(64))), b"one")?;
         fs::write(attachments.join(format!("{}.png", "b".repeat(64))), b"two")?;
         fs::write(attachments.join(format!("{}.png", "d".repeat(64))), b"lost")?;
