@@ -34,7 +34,8 @@ async fn main() -> anyhow::Result<()> {
     // fails at startup with a message naming the provider (PRODUCT_SPEC F1.5).
     let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
     let config_file = paths.config_file();
-    config::Config::load(&config_file)
+    // Validated now; the TUI (T12) keeps the loaded configuration.
+    let _config = config::Config::load(&config_file)
         .with_context(|| format!("loading configuration from {}", config_file.display()))?;
 
     Ok(())

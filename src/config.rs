@@ -101,6 +101,9 @@ impl ProviderConfig {
         if let Some(key) = non_empty(self.api_key.clone()) {
             return Some(key);
         }
+        // Gemini's documented key env is GEMINI_API_KEY with GOOGLE_API_KEY as a
+        // legacy fallback (docs/PROVIDERS.md); other types only use the env var
+        // the user names, so no provider-specific guess can surprise them.
         if self.provider_type == ProviderType::Gemini
             && let Some(key) = non_empty(env("GOOGLE_API_KEY"))
         {
@@ -191,6 +194,13 @@ impl Config {
     pub fn from_toml(text: &str, config_dir: &Path) -> Result<Config, ConfigError> {
         let document = text.parse::<toml::Table>().map_err(ConfigError::Toml)?;
         let mut config = Config::with_defaults(config_dir);
+
+        // A typo in a section name must not silently do nothing.
+        for field in document.keys() {
+            if field != "settings" && field != "providers" {
+                return Err(unknown_field("configuration", field));
+            }
+        }
 
         if let Some(settings) = document.get("settings") {
             let table = settings.as_table().ok_or(ConfigError::SettingsNotTable)?;
@@ -430,9 +440,9 @@ fn provider_from(
             }
             "local" => provider.local = bool_field(&context, field, value)?,
             "enabled" => provider.enabled = bool_field(&context, field, value)?,
-            // Unknown fields are ignored so a file written for a later version
-            // still loads instead of failing at startup.
-            _ => {}
+            // Reject unknown fields: `defualt_model` should be an error, not a
+            // setting that silently changes nothing.
+            other => return Err(unknown_field(&context, other)),
         }
     }
 
@@ -471,29 +481,31 @@ fn finish_provider(
 fn settings_with(defaults: &Settings, table: &toml::Table) -> Result<Settings, ConfigError> {
     let context = "settings";
     let mut settings = defaults.clone();
+    let mut prompts_dir = defaults.prompts_dir.clone();
+    let mut default_prompt_file = None;
 
-    if let Some(value) = table.get("prompts_dir") {
-        settings.prompts_dir = PathBuf::from(string_field(context, "prompts_dir", value)?);
+    for (field, value) in table {
+        match field.as_str() {
+            "prompts_dir" => prompts_dir = PathBuf::from(string_field(context, field, value)?),
+            "default_prompt_file" => {
+                default_prompt_file = Some(PathBuf::from(string_field(context, field, value)?));
+            }
+            "default_target" => settings.default_target = string_field(context, field, value)?,
+            "preview_before_send" => {
+                settings.preview_before_send = bool_field(context, field, value)?;
+            }
+            "log_bodies" => settings.log_bodies = bool_field(context, field, value)?,
+            "image_warn_bytes" => settings.image_warn_bytes = u64_field(context, field, value)?,
+            "theme" => settings.theme = string_field(context, field, value)?,
+            other => return Err(unknown_field(context, other)),
+        }
     }
-    settings.default_prompt_file = match table.get("default_prompt_file") {
-        Some(value) => PathBuf::from(string_field(context, "default_prompt_file", value)?),
-        None => settings.prompts_dir.join("default.md"),
-    };
-    if let Some(value) = table.get("default_target") {
-        settings.default_target = string_field(context, "default_target", value)?;
-    }
-    if let Some(value) = table.get("preview_before_send") {
-        settings.preview_before_send = bool_field(context, "preview_before_send", value)?;
-    }
-    if let Some(value) = table.get("log_bodies") {
-        settings.log_bodies = bool_field(context, "log_bodies", value)?;
-    }
-    if let Some(value) = table.get("image_warn_bytes") {
-        settings.image_warn_bytes = u64_field(context, "image_warn_bytes", value)?;
-    }
-    if let Some(value) = table.get("theme") {
-        settings.theme = string_field(context, "theme", value)?;
-    }
+
+    // A changed `prompts_dir` moves the default prompt file with it, unless the
+    // user named a file explicitly.
+    settings.prompts_dir = prompts_dir;
+    settings.default_prompt_file =
+        default_prompt_file.unwrap_or_else(|| settings.prompts_dir.join("default.md"));
     Ok(settings)
 }
 
@@ -510,6 +522,14 @@ fn invalid(context: &str, field: &str, problem: &str) -> ConfigError {
     ConfigError::InvalidField {
         context: format!("{context}, field `{field}`"),
         problem: problem.to_string(),
+    }
+}
+
+/// Build the error for a field the app does not know.
+fn unknown_field(context: &str, field: &str) -> ConfigError {
+    ConfigError::InvalidField {
+        context: context.to_string(),
+        problem: format!("unknown field `{field}`"),
     }
 }
 
@@ -1141,6 +1161,57 @@ prompts_dir = "/prompts"
         let error = from_toml_error("[settings]\nimage_warn_bytes = -1\n");
         assert!(
             error.to_string().contains("image_warn_bytes"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn an_explicit_default_prompt_file_is_kept_beside_a_new_prompts_dir()
+    -> Result<(), Box<dyn Error>> {
+        let text = r#"
+[settings]
+prompts_dir = "/prompts"
+default_prompt_file = "/shared/base.md"
+"#;
+        let config = Config::from_toml(text, Path::new("/cfg"))?;
+
+        assert_eq!(config.settings.prompts_dir, PathBuf::from("/prompts"));
+        assert_eq!(
+            config.settings.default_prompt_file,
+            PathBuf::from("/shared/base.md")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_provider_fields_are_rejected() {
+        let error = from_toml_error("[providers.anthropic]\ndefualt_model = \"x\"\n");
+        assert!(
+            error.to_string().contains("unknown field `defualt_model`"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            error.to_string().contains("anthropic"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn unknown_settings_are_rejected() {
+        let error = from_toml_error("[settings]\npreview_before_sends = true\n");
+        assert!(
+            error
+                .to_string()
+                .contains("unknown field `preview_before_sends`"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn unknown_sections_are_rejected() {
+        let error = from_toml_error("[provider.anthropic]\ntype = \"anthropic\"\n");
+        assert!(
+            error.to_string().contains("unknown field `provider`"),
             "unexpected error: {error}"
         );
     }
