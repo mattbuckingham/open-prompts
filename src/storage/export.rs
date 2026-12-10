@@ -21,7 +21,7 @@ struct JsonExport<'a> {
 pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> String {
     let mut out = String::new();
     out.push_str("# ");
-    out.push_str(&chat.title);
+    out.push_str(&heading_text(&chat.title));
     out.push_str("\n\n");
     out.push_str(&format!("Target: `{}:{}`\n\n", chat.provider, chat.model));
     match &chat.prompt_path {
@@ -72,6 +72,11 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
         messages,
     };
     Ok(serde_json::to_string_pretty(&export)?)
+}
+
+/// Collapse whitespace so a title cannot break the Markdown heading structure.
+fn heading_text(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -138,7 +143,7 @@ mod tests {
     #[test]
     fn markdown_says_when_there_is_no_prompt_file() -> Result<()> {
         let new = NewChat {
-            title: "No prompt".to_string(),
+            title: "Line one\n## Line two".to_string(),
             ..NewChat::default()
         };
         let mut store = Store::open_in_memory()?;
@@ -148,6 +153,7 @@ mod tests {
             None => panic!("the chat should exist"),
         };
         let markdown = to_markdown(&chat, &[], None);
+        assert!(markdown.starts_with("# Line one ## Line two\n\n"));
         assert!(markdown.contains("System prompt file: none"));
         assert!(!markdown.contains("## System prompt"));
         Ok(())

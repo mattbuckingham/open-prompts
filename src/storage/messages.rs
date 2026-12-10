@@ -561,6 +561,8 @@ pub(super) fn copy_history(tx: &rusqlite::Transaction<'_>, from: ChatId, to: Cha
          FROM messages WHERE chat_id = ?1 ORDER BY position",
         params![from, to],
     )?;
+    // Positions are unique within a chat (`UNIQUE (chat_id, position)`), so a
+    // copied message's position identifies the original message's attachments.
     tx.execute(
         "INSERT INTO message_attachments (message_id, sha256, ordinal, filename)
          SELECT copied.id, link.sha256, link.ordinal, link.filename

@@ -3,6 +3,11 @@
 //! Only the UI loop (or the CLI) calls into this module. It must not perform
 //! HTTP or render anything. Generation tasks never hold a [`Store`]; they send
 //! results back to the caller, which persists them.
+//!
+//! Every [`Store`] call does synchronous SQLite work (and, for
+//! [`Store::vacuum_attachments`], file I/O), so it must run on the thread that
+//! owns the store, never inside an async task. Consumers that are already in a
+//! tokio task must move the call behind `spawn_blocking`.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -73,6 +78,8 @@ pub struct VacuumReport {
     pub removed_rows: usize,
     /// Attachment files deleted from the attachments directory.
     pub removed_files: usize,
+    /// Orphan files that could not be deleted; their rows were kept.
+    pub failed_files: usize,
 }
 
 /// An open SQLite database and the location of its attachment files.
@@ -157,7 +164,9 @@ impl Store {
     /// Delete attachment rows and files that no message references.
     ///
     /// Files that another message still uses are kept. A file that is already
-    /// missing is not an error.
+    /// missing is not an error. A file that cannot be deleted keeps its row, so
+    /// the database and disk stay in step; the failure is counted in the
+    /// report.
     pub fn vacuum_attachments(&mut self) -> Result<VacuumReport> {
         let orphans = self.unreferenced_attachments()?;
         if orphans.is_empty() {
@@ -165,26 +174,25 @@ impl Store {
         }
 
         let tx = self.conn.transaction()?;
-        for (sha256, _) in &orphans {
-            tx.execute("DELETE FROM attachments WHERE sha256 = ?1", [sha256])?;
-        }
-        tx.commit()?;
-
-        let mut removed_files = 0;
-        if let Some(dir) = &self.attachments_dir {
-            for (sha256, ext) in &orphans {
+        let mut report = VacuumReport::default();
+        for (sha256, ext) in &orphans {
+            if let Some(dir) = &self.attachments_dir {
                 let path = dir.join(format!("{sha256}.{ext}"));
                 match std::fs::remove_file(path) {
-                    Ok(()) => removed_files += 1,
+                    Ok(()) => report.removed_files += 1,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(StorageError::Io(error)),
+                    Err(_) => {
+                        report.failed_files += 1;
+                        // Keep the row so the attachment is still discoverable.
+                        continue;
+                    }
                 }
             }
+            tx.execute("DELETE FROM attachments WHERE sha256 = ?1", [sha256])?;
+            report.removed_rows += 1;
         }
-        Ok(VacuumReport {
-            removed_rows: orphans.len(),
-            removed_files,
-        })
+        tx.commit()?;
+        Ok(report)
     }
 
     /// Attachment `(sha256, ext)` pairs that no message references.
@@ -292,7 +300,8 @@ mod tests {
             report,
             VacuumReport {
                 removed_rows: 1,
-                removed_files: 1
+                removed_files: 1,
+                failed_files: 0
             }
         );
         assert!(attachments.join(format!("{}.png", "a".repeat(64))).exists());
