@@ -107,8 +107,7 @@ async fn two_chats_stream_at_the_same_time() -> Result<(), Box<dyn Error>> {
     for _ in 0..2 {
         let (chat_id, exchange_id, outcome) = next_finished(&mut receiver).await?;
         let chat = if chat_id == first.id { &first } else { &second };
-        persist_finished(&mut store, chat, exchange_id, outcome, &[])?;
-        generations.remove(chat_id);
+        generations.finish(&mut store, chat, exchange_id, outcome, &[])?;
         exchange_ids.push(exchange_id);
     }
 
@@ -154,8 +153,14 @@ async fn a_cancelled_send_is_saved_as_stopped() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(Duration::from_secs(2), next_finished(&mut receiver)).await??;
     assert_eq!(event_exchange, exchange_id);
     assert_eq!(outcome.result, SendResult::Stopped);
+    assert!(
+        generations
+            .get(chat.id)
+            .map(|generation| generation.has_ended())
+            .unwrap_or(false)
+    );
 
-    let message_id = persist_finished(&mut store, &chat, exchange_id, outcome, &[])?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[])?;
     let message = store
         .message(message_id)?
         .ok_or("the reply was not saved")?;
@@ -302,11 +307,12 @@ fn generation(chat_id: ChatId) -> Generation {
         cancel: CancellationToken::new(),
         text: String::new(),
         thinking: String::new(),
+        task: tokio::spawn(async {}),
     }
 }
 
-#[test]
-fn a_chat_cannot_stream_twice() {
+#[tokio::test]
+async fn a_chat_cannot_stream_twice() {
     let mut generations = Generations::new();
     assert!(generations.insert(generation(1)));
     assert!(!generations.insert(generation(1)));
@@ -315,8 +321,8 @@ fn a_chat_cannot_stream_twice() {
     assert!(generations.is_streaming(2));
 }
 
-#[test]
-fn streamed_text_accumulates_in_the_live_buffers() {
+#[tokio::test]
+async fn streamed_text_accumulates_in_the_live_buffers() {
     let mut generations = Generations::new();
     assert!(generations.insert(generation(1)));
     generations.apply(1, &StreamEvent::TextDelta("Hello".to_string()));
@@ -339,8 +345,8 @@ fn streamed_text_accumulates_in_the_live_buffers() {
     assert_eq!(live.thinking, "hmm");
 }
 
-#[test]
-fn cancelling_and_removing_a_generation_keeps_its_buffers() {
+#[tokio::test]
+async fn cancelling_and_removing_a_generation_keeps_its_buffers() {
     let mut generations = Generations::new();
     let cancel = CancellationToken::new();
     let mut live = generation(7);

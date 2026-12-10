@@ -30,6 +30,19 @@ pub struct Generation {
     pub text: String,
     /// Thinking text received so far.
     pub thinking: String,
+    /// The spawned task, kept so a task that ends without reporting a
+    /// finished outcome can be noticed instead of locking the chat forever.
+    task: JoinHandle<()>,
+}
+
+impl Generation {
+    /// Whether the task has stopped.
+    ///
+    /// `true` before [`AppEvent::Finished`] means the task died without
+    /// reporting; the UI can then unlock the chat.
+    pub fn has_ended(&self) -> bool {
+        self.task.is_finished()
+    }
 }
 
 /// Every running generation, keyed by chat.
@@ -83,6 +96,22 @@ impl Generations {
         self.by_chat.remove(&chat_id)
     }
 
+    /// Remove a finished generation and save its message and exchange.
+    ///
+    /// Removal happens before the write, so a storage error cannot leave the
+    /// chat marked as streaming. The caller reports the returned error.
+    pub fn finish(
+        &mut self,
+        store: &mut Store,
+        chat: &Chat,
+        exchange_id: ExchangeId,
+        outcome: SendOutcome,
+        secrets: &[String],
+    ) -> Result<MessageId, StorageError> {
+        self.remove(chat.id);
+        persist_finished(store, chat, exchange_id, outcome, secrets)
+    }
+
     /// Add a generation unless the chat is already streaming.
     fn insert(&mut self, generation: Generation) -> bool {
         if self.by_chat.contains_key(&generation.chat_id) {
@@ -126,19 +155,19 @@ pub struct AlreadyStreaming {
 pub fn start(task: GenerationTask, generations: &mut Generations) -> Result<(), AlreadyStreaming> {
     let chat_id = task.chat_id;
     let exchange_id = task.exchange_id;
-    let cancel = CancellationToken::new();
-    let generation = Generation {
-        chat_id,
-        exchange_id,
-        cancel: cancel.clone(),
-        text: String::new(),
-        thinking: String::new(),
-    };
-    if !generations.insert(generation) {
+    if generations.is_streaming(chat_id) {
         return Err(AlreadyStreaming { chat_id });
     }
-    // Detach: the registry owns the send's lifetime, and Esc cancels it.
-    let _task = spawn(task, cancel);
+    let cancel = CancellationToken::new();
+    let task = spawn(task, cancel.clone());
+    generations.insert(Generation {
+        chat_id,
+        exchange_id,
+        cancel,
+        text: String::new(),
+        thinking: String::new(),
+        task,
+    });
     Ok(())
 }
 
@@ -165,9 +194,9 @@ fn spawn(task: GenerationTask, cancel: CancellationToken) -> JoinHandle<()> {
 
 /// Save a finished generation: the assistant message and its exchange.
 ///
-/// The UI loop calls this and then removes the [`Generation`]. Both rows are
-/// written in one transaction.
-pub fn persist_finished(
+/// [`Generations::finish`] calls this after removing the live entry. Both rows
+/// are written in one transaction.
+fn persist_finished(
     store: &mut Store,
     chat: &Chat,
     exchange_id: ExchangeId,
