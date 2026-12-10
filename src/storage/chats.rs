@@ -198,16 +198,20 @@ impl Store {
     ///
     /// `%` and `_` in the query match themselves, not other text. Matching is
     /// case-insensitive for ASCII only: SQLite's `LIKE` does not fold other
-    /// scripts. This scans message text; a future FTS table can replace it when
-    /// histories grow.
+    /// scripts. This may scan message bodies, so it is the one query here that
+    /// is not a small indexed lookup: callers must debounce it and keep it off
+    /// the async runtime, moving it behind `spawn_blocking` if histories grow.
     pub fn search_chats(&self, query: &str) -> Result<Vec<ChatSummary>> {
         let pattern = format!("%{}%", escape_like(query));
         let mut statement = self.conn.prepare(
-            r"SELECT DISTINCT c.id, c.title, c.provider, c.model, c.pinned, c.updated_at
-              FROM chats c
-              LEFT JOIN messages m ON m.chat_id = c.id
-              WHERE c.title LIKE ?1 ESCAPE '\' OR m.content LIKE ?1 ESCAPE '\'
-              ORDER BY c.pinned DESC, c.updated_at DESC, c.id DESC",
+            r"SELECT id, title, provider, model, pinned, updated_at
+              FROM chats
+              WHERE id IN (
+                SELECT id FROM chats WHERE title LIKE ?1 ESCAPE '\'
+                UNION
+                SELECT chat_id FROM messages WHERE content LIKE ?1 ESCAPE '\'
+              )
+              ORDER BY pinned DESC, updated_at DESC, id DESC",
         )?;
         let rows = statement.query_map([pattern], |row| {
             Ok(ChatSummary {
@@ -474,6 +478,7 @@ mod tests {
     fn search_matches_titles_and_message_bodies() -> Result<()> {
         let mut store = Store::open_in_memory()?;
         let titles = store.create_chat(&chat("Project notes"))?;
+        store.append_message(titles, &NewMessage::user("project plan".to_string()))?;
         let bodies = store.create_chat(&chat("Shopping"))?;
         store.append_message(bodies, &NewMessage::user("buy a pineapple".to_string()))?;
         let literal = store.create_chat(&chat("100% done"))?;
