@@ -13,7 +13,16 @@ The AI reviewer ([mattbuckingham/ai-review](https://github.com/mattbuckingham/ai
 - Check the change **against the spec and AGENTS.md**, not just for style.
 - Fewer, concrete comments beat many vague ones. Each comment names the file and line, explains the problem in one or two sentences, and suggests code where it helps.
 - Mark each finding `blocker`, `should-fix` or `nit`. Only blockers fail the check.
-- Don't comment on formatting or lints that `cargo fmt` and `cargo clippy -D warnings` already enforce in CI.
+- **Every `blocker` and `should-fix` needs evidence.** Give one of:
+  - a concrete failure: the input or sequence of events, what goes wrong, and the impact on the user; or
+  - the specific rule it breaks, quoted or cited by section (`PRODUCT_SPEC.md` F-number, an `AGENTS.md` rule, or an item in this file).
+
+  "Could be more defensive", "consider also handling …" or "might be clearer" without that evidence is a `nit` at most, or a follow-up note.
+- **Stay inside the diff and the task.** Review only lines the PR adds or changes, and the task the PR names (`docs/TASKS.md`). An edge case the task doesn't ask for, or a weakness in code the PR didn't touch, goes under **Follow-ups** in the summary, not as a finding. The exception is a blocker (a key leak or hidden request, say) that the diff makes reachable.
+- **Style belongs to `cargo fmt` and `cargo clippy -D warnings`.** When CI runs them, raise no findings about formatting, import order, naming style or anything clippy would flag. Readability findings are about structure (see Should fix), not taste.
+- **Later rounds look at what's new.** When the PR already has an AI review, review the commits pushed since then. Don't raise new nits on code an earlier round already reviewed, and don't repeat a finding the author answered in the PR description or a reply. Raise a new `should-fix` on old code only if a new commit made it wrong. If you can't tell which commits are new, review the whole PR but treat earlier review comments as already raised.
+- **At most 3 nits per review**, the ones most worth the reader's time. Nits never block, and the author may leave them.
+- If a review has no blockers or should-fix findings, say so plainly. An empty review is a good outcome, not a missed one.
 - The `## Blockers`, `## Should fix` and `## Nits` sections are the prompt sections the ai-review tool reads; renaming them changes the prompt.
 - Scale depth to the tier:
   - `risk: high`: review every line.
@@ -35,13 +44,18 @@ The AI reviewer ([mattbuckingham/ai-review](https://github.com/mattbuckingham/ai
 
 ## Should fix
 
-- Code that is hard to read: clever generics, trait gymnastics, macros where a function would do, or long functions. Readability is a requirement for this project.
+Each item needs the evidence described under "How to review".
+
+- Code that is hard to read: clever generics, trait gymnastics, macros where a function would do, or long functions (AGENTS.md aims for files under ~400 lines and functions under ~50). Readability is a requirement for this project. Name the structure that hurts, not a preference.
+- Added code that is clearly more complex than the task needs, such as defensive branches for inputs the spec rules out. Simpler code that meets the checks wins.
 - Missing doc comments on public items or modules.
-- Missing edge-case tests (streaming errors, cancelled requests, malformed responses).
+- Missing tests for edge cases the task or spec lists (streaming errors, cancelled requests, malformed responses). An edge case neither one asks for is a follow-up, not a finding.
 - Duplication of existing code (point to the existing function).
 - Blocking work on the UI thread.
 
 ## Nits
+
+At most 3 per review, never blocking, and only on lines this PR changed.
 
 - Small readability polish that would make the next reader's life easier.
 - Comments that restate the code instead of explaining why.
@@ -49,4 +63,4 @@ The AI reviewer ([mattbuckingham/ai-review](https://github.com/mattbuckingham/ai
 
 ## Output
 
-The ai-review tool defines the response format and posts the review. Findings are `blocker`, `should-fix` or `nit`; only blockers fail the check.
+The ai-review tool defines the response format and posts the review. Findings are `blocker`, `should-fix` or `nit`; only blockers fail the check. Put out-of-scope observations in a short **Follow-ups** list in the summary; they are not findings and need no reply.

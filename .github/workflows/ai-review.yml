@@ -7,14 +7,21 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
+  # Skipped draft pushes get their own group so they never cancel a review
+  # that is still running for the same PR.
+  group: ai-review-${{ github.event.pull_request.number }}-${{ (github.event.action == 'synchronize' && github.event.pull_request.draft) && 'draft-push' || 'review' }}
   cancel-in-progress: true
 
 jobs:
   review:
     name: AI Review
     # Fork PRs get no secrets and a read-only token; skip rather than fail.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Pushes to a draft are not reviewed: a draft gets one cheap review when it
+    # is opened, and the full review runs when it is marked ready and on each
+    # push after that. This stops review rounds on every draft commit.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
     permissions:
       contents: read
       pull-requests: write

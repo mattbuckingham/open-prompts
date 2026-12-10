@@ -108,11 +108,15 @@ Per task:
    `T<n>: <task name>`. Open it as a **draft** first (cheap automated review), fix findings,
    then mark it ready (full review). The PR body lists the task's acceptance criteria and
    which test covers each.
-   **Review findings:** fix `blocker` and `should-fix` findings that are inside the task's
-   scope. Leave `nit`s unless the fix is a one-liner. Stop after about **3 review rounds**:
-   if the reviewer still raises new should-fix items, list them in the PR description under
-   "Open review findings" and stop. Don't keep adding defensive edge cases to satisfy the
-   reviewer; plain code that meets the task's checks is the goal.
+   Pushes to a draft are not reviewed again, so fix the draft review's findings in as few
+   pushes as you like, then mark it ready.
+   **Review findings:** fix every `blocker`. Fix a `should-fix` when it is inside the task's
+   scope; if you disagree, or it is outside the scope, reply with why and list it under
+   "Open review findings". Leave `nit`s; they never fail the check. Stop after
+   **3 review rounds on the ready PR**: if blockers or should-fix items remain, list them in
+   the PR description under "Open review findings" and stop. Don't add defensive edge cases
+   the task doesn't ask for to satisfy the reviewer; plain code that meets the task's checks
+   is the goal.
 7. **Do not edit `docs/TASKS.md`** (the path guard forbids it); the task box and Done log are
    updated on a `docs/` or `human/` branch after merge. If a doc is wrong or unclear, say so
    in the PR description instead of changing it.

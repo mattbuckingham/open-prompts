@@ -51,6 +51,18 @@ if ! awk '
   echo "::error::AI review workflow must run only for pull requests targeting main."
   exit 1
 fi
+# Draft pushes may be skipped, but a PR must still be reviewed when it opens
+# and when it is marked ready, and the skip must apply only to drafts.
+if ! grep -qE '^[[:space:]]+types:[[:space:]]*\[.*opened.*ready_for_review.*\]' "$workflow" \
+  || ! grep -qE '^[[:space:]]+types:[[:space:]]*\[.*synchronize.*\]' "$workflow"; then
+  echo "::error::AI review workflow must run on opened, synchronize and ready_for_review."
+  exit 1
+fi
+if grep -q "synchronize" <(sed -n '/^    if:/,/^    permissions:/p' "$workflow") \
+  && ! grep -q "github.event.action == 'synchronize' && github.event.pull_request.draft" "$workflow"; then
+  echo "::error::AI review may skip synchronize events only for draft PRs."
+  exit 1
+fi
 if grep -qE '^[[:space:]]+branches-ignore:' "$workflow"; then
   echo "::error::AI review workflow must not set branches-ignore."
   exit 1
@@ -69,4 +81,4 @@ if awk '
   exit 1
 fi
 
-echo "Workflow checks passed: pin $sha, fork guard, fail-on-blocker, AI review main-only, path guard universal."
+echo "Workflow checks passed: pin $sha, fork guard, fail-on-blocker, AI review main-only and on open/ready, path guard universal."
