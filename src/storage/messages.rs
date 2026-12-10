@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{OptionalExtension, Row, named_params, params};
 use serde_json::Value;
 
 use super::{ChatId, Result, StorageError, Store, now_millis};
@@ -397,14 +397,22 @@ impl Store {
         // back. A plain `position - 1` can collide with a row that has not
         // moved yet under `UNIQUE (chat_id, position)`.
         tx.execute(
-            "UPDATE messages SET position = position + ?3
-             WHERE chat_id = ?1 AND position > ?2",
-            params![chat_id, position, offset],
+            "UPDATE messages SET position = position + :offset
+             WHERE chat_id = :chat_id AND position > :position",
+            named_params! {
+                ":chat_id": chat_id,
+                ":position": position,
+                ":offset": offset,
+            },
         )?;
         tx.execute(
-            "UPDATE messages SET position = position - ?3 - 1
-             WHERE chat_id = ?1 AND position > ?2",
-            params![chat_id, maximum, offset],
+            "UPDATE messages SET position = position - :offset - 1
+             WHERE chat_id = :chat_id AND position > :maximum",
+            named_params! {
+                ":chat_id": chat_id,
+                ":maximum": maximum,
+                ":offset": offset,
+            },
         )?;
         tx.execute(
             "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
