@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use futures_util::stream;
 use serde_json::{Value, json};
@@ -17,52 +17,9 @@ use super::{
     read_chunks, send,
 };
 use crate::config::Config;
-use crate::providers::{Accumulator, StreamEvent, adapter_for};
-use crate::storage::{Chat, ChatId, MessageStatus, NewChat, NewMessage, Store};
-
-/// A configuration whose providers use a placeholder URL.
-fn test_config(name: &str) -> Config {
-    let mut config = Config::with_defaults(Path::new("/nonexistent"));
-    configure_provider(&mut config, name, "https://example.test");
-    config
-}
-
-/// A configuration whose named provider points at the mock server.
-fn config_for(server: &MockServer, name: &str) -> Config {
-    let mut config = Config::with_defaults(Path::new("/nonexistent"));
-    configure_provider(&mut config, name, &server.uri());
-    config
-}
-
-/// Give one provider a deterministic key and URL, so tests never read the
-/// process environment.
-fn configure_provider(config: &mut Config, name: &str, base_url: &str) {
-    let provider = match config.providers.get_mut(name) {
-        Some(provider) => provider,
-        None => panic!("test config has no provider `{name}`"),
-    };
-    provider.base_url = base_url.to_string();
-    provider.api_key = Some("test-key-0123456789".to_string());
-    provider.api_key_env = None;
-    provider.local = false;
-}
-
-/// Create a chat and load it back, so it has a real id.
-fn chat_for(store: &mut Store, provider: &str, model: &str) -> Chat {
-    let id = match store.create_chat(&NewChat {
-        provider: provider.to_string(),
-        model: model.to_string(),
-        ..NewChat::default()
-    }) {
-        Ok(id) => id,
-        Err(error) => panic!("failed to create a chat: {error}"),
-    };
-    match store.chat(id) {
-        Ok(Some(chat)) => chat,
-        Ok(None) => panic!("a just-created chat is missing"),
-        Err(error) => panic!("failed to load the chat: {error}"),
-    }
-}
+use crate::providers::StreamEvent;
+use crate::storage::{Chat, ChatId, MessageStatus, NewMessage, Store};
+use crate::test_support::{accumulator_for, chat_for, config_for, test_config};
 
 /// Append an assistant message with optional native content.
 fn append_assistant(
@@ -80,15 +37,6 @@ fn append_assistant(
     message.edited = edited;
     store.append_message(chat_id, &message)?;
     Ok(())
-}
-
-/// The accumulator for a named provider.
-fn accumulator_for(config: &Config, provider: &str) -> Accumulator {
-    let provider = match config.providers.get(provider) {
-        Some(provider) => provider,
-        None => panic!("test config has no provider `{provider}`"),
-    };
-    adapter_for(provider.provider_type).new_accumulator()
 }
 
 /// Assemble, render and send one request against the mock server.

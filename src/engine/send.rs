@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::providers::{Accumulator, Finished, StreamEvent};
 use crate::sse::{SseEvent, SseParser};
-use crate::storage::ChatId;
+use crate::storage::{ChatId, ExchangeId};
 use crate::wire::WireRequest;
 
 /// A report from a running generation task.
@@ -24,6 +24,15 @@ pub enum AppEvent {
         chat_id: ChatId,
         /// What the provider sent.
         event: StreamEvent,
+    },
+    /// The send ended; the UI loop persists the outcome.
+    Finished {
+        /// The chat the generation belongs to.
+        chat_id: ChatId,
+        /// The exchange row this send updated.
+        exchange_id: ExchangeId,
+        /// Everything the send produced.
+        outcome: SendOutcome,
     },
 }
 

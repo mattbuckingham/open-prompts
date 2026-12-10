@@ -18,6 +18,8 @@ mod config;
 // from the running binary.
 #[allow(dead_code)]
 mod engine;
+// Generations are used by the TUI loop (T15); the tests use them now.
+#[allow(dead_code)]
 mod generation;
 mod paths;
 #[allow(dead_code)]
@@ -43,6 +45,9 @@ mod tui;
 // a follow-up task slips.
 #[allow(dead_code)]
 mod wire;
+
+#[cfg(test)]
+mod test_support;
 
 use anyhow::Context;
 use clap::Parser;

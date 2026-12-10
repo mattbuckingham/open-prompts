@@ -3,8 +3,9 @@
 //! Stored requests already have attachment placeholders and masked keys; this
 //! module must not unmask them.
 
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use super::messages::{NewMessage, insert_message};
 use super::{
     ChatId, MessageId, Result, StorageError, Store, is_secret_header, mask_secret, now_millis,
 };
@@ -151,29 +152,31 @@ impl Store {
         update: &ExchangeUpdate,
         secrets: &[String],
     ) -> Result<bool> {
-        let response_headers = update.response_headers.as_deref().map(|headers| {
-            let masked = mask_response_headers(headers);
-            redact_secrets(&masked, secrets)
-        });
-        let response_raw = update
-            .response_raw
-            .as_deref()
-            .map(|raw| redact_secrets(raw, secrets));
-        let changed = self.conn.execute(
-            "UPDATE exchanges
-             SET finished_at = ?2, status_code = ?3, response_headers = ?4,
-                 response_raw = ?5, outcome = ?6
-             WHERE id = ?1",
-            params![
-                id,
-                now_millis(),
-                update.status_code,
-                response_headers,
-                response_raw,
-                update.outcome.as_str()
-            ],
+        finish_exchange_row(&self.conn, id, update, secrets)
+    }
+
+    /// Insert the assistant message and finish its exchange in one transaction.
+    ///
+    /// A generation's reply and the log entry that produced it either both
+    /// exist or neither does, so the log never points at a missing message.
+    /// Returns the new message's ID.
+    pub fn record_generation(
+        &mut self,
+        chat_id: ChatId,
+        message: &NewMessage,
+        exchange_id: ExchangeId,
+        update: &ExchangeUpdate,
+        secrets: &[String],
+    ) -> Result<MessageId> {
+        let tx = self.conn.transaction()?;
+        let message_id = insert_message(&tx, chat_id, message)?;
+        finish_exchange_row(&tx, exchange_id, update, secrets)?;
+        tx.execute(
+            "UPDATE exchanges SET message_id = ?2 WHERE id = ?1",
+            params![exchange_id, message_id],
         )?;
-        Ok(changed > 0)
+        tx.commit()?;
+        Ok(message_id)
     }
 
     /// Load one full exchange, or `None` when it does not exist.
@@ -219,6 +222,40 @@ impl Store {
         }
         Ok(exchanges)
     }
+}
+
+/// Write a finished exchange's metadata and bodies.
+///
+/// Takes a `Connection` so it can run inside the caller's transaction.
+fn finish_exchange_row(
+    conn: &Connection,
+    id: ExchangeId,
+    update: &ExchangeUpdate,
+    secrets: &[String],
+) -> Result<bool> {
+    let response_headers = update.response_headers.as_deref().map(|headers| {
+        let masked = mask_response_headers(headers);
+        redact_secrets(&masked, secrets)
+    });
+    let response_raw = update
+        .response_raw
+        .as_deref()
+        .map(|raw| redact_secrets(raw, secrets));
+    let changed = conn.execute(
+        "UPDATE exchanges
+         SET finished_at = ?2, status_code = ?3, response_headers = ?4,
+             response_raw = ?5, outcome = ?6
+         WHERE id = ?1",
+        params![
+            id,
+            now_millis(),
+            update.status_code,
+            response_headers,
+            response_raw,
+            update.outcome.as_str()
+        ],
+    )?;
+    Ok(changed > 0)
 }
 
 /// The raw columns of an exchange without its bodies.

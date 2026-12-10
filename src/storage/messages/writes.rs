@@ -3,10 +3,59 @@
 //! Every write keeps positions contiguous. This module must not read provider
 //! JSON or render anything.
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Attachment, MessageId, NewMessage};
 use crate::storage::{ChatId, Result, StorageError, Store, now_millis};
+
+/// Insert one message at the end of its chat, updating the chat's timestamp.
+///
+/// The caller owns the transaction so a message and its exchange can be written
+/// together.
+pub(crate) fn insert_message(
+    conn: &Connection,
+    chat_id: ChatId,
+    new: &NewMessage,
+) -> Result<MessageId> {
+    let native = match &new.native {
+        Some(value) => Some(serde_json::to_string(value)?),
+        None => None,
+    };
+    let now = now_millis();
+    let position: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(position), -1) + 1 FROM messages WHERE chat_id = ?1",
+        [chat_id],
+        |row| row.get(0),
+    )?;
+    conn.execute(
+        "INSERT INTO messages
+           (chat_id, position, role, content, provider, model, native, thinking,
+            status, stop_reason, input_tokens, output_tokens, edited, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![
+            chat_id,
+            position,
+            new.role.as_str(),
+            new.content,
+            new.provider,
+            new.model,
+            native,
+            new.thinking,
+            new.status.as_str(),
+            new.stop_reason,
+            new.input_tokens,
+            new.output_tokens,
+            new.edited,
+            now
+        ],
+    )?;
+    let id = conn.last_insert_rowid();
+    conn.execute(
+        "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
+        params![chat_id, now],
+    )?;
+    Ok(id)
+}
 
 impl Store {
     /// Refuse a write to a chat that does not exist.
@@ -27,45 +76,9 @@ impl Store {
     ///
     /// The chat is also marked as updated so it moves to the top of the list.
     pub fn append_message(&mut self, chat_id: ChatId, new: &NewMessage) -> Result<MessageId> {
-        let native = match &new.native {
-            Some(value) => Some(serde_json::to_string(value)?),
-            None => None,
-        };
-        let now = now_millis();
         self.ensure_chat_exists(chat_id)?;
         let tx = self.conn.transaction()?;
-        let position: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(position), -1) + 1 FROM messages WHERE chat_id = ?1",
-            [chat_id],
-            |row| row.get(0),
-        )?;
-        tx.execute(
-            "INSERT INTO messages
-               (chat_id, position, role, content, provider, model, native, thinking,
-                status, stop_reason, input_tokens, output_tokens, edited, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-            params![
-                chat_id,
-                position,
-                new.role.as_str(),
-                new.content,
-                new.provider,
-                new.model,
-                native,
-                new.thinking,
-                new.status.as_str(),
-                new.stop_reason,
-                new.input_tokens,
-                new.output_tokens,
-                new.edited,
-                now
-            ],
-        )?;
-        let id = tx.last_insert_rowid();
-        tx.execute(
-            "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
-            params![chat_id, now],
-        )?;
+        let id = insert_message(&tx, chat_id, new)?;
         tx.commit()?;
         Ok(id)
     }

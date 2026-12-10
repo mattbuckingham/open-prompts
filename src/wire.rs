@@ -84,6 +84,22 @@ impl WireRequest {
         }
     }
 
+    /// Serialize the masked request in the shape the exchange log stores:
+    /// `{"method", "url", "headers", "body"}`.
+    ///
+    /// The body keeps its attachment placeholders: the log records what the
+    /// preview showed, not the expanded base64.
+    pub fn to_log_json(&self) -> Result<String, WireError> {
+        let masked = self.masked();
+        let value = serde_json::json!({
+            "method": masked.method,
+            "url": masked.url,
+            "headers": masked.headers,
+            "body": masked.body,
+        });
+        Ok(serde_json::to_string(&value)?)
+    }
+
     /// The body text to send, with every attachment placeholder expanded.
     ///
     /// `attachments` maps the lowercase hex SHA-256 to the stored image bytes.
