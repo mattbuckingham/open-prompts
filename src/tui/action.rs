@@ -39,4 +39,12 @@ pub(crate) enum Action {
     DeleteChat,
     /// Write the selected chat to Markdown and JSON.
     ExportChat,
+    /// Send the prompt to the open chat.
+    Send,
+    /// Insert a newline in the prompt instead of sending.
+    InsertNewline,
+    /// Stop the open chat's running reply.
+    StopSend,
+    /// Edit the prompt in the external editor.
+    EditPrompt,
 }

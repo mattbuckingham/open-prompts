@@ -9,9 +9,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use ratatui::text::Text;
+use ratatui::widgets::Block;
+use ratatui_textarea::TextArea;
 
 use crate::config::Config;
-use crate::generation::Generations;
+use crate::generation::{Generation, Generations};
 use crate::prompts::PromptFileInfo;
 use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Store};
 
@@ -22,6 +24,7 @@ use super::screens::text_input::TextInput;
 mod chat_list;
 pub(crate) mod export;
 mod input;
+mod send;
 mod target;
 
 /// Where keyboard input goes when no modal screen is open.
@@ -31,6 +34,8 @@ pub(crate) enum Focus {
     Sidebar,
     /// The conversation: arrows scroll.
     Conversation,
+    /// The prompt: typing edits it, Enter sends.
+    Prompt,
 }
 
 /// What the header can say about the open chat's prompt file.
@@ -95,6 +100,11 @@ pub(crate) struct App {
     help_visible: bool,
     /// The open conversation, or `None` before a chat is opened.
     conversation: Option<Conversation>,
+    /// The prompt text box.
+    prompt: TextArea<'static>,
+    /// Set when the terminal was left and re-entered (external editor), so the
+    /// next draw must clear stale cells first.
+    full_redraw: bool,
     /// The modal screen, if one is open.
     screen: Option<Screen>,
     /// A one-line message for the footer, such as an error or export path.
@@ -138,6 +148,8 @@ impl App {
             focus: Focus::Sidebar,
             help_visible: false,
             conversation: None,
+            prompt: new_prompt(),
+            full_redraw: false,
             screen: None,
             status: None,
             generations: Generations::new(),
@@ -265,7 +277,66 @@ impl App {
     pub(crate) fn clear_render_cache(&mut self) {
         self.render_cache.borrow_mut().clear();
     }
+
+    /// Which pane owns the keyboard.
+    pub(crate) fn focus(&self) -> Focus {
+        self.focus
+    }
+
+    /// The prompt text box.
+    pub(crate) fn prompt(&self) -> &TextArea<'static> {
+        &self.prompt
+    }
+
+    /// The prompt as plain text, with lines joined by newlines.
+    pub(crate) fn prompt_text(&self) -> String {
+        self.prompt.lines().join("\n")
+    }
+
+    /// Replace the prompt text and put the cursor at the end.
+    pub(crate) fn set_prompt(&mut self, text: &str) {
+        let lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+        self.prompt = TextArea::new(lines);
+        self.prompt.set_block(Block::bordered().title(" Prompt "));
+        self.prompt.set_placeholder_text(PLACEHOLDER);
+        self.prompt
+            .move_cursor(ratatui_textarea::CursorMove::Bottom);
+        self.prompt.move_cursor(ratatui_textarea::CursorMove::End);
+        self.needs_redraw = true;
+    }
+
+    /// The chat's running generation, if it has one.
+    pub(crate) fn live_reply(&self, chat_id: ChatId) -> Option<&Generation> {
+        self.generations.get(chat_id)
+    }
+
+    /// The generation registry, for effects that start a send.
+    pub(crate) fn generations_mut(&mut self) -> &mut Generations {
+        &mut self.generations
+    }
+
+    /// Whether the next draw must clear the terminal first.
+    pub(crate) fn take_full_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.full_redraw)
+    }
+
+    /// Ask for a clean screen after the external editor changed the terminal.
+    pub(crate) fn request_full_redraw(&mut self) {
+        self.full_redraw = true;
+        self.needs_redraw = true;
+    }
 }
 
 #[cfg(test)]
 mod tests;
+
+/// The prompt hint shown while the box is empty.
+const PLACEHOLDER: &str = "Type a message. Enter sends; Shift+Enter adds a line.";
+
+/// Build an empty prompt box.
+fn new_prompt() -> TextArea<'static> {
+    let mut prompt = TextArea::default();
+    prompt.set_block(Block::bordered().title(" Prompt "));
+    prompt.set_placeholder_text(PLACEHOLDER);
+    prompt
+}

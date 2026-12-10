@@ -7,10 +7,12 @@
 
 mod assemble;
 mod models;
+mod secrets;
 mod send;
 
 pub use assemble::{DraftImage, SendBlocked, UserDraft, assemble_request};
 pub use models::{ModelListError, list_models};
+pub use secrets::secrets_for;
 pub use send::{AppEvent, SendOutcome, SendResult, new_client, send};
 
 #[cfg(test)]

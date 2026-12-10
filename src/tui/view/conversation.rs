@@ -9,7 +9,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Paragraph};
 
-use crate::storage::{Message, MessageStatus, Role};
+use crate::generation::Generation;
+use crate::storage::{Chat, Message, MessageStatus, Role};
 
 use super::super::app::{App, Conversation};
 use super::super::markdown;
@@ -38,6 +39,9 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Vec
     for message in &conversation.messages {
         append_message(app, message, width, &mut lines);
         lines.push(Line::raw(""));
+    }
+    if let Some(generation) = app.live_reply(conversation.chat.id) {
+        append_live(app, &conversation.chat, generation, width, &mut lines);
     }
     while lines.last().is_some_and(|line| line.width() == 0) {
         lines.pop();
@@ -86,6 +90,49 @@ fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line
     if let Some(status) = status_line(message) {
         lines.push(status);
     }
+}
+
+/// Append the reply that is still streaming, from its live buffer.
+fn append_live(
+    app: &App,
+    chat: &Chat,
+    generation: &Generation,
+    width: u16,
+    lines: &mut Vec<Line<'static>>,
+) {
+    lines.push(live_role_line(chat));
+
+    if !generation.thinking.trim().is_empty() {
+        lines.push(thinking_line(&generation.thinking));
+    }
+
+    if generation.text.is_empty() {
+        lines.push(Line::styled("…", dim()));
+    } else if app.raw_view() {
+        for raw in generation.text.trim_end_matches('\n').split('\n') {
+            for line in wrap_line(Line::raw(raw.to_string()), width) {
+                lines.push(line);
+            }
+        }
+    } else {
+        lines.extend(markdown::render(&generation.text, width).lines);
+    }
+
+    lines.push(Line::styled(
+        "streaming — Esc stops",
+        dim().add_modifier(Modifier::ITALIC),
+    ));
+}
+
+/// The heading for a live reply.
+fn live_role_line(chat: &Chat) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            "Assistant",
+            Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!(" · {}:{}", chat.provider, chat.model), dim()),
+    ])
 }
 
 /// Render a message's Markdown, using the cache when the width matches.
@@ -355,6 +402,14 @@ mod tests {
             .map(|index| user(index, &format!("message {index}")))
             .collect::<Vec<_>>();
         let mut app = App::with_conversation(messages);
+
+        // Scrolling keys belong to the conversation pane.
+        app.update(ratatui::crossterm::event::Event::Key(
+            ratatui::crossterm::event::KeyEvent::new(
+                ratatui::crossterm::event::KeyCode::Tab,
+                ratatui::crossterm::event::KeyModifiers::NONE,
+            ),
+        ));
 
         let bottom = render(&app, 60, 12);
         assert!(bottom.contains("message 29"));

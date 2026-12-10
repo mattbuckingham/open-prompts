@@ -7,7 +7,8 @@ use std::path::PathBuf;
 
 use tokio::sync::mpsc;
 
-use crate::engine::{self, ModelListError};
+use crate::engine::{self, AppEvent, ModelListError};
+use crate::generation::{self, GenerationTask};
 use crate::storage::ChatId;
 
 use super::app::App;
@@ -45,6 +46,10 @@ pub(crate) enum Effect {
         /// The chat to export.
         chat_id: ChatId,
     },
+    /// Assemble and start sending the prompt.
+    Send,
+    /// Suspend the terminal and edit the prompt in `$VISUAL`/`$EDITOR`.
+    EditPrompt,
 }
 
 /// What effects need: a shared HTTP client and a way to report back.
@@ -53,6 +58,8 @@ pub(crate) struct Context {
     pub(crate) client: reqwest::Client,
     /// Sends a finished background job to the UI loop.
     pub(crate) events: mpsc::UnboundedSender<UiEvent>,
+    /// Sends generation reports to the UI loop.
+    pub(crate) generation_events: mpsc::UnboundedSender<AppEvent>,
 }
 
 /// Apply `effects` in order.
@@ -62,8 +69,40 @@ pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
             Effect::Quit => app.should_quit = true,
             Effect::ExportChat { chat_id } => start_export(app, context, chat_id),
             Effect::ListModels { provider } => start_model_list(app, context, provider),
+            Effect::Send => start_send(app, context),
+            Effect::EditPrompt => edit_prompt(app),
         }
     }
+}
+
+/// Prepare the request on the UI loop, then spawn the streaming task.
+fn start_send(app: &mut App, context: &Context) {
+    let Some(prepared) = app.prepare_send() else {
+        return;
+    };
+    let task = GenerationTask {
+        client: context.client.clone(),
+        wire: prepared.wire,
+        body: prepared.body,
+        accumulator: prepared.accumulator,
+        chat_id: prepared.chat_id,
+        exchange_id: prepared.exchange_id,
+        events: context.generation_events.clone(),
+    };
+    if let Err(error) = generation::start(task, app.generations_mut()) {
+        app.set_status(error.to_string());
+    }
+}
+
+/// Run the external editor and replace the prompt with what it saved.
+fn edit_prompt(app: &mut App) {
+    let text = app.prompt_text();
+    match super::editor::edit(&text) {
+        Ok(edited) => app.set_prompt(&edited),
+        Err(error) => app.set_status(format!("editor failed: {error}")),
+    }
+    // The alternate screen was left and re-entered, so the old frame is gone.
+    app.request_full_redraw();
 }
 
 /// Load the chat on the UI loop, then write its files on a blocking thread.
