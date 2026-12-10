@@ -44,6 +44,8 @@ async fn main() -> anyhow::Result<()> {
 ///
 /// An unknown provider `type` fails here with a message naming the provider
 /// (PRODUCT_SPEC F1.5). The TUI (T12) keeps the loaded configuration.
+///
+/// This must stay runtime-free: `main` runs it on a blocking pool thread.
 fn load_configuration() -> anyhow::Result<config::Config> {
     let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
     let config_file = paths.config_file();

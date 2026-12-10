@@ -822,6 +822,14 @@ pub fn write_sample_config(
     prompts_dir: &Path,
     force: bool,
 ) -> Result<(), ConfigError> {
+    // Refuse before touching the filesystem: a failed init must not leave a
+    // prompt directory behind. `create_config_file` still checks again to cover
+    // a file that appears between this check and its `create_new`.
+    if !force && config_file.exists() {
+        return Err(ConfigError::Exists {
+            path: config_file.to_path_buf(),
+        });
+    }
     // `default.md` is safe to repeat, so create it first; a failed config write
     // must not leave the user without a prompt file.
     write_default_prompt(prompts_dir)?;
@@ -1526,6 +1534,28 @@ default_prompt_file = "/shared/base.md"
             error.to_string().contains("system_role"),
             "unexpected error: {error}"
         );
+    }
+
+    #[test]
+    fn a_refused_init_leaves_the_filesystem_alone() -> Result<(), Box<dyn Error>> {
+        let directory = tempfile::tempdir()?;
+        let config_file = directory.path().join("config.toml");
+        let prompts_dir = directory.path().join("prompts");
+        fs::write(&config_file, "existing config")?;
+
+        let error = match write_sample_config(&config_file, &prompts_dir, false) {
+            Ok(()) => panic!("init should refuse an existing config"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, ConfigError::Exists { .. }),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !prompts_dir.exists(),
+            "a refused init created the prompts directory"
+        );
+        Ok(())
     }
 
     #[test]
