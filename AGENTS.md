@@ -3,7 +3,7 @@
 You are building **open-prompts**: a fast, keyboard-driven terminal (TUI) app, written in
 **Rust**, for highly technical users who want **full control over what is sent to LLM APIs**.
 Users run many chats at once, each on its own provider and model (Anthropic, OpenAI, Google
-Gemini, Ollama and any OpenAI-compatible endpoint). Each chat has a system prompt that lives
+Gemini, DeepSeek, Ollama and any OpenAI-compatible endpoint). Each chat has a system prompt that lives
 in a plain file the user edits in their own editor. Users can attach images, preview and edit
 the exact HTTP request before it is sent, read the raw log of every request and response, and
 rewind a chat to any earlier message to edit it and get a new reply.

@@ -18,7 +18,7 @@ audio, PDF/document input, cloud sync, multi-user accounts, a web UI.
 
 | Term | Meaning |
 |---|---|
-| Provider | A configured endpoint with a `type` (`anthropic`, `openai`, `gemini`). `ollama`, `openrouter`, `groq` are providers of type `openai`. |
+| Provider | A configured endpoint with a `type` (`anthropic`, `openai`, `gemini`). `deepseek`, `ollama`, `openrouter`, `groq` are providers of type `openai`. |
 | Target | `provider:model`, e.g. `anthropic:claude-opus-5-5`, `ollama:qwen3:8b` (split on the **first** colon). |
 | Chat | A saved conversation with exactly one target, one optional system prompt file, its own params and headers. |
 | Params | The chat's provider-native request body fields (JSON object), e.g. `{"max_tokens": 16000}`. Merged into the body as-is. |
@@ -34,7 +34,7 @@ marked *(manual)*.
 
 - Config file at `$XDG_CONFIG_HOME/open-prompts/config.toml` (default `~/.config/...`),
   overridable with env var `OPEN_PROMPTS_CONFIG`.
-- Built-in provider defaults for `anthropic`, `openai`, `gemini`, `ollama` (see PROVIDERS.md),
+- Built-in provider defaults for `anthropic`, `openai`, `gemini`, `deepseek`, `ollama` (see PROVIDERS.md),
   so the app works with no config file once an env var key is set.
 - Each provider: `type`, `api_key` or `api_key_env`, `base_url`, `default_model`, `models`
   (suggestions), `default_params` (copied into new chats), `headers` (sent on every request),
@@ -52,6 +52,8 @@ marked *(manual)*.
 - F1.5 An unknown `type` fails at startup with a message naming the provider.
 - F1.6 `init` refuses to overwrite an existing file unless `--force`.
 - F1.7 Local providers (`local = true`) count as configured with no key.
+- F1.8 With no config file and `DEEPSEEK_API_KEY` set, `deepseek` is "ready" and a send goes to
+  `https://api.deepseek.com/chat/completions` with the prompt file as a `system` message.
 
 ### F2. Chats and history
 

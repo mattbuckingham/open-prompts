@@ -1,7 +1,7 @@
 # open-prompts
 
 A fast, keyboard-driven terminal app for technical users who want full control over what they
-send to LLM APIs. Run many chats at once across Anthropic, OpenAI, Google Gemini, Ollama and any
+send to LLM APIs. Run many chats at once across Anthropic, OpenAI, Google Gemini, DeepSeek, Ollama and any
 OpenAI-compatible endpoint. Each chat has a system prompt file you edit in your own editor, and
 you can attach images. You can preview and edit the exact HTTP request, read the raw log of every
 exchange, and rewind to any message to edit it and get a new reply.
