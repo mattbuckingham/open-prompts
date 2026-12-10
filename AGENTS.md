@@ -17,7 +17,7 @@ rewind a chat to any earlier message to edit it and get a new reply.
 | `docs/PRODUCT_SPEC.md` | Always, before starting a task. It defines what "done" means. |
 | `docs/ARCHITECTURE.md` | Before touching any module. It is loaded automatically via `opencode.json`. |
 | `docs/PROVIDERS.md` | Before writing or changing anything that builds requests or parses responses. |
-| `docs/TASKS.md` | To pick the next task. Work one task at a time, in order. |
+| `docs/TASKS.md` | To pick the next task. Work one task at a time, in order, except where its dependency list allows parallel work. |
 
 If these docs conflict, the order of authority is: the user's message > `AGENTS.md` >
 `PRODUCT_SPEC.md` > `ARCHITECTURE.md` > `PROVIDERS.md` > `TASKS.md`.

@@ -1,6 +1,7 @@
 # Task plan (Rust)
 
-Work through tasks **in order, one per session and one PR each**. Feature IDs (F1.1 …) refer
+Work through tasks **in order, one per session and one PR each**, except where the dependency
+list below allows parallel work. Feature IDs (F1.1 …) refer
 to `PRODUCT_SPEC.md`. Follow "How to work" in `AGENTS.md` (branch `agent/t<n>-…`, PR to
 `main`, checks = `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --locked`).
 Agents do **not** edit this file; boxes and the Done log are updated after merge.
@@ -9,6 +10,15 @@ Prompt to give OpenCode for each task:
 
 > Read AGENTS.md and docs/TASKS.md. Do task **T<n>** only, on a new `agent/` branch, following
 > its steps and checks. Open a draft PR to main when the checks pass, then stop.
+
+**Dependencies.** A task can start once everything it needs has merged. Tasks on the same line
+can run in parallel; each still starts from the latest `main`.
+
+- T2, T3, T4, T5 and T12 need T1.
+- T6 needs T5. T7, T8 and T8a need T6 and can run together; **T8 merges after T7** (it adds
+  `adapter_for`, which needs both adapters), so pull `main` and rebase T8 once T7 has merged.
+- T9 needs T4, T7, T8 and T8a. Then T10 and T11 in order.
+- T13 onwards needs T9, T10 and T12, and runs in order.
 
 ---
 
@@ -39,13 +49,13 @@ Prompt to give OpenCode for each task:
   `prompts.rs` (create chat prompt file from default, read on demand, file info).
 - **Tests:** F9.2, F9.3; F4.2–F4.4 at module level; missing file → error.
 
-### [ ] T5. Wire and SSE
+### [x] T5. Wire and SSE
 - `wire.rs` (`WireRequest`, `masked()`, `body_for_sending()`, `to_curl()`) and `sse.rs`.
 - **Tests:** F6.5, F6.6; SSE parser handles multi-line `data:`, comments, `[DONE]`, CRLF,
   an event split across network chunks.
 
-### [ ] T6. Provider trait + Anthropic
-- `providers/mod.rs` (neutral types, `Adapter`, `Accumulator`, `adapter_for`) and
+### [x] T6. Provider trait + Anthropic
+- `providers/mod.rs` (neutral types, `Adapter`, `Accumulator`; `adapter_for` moved to T8) and
   `providers/anthropic.rs`. Hand-write fixtures `anthropic_text.txt`, `anthropic_thinking.txt`,
   `anthropic_error.txt` from PROVIDERS.md.
 - **Tests:** image + text body (F9.1); system omitted when `None`; `native` block list
@@ -54,12 +64,31 @@ Prompt to give OpenCode for each task:
 ### [ ] T7. OpenAI-compatible adapter
 - `providers/openai.rs`: `system_role`, string vs array content, data-URL images, reasoning
   delta keys, usage chunk, `[DONE]`. Fixtures `openai_text.txt`, `openai_usage.txt`.
+- Add the `Accumulator::OpenAi` variant and its match arms in `providers/mod.rs`. Do **not**
+  add `adapter_for`; T8 does.
 - **Tests:** F9.1; developer vs system role; models parsing.
 
 ### [ ] T8. Gemini adapter
 - `providers/gemini.rs`: URL with model and `alt=sse`, `x-goog-api-key`, `systemInstruction`,
   `inlineData`, parts accumulator keeping `thoughtSignature`, `promptFeedback`. Fixture `gemini_text.txt`.
-- **Tests:** F9.1; native replay; models filtering and `models/` prefix stripping.
+- Add the `Accumulator::Gemini` variant, then `providers::adapter_for(ProviderType)` (ARCHITECTURE
+  §5) with one arm per provider type and no fallback or panicking arm. **Merge after T7:** if
+  T7 is still open, finish the adapter, then wait for T7 to merge and rebase before adding
+  `adapter_for`.
+- **Tests:** F9.1; native replay; models filtering and `models/` prefix stripping;
+  `adapter_for` returns the matching adapter for every `ProviderType`.
+
+### [ ] T8a. Size cleanup (no behaviour change)
+- Split `config.rs` (about 1,000 non-test lines; `from_toml` about 120) and `storage/messages.rs`
+  (about 710) by responsibility so each file is under ~400 non-test lines and each function under
+  ~50 (AGENTS.md readability rules). For example: `config/` with `providers.rs` (built-in
+  defaults), `load.rs` (parsing and merging) and `sample.rs` (`write_sample_config`); messages
+  split into reads, writes and position/renumbering helpers. Keep the public API and the tests'
+  behaviour the same; move tests next to the code they cover.
+- `paths.rs` (and any other `#[allow(dead_code)]`): remove each allow that is no longer needed,
+  and update the comment on any that remains to name the task that will use the item.
+- **Checks:** CI checks pass with no test removed or weakened; `git diff --stat` shows moves and
+  splits, not new logic. Can run in parallel with T7 and T8 (it doesn't touch `providers/`).
 
 ### [ ] T9. Engine
 - `engine::assemble_request()` (ARCHITECTURE §6) and `engine::send()` (§7) with the shared
@@ -79,7 +108,7 @@ Prompt to give OpenCode for each task:
 
 ## Milestone 2 — TUI foundation
 
-### [ ] T12. Terminal, event loop, App skeleton
+### [x] T12. Terminal, event loop, App skeleton
 - `tui/mod.rs` (raw mode, alternate screen, bracketed paste, kitty keyboard flags when
   supported, panic hook, redraw coalescing), `app.rs`, `action.rs`, `keymap.rs`, `effects.rs`,
   empty layout, Ctrl+Q quits, F1 help placeholder.
@@ -166,3 +195,6 @@ Prompt to give OpenCode for each task:
 - T2 — 2026-12-10 — PR #3 — `paths.rs`, `target.rs`, `config.rs` with provider defaults and `write_sample_config`.
 - T3 — 2026-12-10 — PR #4 — SQLite storage: migrations, chats, messages, exchanges, search, export.
 - T4 — 2026-12-10 — PR #5 — Attachment store and per-chat prompt files (blank default fallback in PR #6).
+- T5 — 2026-12-10 — PR #7 — `WireRequest` (masking, placeholder expansion, curl export) and the SSE parser.
+- T6 — 2026-12-10 — PR #10 — `Adapter` trait, neutral types and the Anthropic adapter; `adapter_for` deferred to T8.
+- T12 — 2026-12-10 — PR #9 — Terminal setup and restore, event loop, `App` skeleton, empty layout snapshots (done before T7–T11).
