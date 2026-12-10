@@ -35,6 +35,9 @@ system_role = "developer"
 [providers.gemini]
 api_key_env = "GEMINI_API_KEY"
 
+[providers.deepseek]
+api_key_env = "DEEPSEEK_API_KEY"
+
 [providers.ollama]
 base_url = "http://localhost:11434/v1"
 local = true
@@ -244,7 +247,7 @@ mod tests {
     fn the_sample_config_parses_with_the_builtin_defaults() -> Result<(), Box<dyn Error>> {
         let config = Config::from_toml(SAMPLE_CONFIG, &config_dir())?;
 
-        assert_eq!(config.providers.len(), 4);
+        assert_eq!(config.providers.len(), 5);
         assert_eq!(
             provider(&config, "anthropic")
                 .default_params

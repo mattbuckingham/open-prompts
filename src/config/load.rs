@@ -384,6 +384,29 @@ mod tests {
     }
 
     #[test]
+    fn a_deepseek_key_from_the_environment_makes_the_builtin_ready() -> Result<(), Box<dyn Error>> {
+        let directory = tempfile::tempdir()?;
+        let config = Config::load(&directory.path().join("config.toml"), directory.path())?;
+
+        let env = fake_env(&[("DEEPSEEK_API_KEY", "test-deepseek-key")]);
+        assert!(provider(&config, "deepseek").is_configured_from(&env));
+        assert!(!provider(&config, "anthropic").is_configured_from(&env));
+        Ok(())
+    }
+
+    #[test]
+    fn a_deepseek_file_keeps_the_builtin_base_url_and_key_env() -> Result<(), Box<dyn Error>> {
+        let text = "[providers.deepseek]\ndefault_model = \"deepseek-v4-pro\"\n";
+        let config = Config::from_toml(text, &config_dir())?;
+        let deepseek = provider(&config, "deepseek");
+
+        assert_eq!(deepseek.default_model.as_deref(), Some("deepseek-v4-pro"));
+        assert_eq!(deepseek.base_url, "https://api.deepseek.com");
+        assert_eq!(deepseek.api_key_env.as_deref(), Some("DEEPSEEK_API_KEY"));
+        Ok(())
+    }
+
+    #[test]
     fn a_user_file_overrides_single_fields() -> Result<(), Box<dyn Error>> {
         let text = "[providers.anthropic]\ndefault_model = \"claude-sonnet-5-5\"\n";
         let config = Config::from_toml(text, &config_dir())?;

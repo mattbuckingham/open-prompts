@@ -230,7 +230,7 @@ pub struct Config {
 }
 
 impl Config {
-    /// Built-in defaults: the four providers from PRODUCT_SPEC §F1 and no user file.
+    /// Built-in defaults: the five providers from PRODUCT_SPEC §F1 and no user file.
     pub fn with_defaults(config_dir: &Path) -> Config {
         Config {
             providers: builtin_providers(),

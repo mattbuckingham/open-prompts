@@ -355,14 +355,26 @@ fn the_first_run_notice_names_the_environment_variables() {
         provider.api_key = None;
         provider.local = false;
         provider.enabled = true;
+        // Use names that cannot be set in the test environment: a developer's
+        // real API key must not make a provider look configured here.
+        provider.api_key_env = Some(format!(
+            "OPEN_PROMPTS_UNSET_{}",
+            provider.name.to_uppercase()
+        ));
     }
     let store = Store::open_in_memory()
         .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
     let app = App::test_app_with(config, store, PathBuf::from("/nonexistent"));
 
     let status = app.status().unwrap_or_default();
-    assert!(status.contains("ANTHROPIC_API_KEY"), "status: {status}");
-    assert!(status.contains("OPENAI_API_KEY"), "status: {status}");
+    assert!(
+        status.contains("OPEN_PROMPTS_UNSET_ANTHROPIC"),
+        "status: {status}"
+    );
+    assert!(
+        status.contains("OPEN_PROMPTS_UNSET_OPENAI"),
+        "status: {status}"
+    );
 }
 
 #[test]

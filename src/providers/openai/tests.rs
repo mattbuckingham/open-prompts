@@ -14,12 +14,21 @@ use crate::sse::SseEvent;
 
 const TEXT_STREAM: &str = include_str!("../../../tests/fixtures/sse/openai_text.txt");
 const USAGE_STREAM: &str = include_str!("../../../tests/fixtures/sse/openai_usage.txt");
+const DEEPSEEK_STREAM: &str = include_str!("../../../tests/fixtures/sse/deepseek_reasoning.txt");
 
 fn openai_provider() -> ProviderConfig {
     let config = Config::with_defaults(Path::new("/config/open-prompts"));
     match config.providers.get("openai") {
         Some(provider) => provider.clone(),
         None => panic!("the built-in openai provider is missing"),
+    }
+}
+
+fn deepseek_provider() -> ProviderConfig {
+    let config = Config::with_defaults(Path::new("/config/open-prompts"));
+    match config.providers.get("deepseek") {
+        Some(provider) => provider.clone(),
+        None => panic!("the built-in deepseek provider is missing"),
     }
 }
 
@@ -125,6 +134,41 @@ fn an_image_only_turn_has_no_empty_text_part() {
             "type": "image_url",
             "image_url": {"url": format!("data:image/jpeg;base64,$attachment:{sha256}")},
         }]))
+    );
+}
+
+#[test]
+fn deepseek_image_turns_build_the_openai_data_url_part() {
+    let sha256 = "ef".repeat(32);
+    let input = BuildInput {
+        model: "deepseek-flash".to_string(),
+        system: None,
+        turns: vec![Turn {
+            role: Role::User,
+            parts: vec![
+                Part::Image {
+                    sha256: sha256.clone(),
+                    mime: "image/png".to_string(),
+                },
+                Part::Text("What is in this image?".to_string()),
+            ],
+            native: None,
+        }],
+    };
+
+    let body = OpenAiAdapter.build(&deepseek_provider(), &input).body;
+
+    assert_eq!(
+        body.pointer("/messages/0/content"),
+        Some(&json!([
+            {"type": "text", "text": "What is in this image?"},
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": format!("data:image/png;base64,$attachment:{sha256}"),
+                },
+            },
+        ]))
     );
 }
 
@@ -240,6 +284,38 @@ fn a_stream_with_reasoning_and_usage_keeps_both() {
         }
     );
     assert_eq!(finished.stop_reason.as_deref(), Some("length"));
+    assert_eq!(finished.native, None);
+}
+
+#[test]
+fn a_deepseek_stream_keeps_thinking_and_text_apart() {
+    let (events, finished) = run(DEEPSEEK_STREAM);
+
+    assert_eq!(
+        events,
+        vec![
+            StreamEvent::ThinkingDelta("Let me think.".to_string()),
+            StreamEvent::TextDelta("Hello".to_string()),
+            StreamEvent::Stop {
+                reason: "stop".to_string(),
+                details: None,
+            },
+            StreamEvent::Usage {
+                input_tokens: Some(25),
+                output_tokens: Some(40),
+            },
+        ]
+    );
+    assert_eq!(finished.text, "Hello");
+    assert_eq!(finished.thinking, "Let me think.");
+    assert_eq!(
+        finished.usage,
+        Usage {
+            input_tokens: Some(25),
+            output_tokens: Some(40),
+        }
+    );
+    assert_eq!(finished.stop_reason.as_deref(), Some("stop"));
     assert_eq!(finished.native, None);
 }
 
