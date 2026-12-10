@@ -932,6 +932,17 @@ mod tests {
             matches!(error, StorageError::UnknownMessage { id: 999 }),
             "unexpected error: {error}"
         );
+
+        // Deleting the metadata row cascades the link, so vacuum can always
+        // remove an unreferenced attachment row.
+        store
+            .conn
+            .execute("DELETE FROM attachments WHERE sha256 = ?1", [&sha256])?;
+        let loaded = match store.message(message)? {
+            Some(message) => message,
+            None => panic!("the message should exist"),
+        };
+        assert!(loaded.attachments.is_empty());
         Ok(())
     }
 

@@ -139,13 +139,24 @@ impl Store {
 
     /// Record how a running exchange finished. Returns `false` when it is gone.
     ///
-    /// Response header values that look like credentials are masked before
-    /// storage, because the SQLite file is readable even though it is not a log.
-    pub fn finish_exchange(&mut self, id: ExchangeId, update: &ExchangeUpdate) -> Result<bool> {
-        let response_headers = update
-            .response_headers
+    /// `secrets` are the credential values from the provider config. They are
+    /// masked in the response headers and the raw response body, because the
+    /// exchange log stores both and must never hold a key. Response header
+    /// values that merely look like credentials are masked too.
+    pub fn finish_exchange(
+        &mut self,
+        id: ExchangeId,
+        update: &ExchangeUpdate,
+        secrets: &[String],
+    ) -> Result<bool> {
+        let response_headers = update.response_headers.as_deref().map(|headers| {
+            let masked = mask_response_headers(headers);
+            redact_secrets(&masked, secrets)
+        });
+        let response_raw = update
+            .response_raw
             .as_deref()
-            .map(mask_response_headers);
+            .map(|raw| redact_secrets(raw, secrets));
         let changed = self.conn.execute(
             "UPDATE exchanges
              SET finished_at = ?2, status_code = ?3, response_headers = ?4,
@@ -156,7 +167,7 @@ impl Store {
                 now_millis(),
                 update.status_code,
                 response_headers,
-                update.response_raw,
+                response_raw,
                 update.outcome.as_str()
             ],
         )?;
@@ -309,6 +320,17 @@ fn parse_status_code(value: Option<i64>) -> Result<Option<u16>> {
     }
 }
 
+/// Replace every occurrence of a provider secret with its masked form.
+fn redact_secrets(text: &str, secrets: &[String]) -> String {
+    let mut redacted = text.to_string();
+    for secret in secrets {
+        if !secret.is_empty() {
+            redacted = redacted.replace(secret.as_str(), &mask_secret(secret));
+        }
+    }
+    redacted
+}
+
 /// Mask credential-looking values in raw response header lines.
 fn mask_response_headers(headers: &str) -> String {
     headers
@@ -399,9 +421,10 @@ mod tests {
                         "content-type: text/event-stream\nset-cookie: session=abcdefghijklmnop"
                             .to_string(),
                     ),
-                    response_raw: Some("data: [DONE]\n\n".to_string()),
+                    response_raw: Some("data: echo abcdefghijklmnop\n\n".to_string()),
                     outcome: Outcome::Ok,
-                }
+                },
+                &["abcdefghijklmnop".to_string()]
             )?
         );
         assert!(!store.finish_exchange(
@@ -411,7 +434,8 @@ mod tests {
                 response_headers: None,
                 response_raw: None,
                 outcome: Outcome::Error,
-            }
+            },
+            &[]
         )?);
 
         let summary = store.list_exchanges(chat)?;
@@ -427,7 +451,17 @@ mod tests {
             exchange.request,
             r#"{"method":"POST","url":"https://example.test"}"#
         );
-        assert_eq!(exchange.response_raw.as_deref(), Some("data: [DONE]\n\n"));
+        assert_eq!(
+            exchange.response_raw.as_deref(),
+            Some("data: echo abcdef…mnop\n\n")
+        );
+        assert!(
+            !exchange
+                .response_raw
+                .as_deref()
+                .unwrap_or_default()
+                .contains("abcdefghijklmnop")
+        );
         assert_eq!(exchange.message_id, Some(message));
         let headers = match exchange.response_headers.as_deref() {
             Some(headers) => headers,

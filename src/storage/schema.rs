@@ -49,7 +49,7 @@ pub const MIGRATIONS: &[&str] = &[
 
     CREATE TABLE message_attachments (
       message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-      sha256 TEXT NOT NULL REFERENCES attachments(sha256),
+      sha256 TEXT NOT NULL REFERENCES attachments(sha256) ON DELETE CASCADE,
       ordinal INTEGER NOT NULL,
       filename TEXT NOT NULL,
       PRIMARY KEY (message_id, ordinal)
