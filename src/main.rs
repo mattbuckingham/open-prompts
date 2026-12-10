@@ -14,6 +14,9 @@
 mod attachments;
 mod cli;
 mod config;
+// The engine is used by tests now; generations (T10) and the CLI (T11) call it
+// from the running binary.
+#[allow(dead_code)]
 mod engine;
 mod generation;
 mod paths;
