@@ -6,10 +6,11 @@ use serde_json::json;
 
 use super::{OpenAiAccumulator, OpenAiAdapter};
 use crate::config::{Config, ProviderConfig};
+use crate::providers::test_support::{events_in, text_turn};
 use crate::providers::{
     Adapter, BuildInput, BuiltRequest, Finished, Part, Role, StreamEvent, Turn, Usage,
 };
-use crate::sse::{SseEvent, SseParser};
+use crate::sse::SseEvent;
 
 const TEXT_STREAM: &str = include_str!("../../../tests/fixtures/sse/openai_text.txt");
 const USAGE_STREAM: &str = include_str!("../../../tests/fixtures/sse/openai_usage.txt");
@@ -24,24 +25,6 @@ fn openai_provider() -> ProviderConfig {
 
 fn build(input: &BuildInput) -> BuiltRequest {
     OpenAiAdapter.build(&openai_provider(), input)
-}
-
-fn text_turn(role: Role, text: &str) -> Turn {
-    Turn {
-        role,
-        parts: vec![Part::Text(text.to_string())],
-        native: None,
-    }
-}
-
-fn events_in(fixture: &str) -> Vec<SseEvent> {
-    let mut parser = SseParser::new();
-    let mut events = match parser.feed(fixture.as_bytes()) {
-        Ok(events) => events,
-        Err(error) => panic!("fixture did not parse: {error}"),
-    };
-    events.extend(parser.finish());
-    events
 }
 
 fn run(fixture: &str) -> (Vec<StreamEvent>, Finished) {

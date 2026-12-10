@@ -3,8 +3,8 @@
 //! Images are stored exactly as received. This module must not resize or
 //! re-encode them.
 
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -79,48 +79,26 @@ pub struct ImportedImage {
 /// Why an image could not be imported or loaded.
 #[derive(Debug, Error)]
 pub enum AttachmentError {
-    /// The source or stored file could not be read.
-    #[error("cannot read attachment `{}`: {source}", path.display())]
-    Read {
-        /// The file that failed.
+    /// The source or stored file could not be read or written.
+    #[error("cannot access attachment `{}`: {source}", path.display())]
+    Io {
+        /// The file or directory that failed.
         path: PathBuf,
         /// The operating-system error.
         #[source]
         source: io::Error,
     },
-    /// The bytes are not a PNG, JPEG, GIF or WebP image.
-    #[error("`{}` is not a PNG, JPEG, GIF or WebP image", path.display())]
-    UnsupportedFormat {
+    /// The signature is unsupported or the bytes cannot be decoded.
+    #[error("`{}` is not a readable PNG, JPEG, GIF or WebP image", path.display())]
+    NotImage {
         /// The rejected source file.
         path: PathBuf,
     },
-    /// The signature is recognised but the image cannot be decoded, or the
-    /// decoder and the signature sniffer disagree about the format.
-    #[error("`{}` is not a decodable PNG, JPEG, GIF or WebP image", path.display())]
-    NotDecodable {
-        /// The rejected source file.
-        path: PathBuf,
-    },
-    /// A dimension does not fit the stored `u32` column.
+    /// The file or one of its dimensions does not fit the stored `u32` columns.
     #[error("image `{}` is too large to record", path.display())]
-    DimensionsTooLarge {
-        /// The rejected source file.
-        path: PathBuf,
-    },
-    /// The file is larger than the stored `u32` byte count allows.
-    #[error("image `{}` is larger than 4 GiB", path.display())]
     TooLarge {
         /// The rejected source file.
         path: PathBuf,
-    },
-    /// The attachment directory could not be created.
-    #[error("cannot create the attachment directory `{}`: {source}", path.display())]
-    CreateDir {
-        /// The directory that failed.
-        path: PathBuf,
-        /// The operating-system error.
-        #[source]
-        source: io::Error,
     },
     /// A file already occupies the content-addressed name with other bytes.
     #[error("the attachment `{}` already exists with different contents", path.display())]
@@ -128,37 +106,10 @@ pub enum AttachmentError {
         /// The path that is already occupied.
         path: PathBuf,
     },
-    /// The content-addressed name is occupied by a directory, symlink or device.
-    #[error("the attachment path `{}` is not a regular file", path.display())]
-    NotRegularFile {
-        /// The path that is already occupied.
-        path: PathBuf,
-    },
-    /// The source changed while it was being imported.
-    #[error("image `{}` changed while it was being imported", path.display())]
-    SourceChanged {
-        /// The source that changed.
-        path: PathBuf,
-    },
     /// A stored file no longer matches the hash in its name.
     #[error("stored attachment `{}` does not match its hash", path.display())]
     Corrupt {
         /// The stored file that failed verification.
-        path: PathBuf,
-    },
-    /// The copied file could not be written.
-    #[error("cannot write attachment `{}`: {source}", path.display())]
-    Write {
-        /// The target file that failed.
-        path: PathBuf,
-        /// The operating-system error.
-        #[source]
-        source: io::Error,
-    },
-    /// The stored file is no longer in the attachment directory.
-    #[error("attachment `{}` is missing", path.display())]
-    Missing {
-        /// The path that no longer exists.
         path: PathBuf,
     },
     /// A stored hash or extension is not one this module writes.
@@ -177,73 +128,46 @@ pub enum AttachmentError {
 /// This function performs blocking file I/O, so callers in an async task must
 /// run it through `spawn_blocking`.
 pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, AttachmentError> {
-    let metadata = fs::metadata(source).map_err(|source_error| AttachmentError::Read {
+    let metadata = fs::metadata(source).map_err(|source_error| AttachmentError::Io {
         path: source.to_path_buf(),
         source: source_error,
     })?;
-    // Refuse before reading a huge file: the stored byte count is a `u32`.
+    // Refuse before loading a huge file: images are small, but the stored byte
+    // count is a `u32`.
     if metadata.len() > u64::from(u32::MAX) {
         return Err(AttachmentError::TooLarge {
             path: source.to_path_buf(),
         });
     }
-    // Hash and recognise the file in one streaming pass; the image is never
-    // held in memory as a whole.
-    let (sha256, header, length) = hash_and_header(source)?;
-    let format = sniff(&header).ok_or_else(|| AttachmentError::UnsupportedFormat {
+    let data = fs::read(source).map_err(|source_error| AttachmentError::Io {
         path: source.to_path_buf(),
-    })?;
-    let bytes = u32::try_from(length).map_err(|_| AttachmentError::TooLarge {
-        path: source.to_path_buf(),
-    })?;
-
-    fs::create_dir_all(attachments_dir).map_err(|source_error| AttachmentError::CreateDir {
-        path: attachments_dir.to_path_buf(),
         source: source_error,
     })?;
-    let stored = attachments_dir.join(format!("{sha256}.{}", format.ext()));
-    write_once(&stored, source)?;
-    // The source could have changed between the hash pass and the copy.
-    // Verify the bytes that are actually stored under the content address.
-    let stored_hash = hash_file(&stored).map_err(|source| AttachmentError::Read {
-        path: stored.clone(),
+    let bytes = u32::try_from(data.len()).map_err(|_| AttachmentError::TooLarge {
+        path: source.to_path_buf(),
+    })?;
+    let header = &data[..data.len().min(HEADER_BYTES)];
+    let format = sniff(header).ok_or_else(|| AttachmentError::NotImage {
+        path: source.to_path_buf(),
+    })?;
+    let size = imagesize::blob_size(&data).map_err(|_| AttachmentError::NotImage {
+        path: source.to_path_buf(),
+    })?;
+    let width = u32::try_from(size.width).map_err(|_| AttachmentError::TooLarge {
+        path: source.to_path_buf(),
+    })?;
+    let height = u32::try_from(size.height).map_err(|_| AttachmentError::TooLarge {
+        path: source.to_path_buf(),
+    })?;
+    let sha256 = sha256_hex(&data);
+
+    // The directory appears only after the bytes are known to be a usable image.
+    fs::create_dir_all(attachments_dir).map_err(|source| AttachmentError::Io {
+        path: attachments_dir.to_path_buf(),
         source,
     })?;
-    if stored_hash != sha256 {
-        let _ = fs::remove_file(&stored);
-        return Err(AttachmentError::SourceChanged {
-            path: source.to_path_buf(),
-        });
-    }
-    // Read dimensions from the verified stored bytes, not the source, so they
-    // cannot describe a different version of the file.
-    let size = match imagesize::size(&stored) {
-        Ok(size) => size,
-        Err(_) => {
-            let _ = fs::remove_file(&stored);
-            return Err(AttachmentError::NotDecodable {
-                path: source.to_path_buf(),
-            });
-        }
-    };
-    let width = match u32::try_from(size.width) {
-        Ok(width) => width,
-        Err(_) => {
-            let _ = fs::remove_file(&stored);
-            return Err(AttachmentError::DimensionsTooLarge {
-                path: source.to_path_buf(),
-            });
-        }
-    };
-    let height = match u32::try_from(size.height) {
-        Ok(height) => height,
-        Err(_) => {
-            let _ = fs::remove_file(&stored);
-            return Err(AttachmentError::DimensionsTooLarge {
-                path: source.to_path_buf(),
-            });
-        }
-    };
+    let stored = attachments_dir.join(format!("{sha256}.{}", format.ext()));
+    store_image(&stored, &data, &sha256)?;
 
     Ok(ImportedImage {
         sha256,
@@ -254,53 +178,45 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     })
 }
 
-/// Hash a file and keep just its leading bytes for format sniffing.
-fn hash_and_header(path: &Path) -> Result<(String, Vec<u8>, u64), AttachmentError> {
-    let mut file = File::open(path).map_err(|source| AttachmentError::Read {
+/// Write the bytes under their content address, accepting an identical copy.
+///
+/// `create_new` never replaces an existing entry, so a re-import or a race with
+/// another process cannot overwrite the stored file. An existing entry is
+/// trusted only when its bytes hash to the same name.
+fn store_image(path: &Path, data: &[u8], sha256: &str) -> Result<(), AttachmentError> {
+    match OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut file) => {
+            if let Err(source) = file.write_all(data).and_then(|()| file.sync_all()) {
+                drop(file);
+                let _ = fs::remove_file(path);
+                return Err(AttachmentError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                });
+            }
+            Ok(())
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => verify_existing(path, sha256),
+        Err(source) => Err(AttachmentError::Io {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+/// Accept an occupied path only when its contents still hash to `sha256`.
+fn verify_existing(path: &Path, sha256: &str) -> Result<(), AttachmentError> {
+    let data = fs::read(path).map_err(|source| AttachmentError::Io {
         path: path.to_path_buf(),
         source,
     })?;
-    let mut hasher = Sha256::new();
-    let mut header = Vec::with_capacity(HEADER_BYTES);
-    let mut buffer = [0u8; 64 * 1024];
-    let mut total = 0u64;
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|source| AttachmentError::Read {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        if read == 0 {
-            break;
-        }
-        if header.len() < HEADER_BYTES {
-            let take = (HEADER_BYTES - header.len()).min(read);
-            header.extend_from_slice(&buffer[..take]);
-        }
-        hasher.update(&buffer[..read]);
-        total = total
-            .checked_add(read as u64)
-            .ok_or_else(|| AttachmentError::TooLarge {
-                path: path.to_path_buf(),
-            })?;
+    if sha256_hex(&data) == sha256 {
+        Ok(())
+    } else {
+        Err(AttachmentError::Conflict {
+            path: path.to_path_buf(),
+        })
     }
-    Ok((hex_digest(&hasher.finalize()), header, total))
-}
-
-/// Hash a file in fixed-size chunks.
-fn hash_file(path: &Path) -> io::Result<String> {
-    let mut file = File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(hex_digest(&hasher.finalize()))
 }
 
 /// Read a stored image by hash and extension.
@@ -319,7 +235,10 @@ pub fn load(attachments_dir: &Path, sha256: &str, ext: &str) -> Result<Vec<u8>, 
         });
     }
     let path = attachments_dir.join(format!("{sha256}.{}", format.ext()));
-    let bytes = fs::read(&path).map_err(|source| read_error(path.clone(), source))?;
+    let bytes = fs::read(&path).map_err(|source| AttachmentError::Io {
+        path: path.clone(),
+        source,
+    })?;
     if hex_digest(&Sha256::digest(&bytes)) != sha256 {
         return Err(AttachmentError::Corrupt { path });
     }
@@ -350,6 +269,11 @@ fn is_sha256(value: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// The lowercase hex SHA-256 of `data`.
+fn sha256_hex(data: &[u8]) -> String {
+    hex_digest(&Sha256::digest(data))
+}
+
 /// Format a digest as lowercase hex without an extra dependency.
 fn hex_digest(digest: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -359,155 +283,6 @@ fn hex_digest(digest: &[u8]) -> String {
         text.push(HEX[usize::from(byte & 0x0F)] as char);
     }
     text
-}
-
-#[cfg(test)]
-fn sha256_hex(data: &[u8]) -> String {
-    hex_digest(&Sha256::digest(data))
-}
-
-/// Write the file only if it does not exist yet.
-///
-/// `create_new` refuses to replace an existing entry, so the store cannot
-/// silently overwrite a file that appears after the check. An existing entry is
-/// accepted only when it is a regular file holding exactly the expected bytes; a
-/// process that crashes mid-write leaves a partial file that the next import
-/// reports as a conflict instead of trusting.
-fn write_once(path: &Path, source: &Path) -> Result<(), AttachmentError> {
-    // Comparing contents is deliberate: a re-import must not trust a damaged
-    // content-addressed file just because its name and size look right.
-    match compare_entry(path, source) {
-        Ok(ExistingEntry::SameBytes) => return Ok(()),
-        Ok(ExistingEntry::OtherBytes) => {
-            return Err(AttachmentError::Conflict {
-                path: path.to_path_buf(),
-            });
-        }
-        Ok(ExistingEntry::NotRegular) => {
-            return Err(AttachmentError::NotRegularFile {
-                path: path.to_path_buf(),
-            });
-        }
-        Err(source) if source.kind() == io::ErrorKind::NotFound => {}
-        Err(source) => {
-            return Err(AttachmentError::Read {
-                path: path.to_path_buf(),
-                source,
-            });
-        }
-    }
-    match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-    {
-        Ok(mut destination) => {
-            let copied = (|| -> io::Result<()> {
-                let mut input = File::open(source)?;
-                io::copy(&mut input, &mut destination)?;
-                destination.sync_all()
-            })();
-            if let Err(source) = copied {
-                drop(destination);
-                let _ = fs::remove_file(path);
-                return Err(AttachmentError::Write {
-                    path: path.to_path_buf(),
-                    source,
-                });
-            }
-            Ok(())
-        }
-        Err(error) => recovery_after_create(path, source, error),
-    }
-}
-
-/// Decide what a failed `create_new` means.
-///
-/// Another process may have won the race with the same bytes. Every other
-/// failure is a real write error.
-fn recovery_after_create(
-    path: &Path,
-    source: &Path,
-    error: io::Error,
-) -> Result<(), AttachmentError> {
-    // Only "the target appeared" is recoverable; a permission failure is real.
-    if error.kind() != io::ErrorKind::AlreadyExists {
-        return Err(AttachmentError::Write {
-            path: path.to_path_buf(),
-            source: error,
-        });
-    }
-    match compare_entry(path, source) {
-        Ok(ExistingEntry::SameBytes) => Ok(()),
-        Ok(ExistingEntry::OtherBytes) => Err(AttachmentError::Conflict {
-            path: path.to_path_buf(),
-        }),
-        Ok(ExistingEntry::NotRegular) => Err(AttachmentError::NotRegularFile {
-            path: path.to_path_buf(),
-        }),
-        Err(io_error) => Err(AttachmentError::Read {
-            path: path.to_path_buf(),
-            source: io_error,
-        }),
-    }
-}
-
-/// What already occupies a content-addressed path.
-enum ExistingEntry {
-    /// A regular file with exactly the bytes we would store.
-    SameBytes,
-    /// A regular file with different bytes.
-    OtherBytes,
-    /// A directory, symlink or other non-regular entry.
-    NotRegular,
-}
-
-/// Compare the directory entry at `path` with `source`.
-///
-/// `symlink_metadata` judges the entry itself, so a symlink is never followed.
-fn compare_entry(path: &Path, source: &Path) -> io::Result<ExistingEntry> {
-    let metadata = fs::symlink_metadata(path)?;
-    if !metadata.file_type().is_file() {
-        return Ok(ExistingEntry::NotRegular);
-    }
-    if metadata.len() != fs::metadata(source)?.len() {
-        return Ok(ExistingEntry::OtherBytes);
-    }
-    if files_equal(path, source)? {
-        Ok(ExistingEntry::SameBytes)
-    } else {
-        Ok(ExistingEntry::OtherBytes)
-    }
-}
-
-/// Whether two files hold the same bytes, compared in fixed-size chunks.
-fn files_equal(left: &Path, right: &Path) -> io::Result<bool> {
-    let mut left = File::open(left)?;
-    let mut right = File::open(right)?;
-    let mut left_buffer = [0u8; 64 * 1024];
-    let mut right_buffer = [0u8; 64 * 1024];
-    loop {
-        let left_read = left.read(&mut left_buffer)?;
-        let right_read = right.read(&mut right_buffer)?;
-        if left_read != right_read {
-            return Ok(false);
-        }
-        if left_read == 0 {
-            return Ok(true);
-        }
-        if left_buffer[..left_read] != right_buffer[..right_read] {
-            return Ok(false);
-        }
-    }
-}
-
-/// Distinguish a file that has gone away from one that cannot be read.
-fn read_error(path: PathBuf, source: io::Error) -> AttachmentError {
-    if source.kind() == io::ErrorKind::NotFound {
-        AttachmentError::Missing { path }
-    } else {
-        AttachmentError::Read { path, source }
-    }
 }
 
 #[cfg(test)]
@@ -595,7 +370,7 @@ mod tests {
         };
 
         assert!(
-            matches!(error, AttachmentError::UnsupportedFormat { ref path } if path == &source),
+            matches!(error, AttachmentError::NotImage { ref path } if path == &source),
             "unexpected error: {error}"
         );
         assert!(
@@ -618,13 +393,12 @@ mod tests {
         };
 
         assert!(
-            matches!(error, AttachmentError::NotDecodable { ref path } if path == &source),
+            matches!(error, AttachmentError::NotImage { ref path } if path == &source),
             "unexpected error: {error}"
         );
-        assert_eq!(
-            fs::read_dir(&attachments)?.count(),
-            0,
-            "a rejected import left a stored file"
+        assert!(
+            !attachments.exists(),
+            "a rejected import created the attachment directory"
         );
         Ok(())
     }
@@ -671,54 +445,23 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
     #[test]
-    fn refuses_to_replace_a_symlink() -> Result<(), Box<dyn Error>> {
-        use std::os::unix::fs::symlink;
-
+    fn a_directory_at_the_stored_path_is_not_replaced() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
         let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join(format!("{}.png", sha256_hex(&data)));
-        symlink(directory.path().join("missing"), &stored)?;
+        fs::create_dir(&stored)?;
 
         let error = match import(&fixture("tiny.png"), directory.path()) {
-            Ok(_) => panic!("a symlink should be reported"),
+            Ok(_) => panic!("a directory should be reported"),
             Err(error) => error,
         };
 
         assert!(
-            matches!(error, AttachmentError::NotRegularFile { ref path } if path == &stored),
+            matches!(error, AttachmentError::Io { ref path, .. } if path == &stored),
             "unexpected error: {error}"
         );
-        assert!(
-            fs::symlink_metadata(&stored)?.file_type().is_symlink(),
-            "the import replaced the symlink"
-        );
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn refuses_a_symlink_to_matching_bytes() -> Result<(), Box<dyn Error>> {
-        use std::os::unix::fs::symlink;
-
-        let directory = store()?;
-        let data = fs::read(fixture("tiny.png"))?;
-        let real = directory.path().join("real.png");
-        fs::write(&real, &data)?;
-        let stored = directory.path().join(format!("{}.png", sha256_hex(&data)));
-        symlink(&real, &stored)?;
-
-        let error = match import(&fixture("tiny.png"), directory.path()) {
-            Ok(_) => panic!("a symlink should be reported"),
-            Err(error) => error,
-        };
-
-        assert!(
-            matches!(error, AttachmentError::NotRegularFile { ref path } if path == &stored),
-            "unexpected error: {error}"
-        );
-        assert!(fs::symlink_metadata(&stored)?.file_type().is_symlink());
+        assert!(stored.is_dir());
         Ok(())
     }
 
@@ -736,116 +479,6 @@ mod tests {
 
         assert!(
             matches!(error, AttachmentError::Corrupt { ref path } if path == &stored),
-            "unexpected error: {error}"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn refuses_a_directory_at_the_stored_path() -> Result<(), Box<dyn Error>> {
-        let directory = store()?;
-        let stored = directory.path().join("stored.png");
-        fs::create_dir(&stored)?;
-
-        let error = match write_once(&stored, &fixture("tiny.png")) {
-            Ok(()) => panic!("a directory should be reported"),
-            Err(error) => error,
-        };
-
-        assert!(
-            matches!(error, AttachmentError::NotRegularFile { ref path } if path == &stored),
-            "unexpected error: {error}"
-        );
-        assert!(stored.is_dir());
-        Ok(())
-    }
-
-    #[test]
-    fn writing_the_same_bytes_twice_is_a_no_op() -> Result<(), Box<dyn Error>> {
-        let directory = store()?;
-        let stored = directory.path().join("stored.png");
-        let source = fixture("tiny.png");
-
-        write_once(&stored, &source)?;
-        write_once(&stored, &source)?;
-
-        assert_eq!(fs::read(&stored)?, fs::read(&source)?);
-        Ok(())
-    }
-
-    #[test]
-    fn a_matching_concurrent_write_is_accepted() -> Result<(), Box<dyn Error>> {
-        let directory = store()?;
-        let stored = directory.path().join("stored.png");
-        let source = fixture("tiny.png");
-        fs::copy(&source, &stored)?;
-
-        recovery_after_create(
-            &stored,
-            &source,
-            io::Error::from(io::ErrorKind::AlreadyExists),
-        )?;
-        Ok(())
-    }
-
-    #[test]
-    fn a_create_error_with_different_bytes_is_reported() -> Result<(), Box<dyn Error>> {
-        let directory = store()?;
-        let stored = directory.path().join("stored.png");
-        fs::write(&stored, b"other")?;
-
-        let error = match recovery_after_create(
-            &stored,
-            &fixture("tiny.png"),
-            io::Error::from(io::ErrorKind::AlreadyExists),
-        ) {
-            Ok(()) => panic!("different bytes should not be accepted"),
-            Err(error) => error,
-        };
-        assert!(
-            matches!(error, AttachmentError::Conflict { .. }),
-            "unexpected error: {error}"
-        );
-        assert_eq!(fs::read(&stored)?, b"other");
-        Ok(())
-    }
-
-    #[test]
-    fn a_create_error_with_unrelated_kind_is_not_masked() -> Result<(), Box<dyn Error>> {
-        let directory = store()?;
-        let stored = directory.path().join("stored.png");
-        let source = fixture("tiny.png");
-        fs::copy(&source, &stored)?;
-
-        let error =
-            match recovery_after_create(&stored, &source, io::Error::from(io::ErrorKind::Other)) {
-                Ok(()) => panic!("an unrelated create error should surface"),
-                Err(error) => error,
-            };
-        assert!(
-            matches!(error, AttachmentError::Write { .. }),
-            "unexpected error: {error}"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_permission_error_is_not_masked() -> Result<(), Box<dyn Error>> {
-        let directory = store()?;
-        let stored = directory.path().join("stored.png");
-        let source = fixture("tiny.png");
-        fs::copy(&source, &stored)?;
-
-        let error = match recovery_after_create(
-            &stored,
-            &source,
-            io::Error::from(io::ErrorKind::PermissionDenied),
-        ) {
-            Ok(()) => panic!("a permission error should surface"),
-            Err(error) => error,
-        };
-        assert!(
-            matches!(error, AttachmentError::Write { .. }),
             "unexpected error: {error}"
         );
         Ok(())
@@ -944,13 +577,14 @@ mod tests {
             Err(error) => error,
         };
 
-        let AttachmentError::Missing { path } = &error else {
+        let AttachmentError::Io { path, source } = &error else {
             panic!("unexpected error: {error}");
         };
         assert_eq!(
             path.file_name().and_then(|name| name.to_str()),
             Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png")
         );
+        assert_eq!(source.kind(), io::ErrorKind::NotFound);
         Ok(())
     }
 }

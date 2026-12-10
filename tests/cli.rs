@@ -21,7 +21,6 @@ struct TestEnv {
     directory: TempDir,
     config_dir: PathBuf,
     data_dir: PathBuf,
-    state_dir: PathBuf,
     config_file: PathBuf,
 }
 
@@ -32,14 +31,12 @@ impl TestEnv {
         let config_dir = directory.path().join("config");
         let config_home = config_dir.join("open-prompts");
         let data_dir = directory.path().join("data");
-        let state_dir = directory.path().join("state");
         std::fs::create_dir_all(&config_home)
             .unwrap_or_else(|error| panic!("failed to create the config dir: {error}"));
         TestEnv {
             config_file: config_home.join("config.toml"),
             config_dir,
             data_dir,
-            state_dir,
             directory,
         }
     }
@@ -66,7 +63,6 @@ impl TestEnv {
             .env("OPEN_PROMPTS_CONFIG", &self.config_file)
             .env("XDG_CONFIG_HOME", &self.config_dir)
             .env("XDG_DATA_HOME", &self.data_dir)
-            .env("XDG_STATE_HOME", &self.state_dir)
             .env("HOME", self.directory.path())
             .env("USERPROFILE", self.directory.path());
         command

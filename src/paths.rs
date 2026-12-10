@@ -1,4 +1,4 @@
-//! Config, data and state directories (XDG on Unix, known folders on Windows).
+//! Config and data directories (XDG on Unix, known folders on Windows).
 //!
 //! This module resolves and creates paths. It must not read configuration
 //! values or decide which files the app uses; `config.rs` and `storage/` do that.
@@ -16,10 +16,6 @@ pub struct Paths {
     pub config_dir: PathBuf,
     /// Data directory holding `chats.db` and the attachment store.
     pub data_dir: PathBuf,
-    /// State directory for data that is useful between runs but never precious.
-    /// On Windows this is `<data_dir>/state`.
-    #[allow(dead_code)] // Read by the TUI's session state (T13); remove then.
-    pub state_dir: PathBuf,
     /// `OPEN_PROMPTS_CONFIG` when it is set and non-empty.
     config_file_override: Option<PathBuf>,
 }
@@ -71,17 +67,16 @@ fn resolve_from(
     Ok(Paths {
         config_dir: xdg_dir(env, "XDG_CONFIG_HOME", home, ".config").join("open-prompts"),
         data_dir: xdg_dir(env, "XDG_DATA_HOME", home, ".local/share").join("open-prompts"),
-        state_dir: xdg_dir(env, "XDG_STATE_HOME", home, ".local/state").join("open-prompts"),
         config_file_override: config_override(env)?,
     })
 }
 
-/// Windows keeps everything under the roaming and local app-data folders.
+/// Windows keeps configuration under roaming app data and everything else
+/// under local app data.
 ///
-/// The product targets `%APPDATA%\open-prompts`; state gets its own `state`
-/// subfolder under the local data directory so clearing it can never touch
-/// `chats.db`. Unset, empty or relative `%APPDATA%`/`%LOCALAPPDATA%` values fall
-/// back to `<home>/AppData/Roaming` and `<home>/AppData/Local`.
+/// The product targets `%APPDATA%\open-prompts`. Unset, empty or relative
+/// `%APPDATA%`/`%LOCALAPPDATA%` values fall back to `<home>/AppData/Roaming`
+/// and `<home>/AppData/Local`.
 fn resolve_windows(
     env: &dyn Fn(&str) -> Option<OsString>,
     home: &Path,
@@ -93,7 +88,6 @@ fn resolve_windows(
     let data_dir = local.join("open-prompts");
     Ok(Paths {
         config_dir: roaming.join("open-prompts"),
-        state_dir: data_dir.join("state"),
         data_dir,
         config_file_override: config_override(env)?,
     })
@@ -159,10 +153,6 @@ mod tests {
             paths.data_dir,
             PathBuf::from("/home/matt/.local/share/open-prompts")
         );
-        assert_eq!(
-            paths.state_dir,
-            PathBuf::from("/home/matt/.local/state/open-prompts")
-        );
         Ok(())
     }
 
@@ -172,25 +162,19 @@ mod tests {
             &env(&[
                 ("XDG_CONFIG_HOME", "/xdg/config"),
                 ("XDG_DATA_HOME", "/xdg/data"),
-                ("XDG_STATE_HOME", "/xdg/state"),
             ]),
             Path::new("/home/matt"),
             false,
         )?;
         assert_eq!(paths.config_dir, PathBuf::from("/xdg/config/open-prompts"));
         assert_eq!(paths.data_dir, PathBuf::from("/xdg/data/open-prompts"));
-        assert_eq!(paths.state_dir, PathBuf::from("/xdg/state/open-prompts"));
         Ok(())
     }
 
     #[test]
     fn unix_ignores_relative_and_empty_xdg_directories() -> Result<(), PathsError> {
         let paths = resolve_from(
-            &env(&[
-                ("XDG_CONFIG_HOME", "relative"),
-                ("XDG_DATA_HOME", ""),
-                ("XDG_STATE_HOME", "./state"),
-            ]),
+            &env(&[("XDG_CONFIG_HOME", "relative"), ("XDG_DATA_HOME", "")]),
             Path::new("/home/matt"),
             false,
         )?;
@@ -201,10 +185,6 @@ mod tests {
         assert_eq!(
             paths.data_dir,
             PathBuf::from("/home/matt/.local/share/open-prompts")
-        );
-        assert_eq!(
-            paths.state_dir,
-            PathBuf::from("/home/matt/.local/state/open-prompts")
         );
         Ok(())
     }
@@ -266,7 +246,6 @@ mod tests {
         )?;
         assert_eq!(paths.config_dir, PathBuf::from("/roaming/open-prompts"));
         assert_eq!(paths.data_dir, PathBuf::from("/local/open-prompts"));
-        assert_eq!(paths.state_dir, PathBuf::from("/local/open-prompts/state"));
         assert_eq!(paths.config_file(), PathBuf::from("/roaming/custom.toml"));
         Ok(())
     }
@@ -281,10 +260,6 @@ mod tests {
         assert_eq!(
             paths.data_dir,
             PathBuf::from("C:/Users/matt/AppData/Local/open-prompts")
-        );
-        assert_eq!(
-            paths.state_dir,
-            PathBuf::from("C:/Users/matt/AppData/Local/open-prompts/state")
         );
         Ok(())
     }
