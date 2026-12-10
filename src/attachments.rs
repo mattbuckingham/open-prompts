@@ -147,6 +147,9 @@ pub enum AttachmentError {
 ///
 /// The file is stored as `<sha256>.<ext>`. Importing the same bytes again is a
 /// no-op, and the original file can be deleted afterwards (PRODUCT_SPEC F9.3).
+///
+/// This function performs blocking file I/O, so callers in an async task must
+/// run it through `spawn_blocking`.
 pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, AttachmentError> {
     let metadata = fs::metadata(source).map_err(|source_error| AttachmentError::Read {
         path: source.to_path_buf(),

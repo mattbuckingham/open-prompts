@@ -68,18 +68,27 @@ pub enum PromptError {
     },
 }
 
+/// The prompt file a new chat starts with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedPrompt {
+    /// The file path to store on the chat.
+    pub path: PathBuf,
+    /// True when this call created the file; false when it already existed.
+    pub created: bool,
+}
+
 /// Create the prompt file a new chat starts with.
 ///
 /// The file is `<prompts_dir>/<chat_id>-<slug>.md` and holds a copy of
 /// `default_file`. A missing default creates a blank file; an existing chat
-/// file is never overwritten, so the user's edits are safe. Return the path to
-/// store on the chat.
+/// file is never overwritten, so the user's edits are safe. The result says
+/// whether this call actually created the file.
 pub fn create_for_chat(
     prompts_dir: &Path,
     default_file: &Path,
     chat_id: i64,
     title: &str,
-) -> Result<PathBuf, PromptError> {
+) -> Result<CreatedPrompt, PromptError> {
     fs::create_dir_all(prompts_dir).map_err(|source| PromptError::CreateDir {
         path: prompts_dir.to_path_buf(),
         source,
@@ -88,7 +97,7 @@ pub fn create_for_chat(
     let contents = match fs::read(default_file) {
         Ok(contents) => contents,
         // The user may never have run `init`; a blank prompt is still usable
-        // and the chat can run without a system field.
+        // and the chat can run without a system field (PRODUCT_SPEC F4).
         Err(source) if source.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(source) => {
             return Err(PromptError::Read {
@@ -97,8 +106,8 @@ pub fn create_for_chat(
             });
         }
     };
-    write_new(&path, &contents)?;
-    Ok(path)
+    let created = write_new(&path, &contents)?;
+    Ok(CreatedPrompt { path, created })
 }
 
 /// Read a prompt file from disk. Nothing is cached (PRODUCT_SPEC F4.1).
@@ -161,7 +170,9 @@ fn slug(title: &str) -> String {
 }
 
 /// Create the file without replacing one that already exists.
-fn write_new(path: &Path, contents: &[u8]) -> Result<(), PromptError> {
+///
+/// Returns whether this call wrote the file.
+fn write_new(path: &Path, contents: &[u8]) -> Result<bool, PromptError> {
     match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -178,9 +189,9 @@ fn write_new(path: &Path, contents: &[u8]) -> Result<(), PromptError> {
                     source,
                 });
             }
-            Ok(())
+            Ok(true)
         }
-        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => Ok(false),
         Err(source) => Err(PromptError::Write {
             path: path.to_path_buf(),
             source,
@@ -222,10 +233,11 @@ mod tests {
         let default = directory.path().join("base.md");
         fs::write(&default, "base instructions\n")?;
 
-        let path = create_for_chat(&prompts, &default, 7, "Hello, World!")?;
+        let prompt = create_for_chat(&prompts, &default, 7, "Hello, World!")?;
 
-        assert_eq!(path, prompts.join("7-hello-world.md"));
-        assert_eq!(fs::read_to_string(&path)?, "base instructions\n");
+        assert_eq!(prompt.path, prompts.join("7-hello-world.md"));
+        assert!(prompt.created);
+        assert_eq!(fs::read_to_string(&prompt.path)?, "base instructions\n");
         Ok(())
     }
 
@@ -235,10 +247,11 @@ mod tests {
         let prompts = directory.path().join("prompts");
         let missing_default = directory.path().join("missing.md");
 
-        let path = create_for_chat(&prompts, &missing_default, 3, "New chat")?;
+        let prompt = create_for_chat(&prompts, &missing_default, 3, "New chat")?;
 
-        assert_eq!(path, prompts.join("3-new-chat.md"));
-        let contents = read(&path)?;
+        assert_eq!(prompt.path, prompts.join("3-new-chat.md"));
+        assert!(prompt.created);
+        let contents = read(&prompt.path)?;
         assert!(contents.is_empty());
         assert!(is_blank(&contents));
         Ok(())
@@ -254,9 +267,10 @@ mod tests {
         let path = prompts.join("1-edited.md");
         fs::write(&path, "my edits\n")?;
 
-        let returned = create_for_chat(&prompts, &default, 1, "Edited")?;
+        let prompt = create_for_chat(&prompts, &default, 1, "Edited")?;
 
-        assert_eq!(returned, path);
+        assert_eq!(prompt.path, path);
+        assert!(!prompt.created);
         assert_eq!(read(&path)?, "my edits\n");
         Ok(())
     }
@@ -290,7 +304,8 @@ mod tests {
         let first = create_for_chat(&prompts, &default, 1, "Same title")?;
         let second = create_for_chat(&prompts, &default, 2, "Same title")?;
 
-        assert_ne!(first, second);
+        assert!(first.created && second.created);
+        assert_ne!(first.path, second.path);
         Ok(())
     }
 
