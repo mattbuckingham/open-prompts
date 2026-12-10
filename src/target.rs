@@ -95,6 +95,14 @@ mod tests {
     }
 
     #[test]
+    fn keeps_internal_spaces_verbatim() -> Result<(), TargetError> {
+        let target = Target::parse("anthropic:my model")?;
+        assert_eq!(target.model, "my model");
+        assert_eq!(target.to_string(), "anthropic:my model");
+        Ok(())
+    }
+
+    #[test]
     fn rejects_a_target_without_a_colon() {
         assert_eq!(
             Target::parse("claude-opus-5-5"),

@@ -127,6 +127,7 @@ impl ProviderConfig {
 
     fn resolved_api_key_from(&self, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
         let from_env = self.api_key_env.as_deref().and_then(env);
+        // An empty variable counts as unset, so the file key (if any) is used.
         if let Some(key) = non_empty(from_env) {
             return Some(key);
         }
@@ -156,7 +157,8 @@ pub struct Settings {
     pub default_target: String,
     /// Directory holding system prompt files.
     pub prompts_dir: PathBuf,
-    /// File copied when a chat gets a new prompt file.
+    /// File copied when a chat gets a new prompt file. It may live outside
+    /// `prompts_dir` when the user points it elsewhere.
     pub default_prompt_file: PathBuf,
     /// Show the request preview before sending.
     pub preview_before_send: bool,
@@ -256,6 +258,8 @@ impl Config {
 
         let target = Target::parse(&config.settings.default_target)
             .map_err(ConfigError::InvalidDefaultTarget)?;
+        // A disabled provider still exists here; whether it is offered is the
+        // picker's concern.
         if !config.providers.contains_key(&target.provider) {
             return Err(ConfigError::UnknownDefaultProvider {
                 provider: target.provider,
@@ -522,11 +526,29 @@ fn finish_provider(
     }
     if !document_system_role
         && provider.provider_type == ProviderType::OpenAi
-        && provider.base_url.starts_with("https://api.openai.com")
+        && is_openai_cloud(&provider.base_url)
     {
         provider.system_role = "developer".to_string();
     }
     Ok(())
+}
+
+/// Whether the base URL points at the OpenAI API host itself.
+///
+/// A plain `starts_with` would also match lookalike hosts such as
+/// `api.openai.com.example`, which speak a different API.
+fn is_openai_cloud(base_url: &str) -> bool {
+    let rest = match base_url.strip_prefix("https://") {
+        Some(rest) => rest,
+        None => match base_url.strip_prefix("http://") {
+            Some(rest) => rest,
+            None => return false,
+        },
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host = host.split(':').next().unwrap_or_default();
+    host.eq_ignore_ascii_case("api.openai.com")
 }
 
 /// Merge the `[settings]` table over the defaults. Paths are taken literally;
@@ -1047,6 +1069,19 @@ default_model = "gpt-6.2-sol"
 "#;
         let config = Config::from_toml(text, &config_dir())?;
         assert_eq!(provider(&config, "openai_work").system_role, "developer");
+        Ok(())
+    }
+
+    #[test]
+    fn a_lookalike_openai_host_gets_the_system_role() -> Result<(), Box<dyn Error>> {
+        let text = r#"
+[providers.lookalike]
+type = "openai"
+base_url = "https://api.openai.com.example/v1"
+default_model = "gpt-6.2-sol"
+"#;
+        let config = Config::from_toml(text, &config_dir())?;
+        assert_eq!(provider(&config, "lookalike").system_role, "system");
         Ok(())
     }
 
