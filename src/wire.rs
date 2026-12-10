@@ -44,6 +44,9 @@ impl WireRequest {
     /// typed into a param therefore stays visible here by design; callers that
     /// persist the request must redact it themselves. The original request
     /// keeps the real header values.
+    ///
+    /// Curl output may show a masked header as `$KEY_ENV` instead; neither form
+    /// contains the key.
     pub fn masked(&self) -> WireRequest {
         let headers = self
             .headers
@@ -102,7 +105,9 @@ impl WireRequest {
     /// `key` is used as in [`Self::to_curl`]. The exact key must not appear in
     /// the body or in a non-secret header: that is a misconfiguration, and the
     /// command is refused rather than silently rewritten. Secret headers are
-    /// substituted or masked, so they never expose it.
+    /// substituted or masked, so they never expose it. Keys shorter than eight
+    /// bytes are ignored by this check, matching storage's redaction rule; real
+    /// provider keys are far longer.
     pub fn to_curl_with_body(
         &self,
         key_env: &str,
@@ -212,7 +217,8 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
 ///
 /// Short values are fully masked to a single `…`, so every short secret looks
 /// the same. The result is safe to show but never reversible, which is why
-/// stored and logged values use it too.
+/// stored and logged values use it too. Exports use a stricter full replacement;
+/// these two paths must not be treated as interchangeable.
 pub(crate) fn mask_secret(value: &str) -> String {
     let characters = value.chars().collect::<Vec<_>>();
     if characters.len() <= 10 {
@@ -301,6 +307,7 @@ fn expand_placeholders(
     let mut expanded = String::with_capacity(text.len());
     let mut rest = text;
 
+    // `ATTACHMENT_PREFIX` is ASCII, so the offsets are always char boundaries.
     while let Some(start) = rest.find(ATTACHMENT_PREFIX) {
         expanded.push_str(&rest[..start]);
         let after_prefix = &rest[start + ATTACHMENT_PREFIX.len()..];

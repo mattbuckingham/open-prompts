@@ -78,6 +78,16 @@ impl SseParser {
     /// chunk come back together. A line longer than [`MAX_LINE_BYTES`] is
     /// refused and the parser resets, so a broken stream cannot exhaust memory.
     pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<SseEvent>, SseError> {
+        // Refuse before buffering, so one huge chunk cannot allocate past the
+        // cap. Network chunks are far below this size, so a chunk this large is
+        // already a broken stream.
+        if chunk.len() > MAX_LINE_BYTES.saturating_sub(self.pending.len()) {
+            self.pending.clear();
+            self.clear_frame();
+            return Err(SseError::LineTooLong {
+                limit: MAX_LINE_BYTES,
+            });
+        }
         self.pending.extend_from_slice(chunk);
         let mut events = Vec::new();
 
@@ -85,14 +95,6 @@ impl SseParser {
             let text = String::from_utf8_lossy(&self.pending[..line_end]).into_owned();
             self.pending.drain(..line_end + terminator_len);
             self.handle_line(&text, &mut events);
-        }
-
-        if self.pending.len() > MAX_LINE_BYTES {
-            self.pending.clear();
-            self.clear_frame();
-            return Err(SseError::LineTooLong {
-                limit: MAX_LINE_BYTES,
-            });
         }
 
         Ok(events)
@@ -358,6 +360,14 @@ mod tests {
         let events = parser.finish();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].data, "last");
+    }
+
+    #[test]
+    fn a_trailing_empty_data_line_keeps_its_newline() {
+        // The spec joins each value with `\n` and strips only the final one.
+        let events = parse_all(&[b"data: one\ndata:\n\n"]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "one\n");
     }
 
     #[test]
