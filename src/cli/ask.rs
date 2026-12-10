@@ -10,24 +10,12 @@ use std::path::PathBuf;
 use anyhow::{Context, bail};
 use serde_json::{Map, Value};
 
-use super::request::{self, PendingImage};
+use super::request;
 use super::send;
 use super::{AskArgs, require_configured};
 use crate::config::{Config, ProviderConfig};
-use crate::engine::UserDraft;
 use crate::paths::Paths;
 use crate::target::Target;
-
-/// The parsed input shared by the preview, send and save paths.
-struct Inputs {
-    target: Target,
-    prompt: String,
-    title: String,
-    system: Option<PathBuf>,
-    params: Map<String, Value>,
-    images: Vec<PendingImage>,
-    attachments_dir: PathBuf,
-}
 
 /// Run `open-prompts ask`.
 pub async fn run(config: &Config, paths: &Paths, args: AskArgs) -> anyhow::Result<()> {
@@ -68,11 +56,11 @@ async fn inputs(
     system: Option<PathBuf>,
     params: Map<String, Value>,
     images: Vec<PathBuf>,
-) -> anyhow::Result<Inputs> {
+) -> anyhow::Result<request::Inputs> {
     let title = title_for(&prompt);
     let attachments_dir = paths.data_dir.join("attachments");
     let images = request::import_images(images, attachments_dir.clone()).await?;
-    Ok(Inputs {
+    Ok(request::Inputs {
         target,
         prompt,
         title,
@@ -84,44 +72,21 @@ async fn inputs(
 }
 
 /// Print the masked request without sending it.
-async fn preview(config: &Config, inputs: Inputs) -> anyhow::Result<()> {
+async fn preview(config: &Config, inputs: request::Inputs) -> anyhow::Result<()> {
     let config = config.clone();
-    let draft = UserDraft {
-        text: inputs.prompt.clone(),
-        images: request::draft_images(&inputs.images),
-    };
-    let preview = tokio::task::spawn_blocking(move || {
-        request::dry_run_preview(
-            &config,
-            &inputs.target,
-            inputs.title,
-            inputs.system,
-            inputs.params,
-            draft,
-        )
-    })
-    .await
-    .context("waiting for the preview")??;
+    let preview = tokio::task::spawn_blocking(move || request::dry_run_preview(&config, inputs))
+        .await
+        .context("waiting for the preview")??;
     print!("{preview}");
     Ok(())
 }
 
 /// Create the chat and send its first prompt, saving the reply and exchange.
-async fn save_chat(config: &Config, paths: &Paths, inputs: Inputs) -> anyhow::Result<()> {
+async fn save_chat(config: &Config, paths: &Paths, inputs: request::Inputs) -> anyhow::Result<()> {
     let prepare_config = config.clone();
     let data_dir = paths.data_dir.clone();
     let prepared = tokio::task::spawn_blocking(move || {
-        request::prepare_saved(
-            &prepare_config,
-            &data_dir,
-            &inputs.target,
-            inputs.title,
-            inputs.prompt,
-            inputs.system,
-            inputs.params,
-            inputs.images,
-            inputs.attachments_dir,
-        )
+        request::prepare_saved(&prepare_config, &data_dir, inputs)
     })
     .await
     .context("waiting for the saved chat")??;
@@ -131,28 +96,14 @@ async fn save_chat(config: &Config, paths: &Paths, inputs: Inputs) -> anyhow::Re
 /// Send without saving the chat or exchange.
 async fn send_unsaved(
     config: &Config,
-    inputs: Inputs,
+    inputs: request::Inputs,
     provider: ProviderConfig,
 ) -> anyhow::Result<()> {
     let prepare_config = config.clone();
-    let draft = UserDraft {
-        text: inputs.prompt.clone(),
-        images: request::draft_images(&inputs.images),
-    };
-    let (chat, wire, body) = tokio::task::spawn_blocking(move || {
-        request::prepare_unsaved(
-            &prepare_config,
-            &inputs.target,
-            inputs.title,
-            inputs.system,
-            inputs.params,
-            draft,
-            inputs.images,
-            inputs.attachments_dir,
-        )
-    })
-    .await
-    .context("waiting for the request")??;
+    let (chat, wire, body) =
+        tokio::task::spawn_blocking(move || request::prepare_unsaved(&prepare_config, inputs))
+            .await
+            .context("waiting for the request")??;
     send::send_unsaved(&provider, &chat, &wire, body).await
 }
 

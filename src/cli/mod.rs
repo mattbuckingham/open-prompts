@@ -110,12 +110,20 @@ pub(super) fn require_configured(provider: &ProviderConfig) -> anyhow::Result<()
     if provider.is_configured() {
         return Ok(());
     }
-    let hint = match (&provider.api_key_env, &provider.api_key) {
+    anyhow::bail!(
+        "provider `{}` is not configured; {}",
+        provider.name,
+        key_hint(provider)
+    )
+}
+
+/// Where the user can set a missing key, without revealing a key value.
+pub(super) fn key_hint(provider: &ProviderConfig) -> String {
+    match (&provider.api_key_env, &provider.api_key) {
         (Some(name), _) => format!("set {name}"),
         (None, Some(_)) => "set api_key in the provider config".to_string(),
         (None, None) => "set an API key in the provider config".to_string(),
-    };
-    anyhow::bail!("provider `{}` is not configured; {hint}", provider.name)
+    }
 }
 
 /// Write the starter configuration and prompts directory.

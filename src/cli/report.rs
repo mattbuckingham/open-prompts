@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, bail};
 use serde_json::Value;
 
-use super::{ExportArgs, LogArgs, require_configured};
+use super::{ExportArgs, LogArgs, key_hint, require_configured};
 use crate::config::{Config, ProviderConfig, ProviderType};
 use crate::engine;
 use crate::paths::Paths;
@@ -106,15 +106,6 @@ fn provider_status(provider: &ProviderConfig) -> String {
         Some(name) => format!("missing key ({name})"),
         None if provider.api_key.is_some() => "missing key (api_key)".to_string(),
         None => "missing key".to_string(),
-    }
-}
-
-/// Where the user can set a missing key.
-fn key_hint(provider: &ProviderConfig) -> String {
-    match (&provider.api_key_env, &provider.api_key) {
-        (Some(name), _) => format!("set {name}"),
-        (None, Some(_)) => "set api_key in the provider config".to_string(),
-        (None, None) => "set an API key in the provider config".to_string(),
     }
 }
 

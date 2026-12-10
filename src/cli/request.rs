@@ -32,6 +32,17 @@ pub(super) struct SavedSend {
     pub(super) secrets: Vec<String>,
 }
 
+/// The parsed input shared by the preview, send and save paths.
+pub(super) struct Inputs {
+    pub(super) target: Target,
+    pub(super) prompt: String,
+    pub(super) title: String,
+    pub(super) system: Option<PathBuf>,
+    pub(super) params: Map<String, Value>,
+    pub(super) images: Vec<PendingImage>,
+    pub(super) attachments_dir: PathBuf,
+}
+
 /// Import images into the content-addressed attachment store.
 pub(super) async fn import_images(
     sources: Vec<PathBuf>,
@@ -65,7 +76,7 @@ fn import_images_blocking(
 }
 
 /// The neutral image references a draft carries.
-pub(super) fn draft_images(images: &[PendingImage]) -> Vec<DraftImage> {
+fn draft_images(images: &[PendingImage]) -> Vec<DraftImage> {
     images
         .iter()
         .map(|image| DraftImage {
@@ -76,15 +87,21 @@ pub(super) fn draft_images(images: &[PendingImage]) -> Vec<DraftImage> {
 }
 
 /// Assemble the exact request and format the masked preview.
-pub(super) fn dry_run_preview(
-    config: &Config,
-    target: &Target,
-    title: String,
-    system: Option<PathBuf>,
-    params: Map<String, Value>,
-    draft: UserDraft,
-) -> anyhow::Result<String> {
-    let chat = draft_chat(target, title, system, params);
+pub(super) fn dry_run_preview(config: &Config, inputs: Inputs) -> anyhow::Result<String> {
+    let Inputs {
+        target,
+        title,
+        system,
+        params,
+        prompt,
+        images,
+        ..
+    } = inputs;
+    let draft = UserDraft {
+        text: prompt,
+        images: draft_images(&images),
+    };
+    let chat = draft_chat(&target, title, system, params);
     let store = Store::open_in_memory()?;
     let wire = assemble_request(config, &store, &chat, Some(&draft))?;
     preview_text(&wire)
@@ -126,18 +143,24 @@ fn preview_text(wire: &WireRequest) -> anyhow::Result<String> {
 }
 
 /// Prepare an unsaved send: an in-memory store, a draft turn and expanded body.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_unsaved(
     config: &Config,
-    target: &Target,
-    title: String,
-    system: Option<PathBuf>,
-    params: Map<String, Value>,
-    draft: UserDraft,
-    images: Vec<PendingImage>,
-    attachments_dir: PathBuf,
+    inputs: Inputs,
 ) -> anyhow::Result<(Chat, WireRequest, String)> {
-    let chat = draft_chat(target, title, system, params);
+    let Inputs {
+        target,
+        title,
+        system,
+        params,
+        prompt,
+        images,
+        attachments_dir,
+    } = inputs;
+    let draft = UserDraft {
+        text: prompt,
+        images: draft_images(&images),
+    };
+    let chat = draft_chat(&target, title, system, params);
     let store = Store::open_in_memory()?;
     let wire = assemble_request(config, &store, &chat, Some(&draft))?;
     let body = wire.body_for_sending(&attachment_bytes(&images, &attachments_dir)?)?;
@@ -145,23 +168,25 @@ pub(super) fn prepare_unsaved(
 }
 
 /// Prepare a saved send: chat, user message, attachments and the exchange row.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_saved(
     config: &Config,
     data_dir: &Path,
-    target: &Target,
-    title: String,
-    prompt: String,
-    system: Option<PathBuf>,
-    params: Map<String, Value>,
-    images: Vec<PendingImage>,
-    attachments_dir: PathBuf,
+    inputs: Inputs,
 ) -> anyhow::Result<SavedSend> {
+    let Inputs {
+        target,
+        title,
+        system,
+        params,
+        prompt,
+        images,
+        attachments_dir,
+    } = inputs;
     // Assemble before writing anything, so a missing prompt file or a reserved
     // param cannot leave a half-created chat behind.
     let wire = assemble_saved(
         config,
-        target,
+        &target,
         title.clone(),
         system.clone(),
         params.clone(),
