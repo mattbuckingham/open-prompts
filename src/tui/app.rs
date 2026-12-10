@@ -34,6 +34,9 @@ impl App {
     }
 
     /// Apply one terminal event, returning the effects it requires.
+    ///
+    /// Only key presses are acted on; repeats and releases are ignored so a
+    /// held key does not repeat a command.
     pub(crate) fn update(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),

@@ -21,7 +21,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     let rows = Layout::vertical([
         Constraint::Length(1), // header
         Constraint::Min(1),    // sidebar and conversation
-        Constraint::Length(0), // attachment chips, once T21 adds them
+        Constraint::Length(1), // attachment chips, empty until T21
         Constraint::Length(3), // prompt
         Constraint::Length(1), // footer
     ])

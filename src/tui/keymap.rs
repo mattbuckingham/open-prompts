@@ -8,9 +8,11 @@ use super::action::Action;
 
 /// The action bound to `key`, or `None` when the key does nothing here.
 pub(crate) fn action_for_key(key: KeyEvent) -> Option<Action> {
-    match (key.code, key.modifiers) {
-        (KeyCode::Char('q'), KeyModifiers::CONTROL) => Some(Action::Quit),
-        (KeyCode::F(1), _) => Some(Action::ToggleHelp),
+    match key.code {
+        KeyCode::Char('q' | 'Q') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::Quit)
+        }
+        KeyCode::F(1) => Some(Action::ToggleHelp),
         _ => None,
     }
 }
@@ -27,6 +29,21 @@ mod tests {
     fn ctrl_q_quits() {
         assert_eq!(
             action_for_key(key(KeyCode::Char('q'), KeyModifiers::CONTROL)),
+            Some(Action::Quit)
+        );
+    }
+
+    #[test]
+    fn ctrl_q_with_extra_modifiers_or_uppercase_still_quits() {
+        assert_eq!(
+            action_for_key(key(
+                KeyCode::Char('q'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT
+            )),
+            Some(Action::Quit)
+        );
+        assert_eq!(
+            action_for_key(key(KeyCode::Char('Q'), KeyModifiers::CONTROL)),
             Some(Action::Quit)
         );
     }

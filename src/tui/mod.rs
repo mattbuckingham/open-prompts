@@ -3,7 +3,7 @@
 //! This module owns the terminal and drives `App::update` and `view::draw`. It
 //! must not build requests or touch SQLite outside the event loop.
 
-use std::io::{self, Stdout};
+use std::io::{self, IsTerminal, Stdout};
 use std::panic;
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,6 +45,12 @@ type TuiTerminal = Terminal<CrosstermBackend<Stdout>>;
 /// them in one frame instead of one frame per event.
 const REDRAW_INTERVAL: Duration = Duration::from_millis(16);
 
+/// Whether this process has raw mode enabled.
+static RAW_MODE: AtomicBool = AtomicBool::new(false);
+/// Whether this process entered the alternate screen.
+static ALTERNATE_SCREEN: AtomicBool = AtomicBool::new(false);
+/// Whether this process enabled bracketed paste.
+static BRACKETED_PASTE: AtomicBool = AtomicBool::new(false);
 /// Whether this process pushed the kitty keyboard flags and must pop them.
 ///
 /// The panic hook reads this flag too, so a panic restores only what was
@@ -57,13 +63,27 @@ static PANIC_HOOK: Once = Once::new();
 
 /// Run the terminal UI until the user quits.
 ///
-/// Returns an error if the terminal cannot be set up, drawn to, or restored.
-/// The terminal is restored on every exit path, including panics.
+/// Returns an error if the process is not attached to a terminal, or if the
+/// terminal cannot be set up, drawn to, or restored. The terminal is restored
+/// on every exit path, including panics.
 pub(crate) async fn run() -> io::Result<()> {
+    require_interactive(io::stdin().is_terminal(), io::stdout().is_terminal())?;
+
     let mut terminal = setup_terminal()?;
     let result = event_loop(&mut terminal).await;
     restore_terminal();
     result
+}
+
+/// Refuse to start when stdin or stdout is not a terminal.
+fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io::Result<()> {
+    if stdin_is_terminal && stdout_is_terminal {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotConnected,
+        "open-prompts needs an interactive terminal on stdin and stdout",
+    ))
 }
 
 /// Wait for terminal events, apply them to `App`, and draw pending frames.
@@ -75,6 +95,10 @@ async fn event_loop(terminal: &mut TuiTerminal) -> io::Result<()> {
 
     loop {
         tokio::select! {
+            // Process pending input before the redraw tick so a key burst can
+            // never starve input handling.
+            biased;
+
             event = events.next() => {
                 if !apply_event(&mut app, event)? {
                     break;
@@ -118,9 +142,8 @@ fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result
 /// Enter raw mode and the alternate screen, then enable the extra input modes.
 fn setup_terminal() -> io::Result<TuiTerminal> {
     install_panic_hook();
-    enable_raw_mode()?;
 
-    if let Err(error) = enable_input_modes() {
+    if let Err(error) = enable_terminal_modes() {
         restore_terminal();
         return Err(error);
     }
@@ -136,11 +159,23 @@ fn setup_terminal() -> io::Result<TuiTerminal> {
     }
 }
 
-/// Enable bracketed paste and, when the terminal supports it, the kitty
-/// keyboard protocol so Shift+Enter is distinguishable from Enter.
-fn enable_input_modes() -> io::Result<()> {
-    execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
+/// Enter raw mode, the alternate screen, bracketed paste and, when the terminal
+/// supports it, the kitty keyboard protocol so Shift+Enter is distinguishable
+/// from Enter.
+///
+/// Each mode gets its own flag only after it is enabled, so a failure part-way
+/// through leaves the restore path with an accurate list of what to undo.
+fn enable_terminal_modes() -> io::Result<()> {
+    enable_raw_mode()?;
+    RAW_MODE.store(true, Ordering::SeqCst);
 
+    execute!(io::stdout(), EnterAlternateScreen)?;
+    ALTERNATE_SCREEN.store(true, Ordering::SeqCst);
+
+    execute!(io::stdout(), EnableBracketedPaste)?;
+    BRACKETED_PASTE.store(true, Ordering::SeqCst);
+
+    // A failed probe is treated as "unsupported" and is not retried.
     if supports_keyboard_enhancement().unwrap_or(false) {
         execute!(
             io::stdout(),
@@ -152,17 +187,24 @@ fn enable_input_modes() -> io::Result<()> {
     Ok(())
 }
 
-/// Undo every terminal change made by [`setup_terminal`].
+/// Undo every terminal change made by [`enable_terminal_modes`].
 ///
-/// Cleanup errors are ignored: there is nothing useful to do with them while
-/// leaving, and a half-restored terminal is still better than a panic loop.
+/// Only modes recorded as enabled are undone, so this is safe to call from both
+/// the normal exit path and the panic hook. Writes go to stderr because a panic
+/// can happen while the draw path holds the stdout lock.
 fn restore_terminal() {
     if KEYBOARD_FLAGS_PUSHED.swap(false, Ordering::SeqCst) {
-        let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+        let _ = execute!(io::stderr(), PopKeyboardEnhancementFlags);
     }
-    let _ = execute!(io::stdout(), DisableBracketedPaste);
-    let _ = disable_raw_mode();
-    let _ = execute!(io::stdout(), LeaveAlternateScreen);
+    if BRACKETED_PASTE.swap(false, Ordering::SeqCst) {
+        let _ = execute!(io::stderr(), DisableBracketedPaste);
+    }
+    if RAW_MODE.swap(false, Ordering::SeqCst) {
+        let _ = disable_raw_mode();
+    }
+    if ALTERNATE_SCREEN.swap(false, Ordering::SeqCst) {
+        let _ = execute!(io::stderr(), LeaveAlternateScreen);
+    }
 }
 
 /// Restore the terminal before the previous panic hook prints the message.
@@ -201,6 +243,20 @@ mod tests {
 
     fn result_bool(result: io::Result<bool>) -> bool {
         result.unwrap_or_else(|error| panic!("unexpected event result: {error}"))
+    }
+
+    #[test]
+    fn a_non_tty_is_refused() {
+        assert!(require_interactive(true, true).is_ok());
+
+        match require_interactive(false, true) {
+            Ok(()) => panic!("stdin without a tty should be refused"),
+            Err(error) => {
+                assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+                assert!(error.to_string().contains("interactive terminal"));
+            }
+        }
+        assert!(require_interactive(true, false).is_err());
     }
 
     #[test]
