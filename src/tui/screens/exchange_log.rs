@@ -97,6 +97,10 @@ pub(crate) struct ExchangeLog {
     exchanges: Vec<ExchangeSummary>,
     /// Index into `exchanges`.
     selected: usize,
+    /// First exchange the list window shows, so the selection stays visible.
+    list_top: usize,
+    /// How many exchange rows fit below the header, reported by the latest draw.
+    visible_rows: Cell<u16>,
     /// The open exchange, when the list is not showing.
     detail: Option<Detail>,
 }
@@ -108,6 +112,8 @@ impl ExchangeLog {
             title: title.to_string(),
             exchanges,
             selected: 0,
+            list_top: 0,
+            visible_rows: Cell::new(0),
             detail: None,
         }
     }
@@ -136,18 +142,22 @@ impl ExchangeLog {
             KeyCode::Esc => Some(ExchangeLogEvent::Cancel),
             KeyCode::Up | KeyCode::Char('k') => {
                 self.selected = self.selected.saturating_sub(1);
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 self.selected = (self.selected + 1).min(self.last_index());
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Home => {
                 self.selected = 0;
+                self.keep_selection_visible();
                 None
             }
             KeyCode::End => {
                 self.selected = self.last_index();
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => self
@@ -155,6 +165,17 @@ impl ExchangeLog {
                 .get(self.selected)
                 .map(|exchange| ExchangeLogEvent::Open(exchange.id)),
             _ => None,
+        }
+    }
+
+    /// Move the list window so the selected row stays on screen.
+    fn keep_selection_visible(&mut self) {
+        let visible = usize::from(self.visible_rows.get()).max(1);
+        if self.selected < self.list_top {
+            self.list_top = self.selected;
+        }
+        if self.selected >= self.list_top.saturating_add(visible) {
+            self.list_top = self.selected + 1 - visible;
         }
     }
 
@@ -213,11 +234,21 @@ impl ExchangeLog {
         }
 
         let sections = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(inner);
+        // The table's header takes one row; the rest show exchanges.
+        let visible = usize::from(sections[0].height.saturating_sub(1)).max(1);
+        self.visible_rows
+            .set(u16::try_from(visible).unwrap_or(u16::MAX));
+        let max_top = self.exchanges.len().saturating_sub(visible);
+        let mut top = self.list_top.min(max_top).min(self.selected);
+        if self.selected >= top.saturating_add(visible) {
+            top = (self.selected + 1 - visible).min(max_top);
+        }
         let selected = self.selected;
         let rows = self
             .exchanges
             .iter()
             .enumerate()
+            .skip(top)
             .map(|(index, exchange)| summary_row(exchange, index == selected))
             .collect::<Vec<_>>();
         let widths = [

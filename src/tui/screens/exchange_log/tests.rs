@@ -95,6 +95,35 @@ fn the_list_is_oldest_first_and_shows_each_outcome() {
 }
 
 #[test]
+fn the_list_scrolls_to_keep_the_selection_visible() {
+    let exchanges = (1..=30)
+        .map(|id| summary(id, Some(Outcome::Ok), Some(200)))
+        .collect();
+    let mut log = ExchangeLog::new("Test chat", exchanges);
+
+    let first = render(&log, 80, 12);
+    assert!(has_row(&first, 1), "screen:\n{first}");
+    assert!(!has_row(&first, 30), "screen:\n{first}");
+
+    log.handle_key(key(KeyCode::End));
+    let last = render(&log, 80, 12);
+    assert!(has_row(&last, 30), "screen:\n{last}");
+    assert!(!has_row(&last, 1), "screen:\n{last}");
+
+    log.handle_key(key(KeyCode::Home));
+    let back = render(&log, 80, 12);
+    assert!(has_row(&back, 1), "screen:\n{back}");
+    assert!(!has_row(&back, 30), "screen:\n{back}");
+}
+
+/// Whether the list drew the exchange with `id` on a row of its own.
+fn has_row(screen: &str, id: usize) -> bool {
+    screen
+        .lines()
+        .any(|line| line.contains(&format!("│#{id} ")))
+}
+
+#[test]
 fn enter_opens_the_selected_exchange_and_arrows_stay_inside_the_list() {
     let mut log = ExchangeLog::new(
         "Test chat",
