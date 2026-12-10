@@ -220,23 +220,47 @@ impl App {
         Vec::new()
     }
 
-    /// Copy the selected chat's settings, without its history.
+    /// Ask whether the selected chat's copy keeps its history.
     pub(super) fn duplicate_selected(&mut self) -> Vec<Effect> {
-        let Some(chat_id) = self.selected_chat_id() else {
+        let Some(chat) = self.chats.get(self.selected) else {
             self.status = Some("No chat selected".to_string());
             return Vec::new();
         };
-        match self.store.duplicate_chat(chat_id, false) {
+        let chat_id = chat.id;
+        let title = chat.title.clone();
+        self.screen = Some(Screen::Confirm(Confirm::with_alternate(
+            "Duplicate chat",
+            format!("Copy \"{title}\" with its history?"),
+            "copy history",
+            ConfirmKind::DuplicateChat {
+                chat_id,
+                copy_history: true,
+            },
+            "settings only",
+            ConfirmKind::DuplicateChat {
+                chat_id,
+                copy_history: false,
+            },
+        )));
+        Vec::new()
+    }
+
+    /// Copy a chat with or without its messages and open the copy.
+    fn duplicate_chat(&mut self, chat_id: ChatId, copy_history: bool) {
+        match self.store.duplicate_chat(chat_id, copy_history) {
             Ok(Some(copy)) => {
                 self.reload_chats();
                 self.select_chat_id(copy);
                 self.open_chat(copy);
-                self.status = Some("Chat duplicated".to_string());
+                self.status = Some(if copy_history {
+                    "Chat duplicated with history".to_string()
+                } else {
+                    "Chat duplicated".to_string()
+                });
             }
             Ok(None) => self.status = Some("That chat is gone".to_string()),
             Err(error) => self.status = Some(format!("Cannot duplicate the chat: {error}")),
         }
-        Vec::new()
     }
 
     /// Ask for confirmation before deleting the selected chat.
@@ -276,6 +300,13 @@ impl App {
         match kind {
             ConfirmKind::DeleteChat(chat_id) => {
                 self.delete_chat(chat_id);
+                Vec::new()
+            }
+            ConfirmKind::DuplicateChat {
+                chat_id,
+                copy_history,
+            } => {
+                self.duplicate_chat(chat_id, copy_history);
                 Vec::new()
             }
             ConfirmKind::DeleteMessage(id) => self.confirm_delete_message(id),

@@ -7,6 +7,7 @@ use ratatui::layout::{Constraint, Layout};
 
 use super::app::{App, Screen};
 use super::screens;
+use super::theme;
 
 pub(crate) mod attachments;
 pub(crate) mod conversation;
@@ -18,6 +19,9 @@ pub(crate) mod sidebar;
 /// Draw the whole app: header, sidebar, conversation, prompt and footer.
 pub(crate) fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
+    let theme = app.theme();
+    theme::fill(frame, area, theme);
+
     let rows = Layout::vertical([
         Constraint::Length(1), // header
         Constraint::Min(1),    // sidebar and conversation
@@ -29,9 +33,13 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
 
     header::draw(frame, rows[0], app);
 
-    let main = Layout::horizontal([Constraint::Length(26), Constraint::Min(1)]).split(rows[1]);
-    sidebar::draw(frame, main[0], app);
-    conversation::draw(frame, main[1], app);
+    if app.sidebar_visible() {
+        let main = Layout::horizontal([Constraint::Length(26), Constraint::Min(1)]).split(rows[1]);
+        sidebar::draw(frame, main[0], app);
+        conversation::draw(frame, main[1], app);
+    } else {
+        conversation::draw(frame, rows[1], app);
+    }
 
     attachments::draw(frame, rows[2]);
     prompt::draw(frame, rows[3], app);
@@ -39,17 +47,18 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
 
     if let Some(screen) = app.screen() {
         match screen {
-            Screen::Picker(picker) => picker.draw(frame, area),
-            Screen::Text(input) => input.draw(frame, area),
-            Screen::Confirm(confirm) => confirm.draw(frame, area),
-            Screen::Params(editor) => editor.draw(frame, area),
-            Screen::Preview(preview) => preview.draw(frame, area),
-            Screen::ExchangeLog(log) => log.draw(frame, area),
+            Screen::Picker(picker) => picker.draw(frame, area, theme),
+            Screen::Text(input) => input.draw(frame, area, theme),
+            Screen::Confirm(confirm) => confirm.draw(frame, area, theme),
+            Screen::Params(editor) => editor.draw(frame, area, theme),
+            Screen::Preview(preview) => preview.draw(frame, area, theme),
+            Screen::ExchangeLog(log) => log.draw(frame, area, theme),
+            Screen::Palette(palette) => palette.draw(frame, area, theme),
         }
     }
 
     if app.help_visible() {
-        screens::help::draw(frame, area);
+        screens::help::draw(frame, area, theme);
     }
 }
 
@@ -170,5 +179,67 @@ mod tests {
     fn open_chat_header_snapshot_at_80x24() {
         let app = App::with_conversation(Vec::new());
         insta::assert_snapshot!("open_chat_header_80x24", render_app(&app, 80, 24));
+    }
+
+    #[test]
+    fn the_sidebar_can_be_hidden_at_80x24() {
+        use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+        let mut app = chat_list_app();
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char('b'),
+            KeyModifiers::CONTROL,
+        )));
+        let screen = render_app(&app, 80, 24);
+
+        assert!(!screen.contains("Chats"), "screen:\n{screen}");
+        assert!(screen.contains("Conversation"), "screen:\n{screen}");
+    }
+
+    /// An app with a chosen theme.
+    fn themed_app(setting: &str) -> App {
+        let mut config = crate::test_support::test_config("anthropic");
+        config.settings.theme = setting.to_string();
+        let store = crate::storage::Store::open_in_memory()
+            .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
+        App::test_app_with(config, store, std::path::PathBuf::from("/nonexistent"))
+    }
+
+    /// A compact dump of every distinct cell colour on screen.
+    fn style_summary(app: &App) -> String {
+        use std::collections::BTreeMap;
+
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend)
+            .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
+        terminal
+            .draw(|frame| draw(frame, app))
+            .unwrap_or_else(|error| panic!("failed to draw the themed layout: {error}"));
+
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for cell in terminal.backend().buffer().content() {
+            let key = format!("fg={:?} bg={:?}", cell.fg, cell.bg);
+            *counts.entry(key).or_insert(0) += 1;
+        }
+        let mut lines: Vec<(usize, String)> = counts
+            .into_iter()
+            .map(|(style, count)| (count, style))
+            .collect();
+        lines.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+        lines
+            .into_iter()
+            .map(|(count, style)| format!("{count:>4}  {style}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn dark_theme_snapshot() {
+        insta::assert_snapshot!("theme_dark_80x24", style_summary(&themed_app("dark")));
+    }
+
+    #[test]
+    fn light_theme_snapshot() {
+        insta::assert_snapshot!("theme_light_80x24", style_summary(&themed_app("light")));
     }
 }

@@ -191,7 +191,7 @@ fn pinning_puts_the_chat_first() {
 }
 
 #[test]
-fn duplicate_copies_settings_without_history() {
+fn duplicate_asks_and_can_copy_settings_without_history() {
     let mut app = app_with_titles(&["Original"]);
     let original = app.chats[0].id;
     app.store
@@ -199,6 +199,8 @@ fn duplicate_copies_settings_without_history() {
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
 
     app.update(key(KeyCode::Char('c')));
+    // The dialog opens first; `n` chooses settings only.
+    app.update(key(KeyCode::Char('n')));
 
     assert_eq!(app.chats.len(), 2);
     let copy = app
@@ -215,6 +217,30 @@ fn duplicate_copies_settings_without_history() {
         app.conversation().map(|conversation| conversation.chat.id),
         Some(copy.id)
     );
+}
+
+#[test]
+fn duplicate_can_copy_the_history() {
+    let mut app = app_with_titles(&["Original"]);
+    let original = app.chats[0].id;
+    app.store
+        .append_message(original, &NewMessage::user("remember me".to_string()))
+        .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
+
+    app.update(key(KeyCode::Char('c')));
+    app.update(key(KeyCode::Char('y')));
+
+    let copy = app
+        .chats
+        .iter()
+        .find(|chat| chat.title == "Original (copy)")
+        .unwrap_or_else(|| panic!("the copy should be listed"));
+    let messages = app
+        .store
+        .messages(copy.id)
+        .unwrap_or_else(|error| panic!("failed to load messages: {error}"));
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].content, "remember me");
 }
 
 #[test]

@@ -23,9 +23,11 @@ use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Role, Store}
 use super::screens::confirm::Confirm;
 use super::screens::exchange_log::ExchangeLog;
 use super::screens::model_picker::ModelPicker;
+use super::screens::palette::Palette;
 use super::screens::params_editor::ParamsEditor;
 use super::screens::request_preview::RequestPreview;
 use super::screens::text_input::TextInput;
+use super::theme::Theme;
 
 mod chat_list;
 pub(crate) mod exchange_log;
@@ -100,6 +102,8 @@ pub(crate) enum Screen {
     Preview(Box<RequestPreview>),
     /// The open chat's raw request/response log.
     ExchangeLog(ExchangeLog),
+    /// The command palette.
+    Palette(Palette),
 }
 
 /// Rows outside the conversation's inner area: header, attachment chips,
@@ -132,6 +136,10 @@ pub(crate) struct App {
     search_focused: bool,
     /// Which pane receives navigation keys.
     focus: Focus,
+    /// Whether the chat-list sidebar is shown.
+    sidebar_visible: bool,
+    /// The configured colours.
+    theme: Theme,
     help_visible: bool,
     /// The open conversation, or `None` before a chat is opened.
     conversation: Option<Conversation>,
@@ -180,6 +188,7 @@ pub(crate) struct App {
 impl App {
     /// Load the chat list and show the first-run notice when it applies.
     pub(crate) fn new(data_dir: PathBuf, config: Config, store: Store) -> App {
+        let theme = Theme::from_setting(&config.settings.theme);
         let mut app = App {
             should_quit: false,
             needs_redraw: true,
@@ -193,6 +202,8 @@ impl App {
             search_due: None,
             search_focused: false,
             focus: Focus::Sidebar,
+            sidebar_visible: true,
+            theme,
             help_visible: false,
             conversation: None,
             selected_message: None,
@@ -261,11 +272,6 @@ impl App {
     /// The role of the message being edited in the prompt, if any.
     pub(crate) fn editing_role(&self) -> Option<Role> {
         self.edit.as_ref().map(|edit| edit.role)
-    }
-
-    /// Whether the prompt is editing a message instead of a new one.
-    pub(crate) fn editing_message(&self) -> bool {
-        self.edit.is_some()
     }
 
     /// The chats currently listed in the sidebar.
@@ -372,6 +378,16 @@ impl App {
     /// Which pane owns the keyboard.
     pub(crate) fn focus(&self) -> Focus {
         self.focus
+    }
+
+    /// The configured colour theme.
+    pub(crate) fn theme(&self) -> Theme {
+        self.theme
+    }
+
+    /// Whether the chat-list sidebar is shown.
+    pub(crate) fn sidebar_visible(&self) -> bool {
+        self.sidebar_visible
     }
 
     /// The prompt text box.

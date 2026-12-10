@@ -1,16 +1,17 @@
-//! A yes/no confirmation dialog for destructive actions.
+//! A yes/no confirmation dialog for destructive or branching actions.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::storage::{ChatId, MessageId};
 
+use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 
-/// Which destructive action the user is confirming.
+/// Which action the dialog asks about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConfirmKind {
     /// Delete the chat with this ID and everything it contains.
@@ -20,6 +21,13 @@ pub(crate) enum ConfirmKind {
     /// Replace the message at the pending rewind's position, or regenerate
     /// from it, once the user confirms.
     Rewind(RewindAction),
+    /// Copy this chat's settings, with or without its history.
+    DuplicateChat {
+        /// The chat to copy.
+        chat_id: ChatId,
+        /// Whether the copy keeps the messages.
+        copy_history: bool,
+    },
 }
 
 /// The two history rewrites that need a confirmation.
@@ -34,10 +42,20 @@ pub(crate) enum RewindAction {
 /// What the user did in the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConfirmEvent {
-    /// Esc or `n`: leave everything as it is.
+    /// Esc: leave everything as it is.
     Cancel,
     /// Enter or `y`: perform the action.
     Confirmed,
+    /// `n` on a dialog with a second positive choice: perform that one.
+    Alternate,
+}
+
+/// A second positive choice, so one dialog can ask "with or without?".
+struct Alternate {
+    /// What the `n` key does, shown beside it.
+    verb: &'static str,
+    /// The action to perform.
+    kind: ConfirmKind,
 }
 
 /// A one-question modal. The message states exactly what will be lost.
@@ -46,6 +64,7 @@ pub(crate) struct Confirm {
     message: String,
     verb: &'static str,
     kind: ConfirmKind,
+    alternate: Option<Alternate>,
 }
 
 impl Confirm {
@@ -66,6 +85,27 @@ impl Confirm {
             message,
             verb,
             kind,
+            alternate: None,
+        }
+    }
+
+    /// Build a two-choice confirmation.
+    ///
+    /// Enter or `y` performs `kind`; `n` performs `alternate_kind`; Esc cancels.
+    pub(crate) fn with_alternate(
+        title: &str,
+        message: String,
+        verb: &'static str,
+        kind: ConfirmKind,
+        alternate_verb: &'static str,
+        alternate_kind: ConfirmKind,
+    ) -> Confirm {
+        Confirm {
+            alternate: Some(Alternate {
+                verb: alternate_verb,
+                kind: alternate_kind,
+            }),
+            ..Confirm::with_verb(title, message, verb, kind)
         }
     }
 
@@ -83,22 +123,34 @@ impl Confirm {
     pub(crate) fn handle_key(&self, key: KeyEvent) -> Option<ConfirmEvent> {
         match key.code {
             KeyCode::Enter | KeyCode::Char('y' | 'Y') => Some(ConfirmEvent::Confirmed),
-            KeyCode::Esc | KeyCode::Char('n' | 'N') => Some(ConfirmEvent::Cancel),
+            KeyCode::Esc => Some(ConfirmEvent::Cancel),
+            KeyCode::Char('n' | 'N') if self.alternate.is_some() => Some(ConfirmEvent::Alternate),
+            KeyCode::Char('n' | 'N') => Some(ConfirmEvent::Cancel),
             _ => None,
         }
     }
 
+    /// The action the `n` key performs on a two-choice dialog.
+    pub(crate) fn alternate_kind(&self) -> Option<ConfirmKind> {
+        self.alternate.as_ref().map(|alternate| alternate.kind)
+    }
+
     /// Draw the dialog centred on `area`.
-    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect) {
+    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 70, 7);
-        frame.render_widget(Clear, popup);
+        theme::fill(frame, popup, theme);
+        let hint = match &self.alternate {
+            Some(alternate) => format!(" y {} · n {} · Esc cancel", self.verb, alternate.verb),
+            None => format!(" Enter/y {} · Esc/n cancel", self.verb),
+        };
         frame.render_widget(
-            Paragraph::new(format!(
-                " {}\n\n Enter/y {} · Esc/n cancel",
-                self.message(),
-                self.verb
-            ))
-            .block(Block::bordered().title(format!(" {} ", self.title))),
+            Paragraph::new(format!(" {}\n\n{hint}", self.message()))
+                .style(theme.base())
+                .block(
+                    Block::bordered()
+                        .title(format!(" {} ", self.title))
+                        .style(theme.base()),
+                ),
             popup,
         );
     }
@@ -137,5 +189,38 @@ mod tests {
             Some(ConfirmEvent::Cancel)
         );
         assert_eq!(confirm.handle_key(key(KeyCode::Char('x'))), None);
+    }
+
+    #[test]
+    fn a_second_choice_turns_n_into_that_choice() {
+        let confirm = Confirm::with_alternate(
+            "Duplicate chat",
+            "Copy the history too?".to_string(),
+            "copy history",
+            ConfirmKind::DuplicateChat {
+                chat_id: 3,
+                copy_history: true,
+            },
+            "settings only",
+            ConfirmKind::DuplicateChat {
+                chat_id: 3,
+                copy_history: false,
+            },
+        );
+        assert_eq!(
+            confirm.handle_key(key(KeyCode::Char('n'))),
+            Some(ConfirmEvent::Alternate)
+        );
+        assert_eq!(
+            confirm.handle_key(key(KeyCode::Esc)),
+            Some(ConfirmEvent::Cancel)
+        );
+        assert_eq!(
+            confirm.alternate_kind(),
+            Some(ConfirmKind::DuplicateChat {
+                chat_id: 3,
+                copy_history: false,
+            })
+        );
     }
 }

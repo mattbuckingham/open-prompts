@@ -7,8 +7,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui_textarea::{Input, TextArea};
@@ -17,6 +16,7 @@ use serde_json::{Map, Value};
 use crate::engine::UserDraft;
 use crate::wire::WireRequest;
 
+use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 
 /// What the user did in the preview.
@@ -111,10 +111,12 @@ impl RequestPreview {
     }
 
     /// Draw the preview over `area`.
-    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect) {
+    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 110, area.height);
-        frame.render_widget(Clear, popup);
-        let block = Block::bordered().title(format!(" Request preview · {} ", self.provider));
+        theme::fill(frame, popup, theme);
+        let block = Block::bordered()
+            .title(format!(" Request preview · {} ", self.provider))
+            .style(theme.base());
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
 
@@ -129,21 +131,25 @@ impl RequestPreview {
         ])
         .split(inner);
 
-        frame.render_widget(Paragraph::new(headers.join("\n")), rows[0]);
+        frame.render_widget(
+            Paragraph::new(headers.join("\n")).style(theme.muted()),
+            rows[0],
+        );
         frame.render_widget(&self.body, rows[1]);
 
         let feedback =
             Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(rows[2]);
         if let Some(error) = &self.error {
             frame.render_widget(
-                Paragraph::new(format!(" {error}")).style(Style::new().fg(Color::Red)),
+                Paragraph::new(format!(" {error}")).style(theme.error()),
                 feedback[0],
             );
         }
         frame.render_widget(
             Paragraph::new(
                 " Ctrl+S send · Ctrl+K keep as params · Ctrl+Y copy as curl · Esc cancel",
-            ),
+            )
+            .style(theme.muted()),
             feedback[1],
         );
     }

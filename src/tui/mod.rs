@@ -39,6 +39,7 @@ mod highlight;
 mod keymap;
 mod markdown;
 pub(crate) mod screens;
+mod theme;
 pub(crate) mod view;
 
 use app::App;

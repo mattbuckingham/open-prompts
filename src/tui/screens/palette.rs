@@ -1,1 +1,223 @@
-//! Command palette listing every action and its key.
+//! The command palette: every action, filtered as you type.
+//!
+//! The palette is pure state. It returns the chosen [`Action`] and lets the app
+//! close the screen and run it; it must not change any other state.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::super::action::Action;
+use super::super::theme::{self, Theme};
+use super::text_input::centred_popup;
+
+/// What the user chose in the palette.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PaletteEvent {
+    /// Esc: close without running anything.
+    Cancel,
+    /// Run this command.
+    Run(Action),
+}
+
+/// The palette's filter text and selection.
+pub(crate) struct Palette {
+    query: String,
+    selected: usize,
+}
+
+impl Palette {
+    /// Start with no filter and the first command selected.
+    pub(crate) fn new() -> Palette {
+        Palette {
+            query: String::new(),
+            selected: 0,
+        }
+    }
+
+    /// The commands matching the current filter.
+    pub(crate) fn visible(&self) -> Vec<Action> {
+        let query = self.query.trim().to_lowercase();
+        Action::all()
+            .iter()
+            .copied()
+            .filter(|action| {
+                query.is_empty()
+                    || action.title().to_lowercase().contains(&query)
+                    || action.keys().to_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
+    /// Apply one key press, or return what the user chose.
+    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<PaletteEvent> {
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return None;
+        }
+        match key.code {
+            KeyCode::Esc => Some(PaletteEvent::Cancel),
+            KeyCode::Enter => self
+                .visible()
+                .get(self.selected)
+                .copied()
+                .map(PaletteEvent::Run),
+            KeyCode::Char(character) => {
+                self.query.push(character);
+                self.selected = 0;
+                None
+            }
+            KeyCode::Backspace => {
+                self.query.pop();
+                self.selected = 0;
+                None
+            }
+            KeyCode::Up => {
+                self.selected = self.selected.saturating_sub(1);
+                None
+            }
+            KeyCode::Down => {
+                let last = self.visible().len().saturating_sub(1);
+                self.selected = self.selected.saturating_add(1).min(last);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Draw the palette centred on `area`.
+    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
+        let popup = centred_popup(area, 70, 24);
+        theme::fill(frame, popup, theme);
+        let block = Block::bordered()
+            .title(" Command palette ")
+            .style(theme.base());
+        let inner = block.inner(popup);
+        frame.render_widget(block, popup);
+        if inner.height < 3 {
+            return;
+        }
+
+        let rows = Layout::vertical([
+            Constraint::Length(1), // filter
+            Constraint::Min(1),    // commands
+            Constraint::Length(1), // hints
+        ])
+        .split(inner);
+
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled("> ", theme.accent()),
+                Span::raw(self.query.clone()),
+            ]))
+            .style(theme.base()),
+            rows[0],
+        );
+
+        let visible = self.visible();
+        if visible.is_empty() {
+            frame.render_widget(
+                Paragraph::new("No matching commands").style(theme.muted()),
+                rows[1],
+            );
+        } else {
+            let items = visible
+                .iter()
+                .map(|action| {
+                    ListItem::new(Line::from(vec![
+                        Span::styled(format!(" {:<12}", action.keys()), theme.muted()),
+                        Span::raw(action.title()),
+                    ]))
+                })
+                .collect::<Vec<_>>();
+            let mut state = ListState::default();
+            state.select(Some(self.selected.min(visible.len() - 1)));
+            frame.render_stateful_widget(
+                List::new(items)
+                    .style(theme.base())
+                    .highlight_style(Style::new().add_modifier(Modifier::REVERSED)),
+                rows[1],
+                &mut state,
+            );
+        }
+
+        frame.render_widget(
+            Paragraph::new(" Enter run · Esc close · type to filter").style(theme.muted()),
+            rows[2],
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn type_text(palette: &mut Palette, text: &str) {
+        for character in text.chars() {
+            palette.handle_key(key(KeyCode::Char(character)));
+        }
+    }
+
+    #[test]
+    fn lists_every_action_when_empty() {
+        let palette = Palette::new();
+        assert_eq!(palette.visible().len(), Action::all().len());
+    }
+
+    #[test]
+    fn every_action_is_reachable_from_the_palette() {
+        for &action in Action::all() {
+            let mut palette = Palette::new();
+            type_text(&mut palette, action.title());
+            let visible = palette.visible();
+            assert!(
+                visible.contains(&action),
+                "the palette filter `{}` hides {action:?}",
+                action.title()
+            );
+            let index = visible
+                .iter()
+                .position(|candidate| *candidate == action)
+                .unwrap_or(0);
+            palette.selected = index;
+            assert_eq!(
+                palette.handle_key(key(KeyCode::Enter)),
+                Some(PaletteEvent::Run(action))
+            );
+        }
+    }
+
+    #[test]
+    fn the_filter_narrows_the_list_and_enter_runs_the_choice() {
+        let mut palette = Palette::new();
+        type_text(&mut palette, "sidebar");
+        assert_eq!(palette.visible(), vec![Action::ToggleSidebar]);
+        assert_eq!(
+            palette.handle_key(key(KeyCode::Enter)),
+            Some(PaletteEvent::Run(Action::ToggleSidebar))
+        );
+    }
+
+    #[test]
+    fn escape_cancels_and_enter_with_no_match_does_nothing() {
+        let mut palette = Palette::new();
+        assert_eq!(
+            palette.handle_key(key(KeyCode::Esc)),
+            Some(PaletteEvent::Cancel)
+        );
+
+        type_text(&mut palette, "zzzzzz");
+        assert!(palette.visible().is_empty());
+        assert_eq!(palette.handle_key(key(KeyCode::Enter)), None);
+    }
+}

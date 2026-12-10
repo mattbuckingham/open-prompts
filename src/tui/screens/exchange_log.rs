@@ -8,14 +8,15 @@ use std::cell::Cell;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::Text;
-use ratatui::widgets::{Block, Cell as TableCell, Clear, Paragraph, Row, Table};
+use ratatui::widgets::{Block, Cell as TableCell, Paragraph, Row, Table};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::storage::{Exchange, ExchangeId, ExchangeSummary, Outcome};
 
+use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 
 /// How many lines PageUp and PageDown move in the detail panes.
@@ -206,28 +207,31 @@ impl ExchangeLog {
     }
 
     /// Draw the list or the open detail over `area`.
-    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect) {
+    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 100, area.height);
-        frame.render_widget(Clear, popup);
+        theme::fill(frame, popup, theme);
         match &self.detail {
-            Some(detail) => self.draw_detail(frame, popup, detail),
-            None => self.draw_list(frame, popup),
+            Some(detail) => self.draw_detail(frame, popup, detail, theme),
+            None => self.draw_list(frame, popup, theme),
         }
     }
 
     /// The list of exchanges, oldest first.
-    fn draw_list(&self, frame: &mut Frame, popup: Rect) {
-        let block = Block::bordered().title(format!(
-            " Exchange log · {} · {} ",
-            self.title,
-            self.exchanges.len()
-        ));
+    fn draw_list(&self, frame: &mut Frame, popup: Rect, theme: Theme) {
+        let block = Block::bordered()
+            .title(format!(
+                " Exchange log · {} · {} ",
+                self.title,
+                self.exchanges.len()
+            ))
+            .style(theme.base());
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
 
         if self.exchanges.is_empty() {
             frame.render_widget(
-                Paragraph::new(" No exchanges yet. Send a prompt to create one."),
+                Paragraph::new(" No exchanges yet. Send a prompt to create one.")
+                    .style(theme.base()),
                 inner,
             );
             return;
@@ -259,22 +263,26 @@ impl ExchangeLog {
             Constraint::Length(8),
             Constraint::Length(7),
         ];
-        let table = Table::new(rows, widths).header(Row::new([
-            "#", "Outcome", "Status", "Duration", "Message", "Edited",
-        ]));
+        let table = Table::new(rows, widths)
+            .header(Row::new([
+                "#", "Outcome", "Status", "Duration", "Message", "Edited",
+            ]))
+            .style(theme.base());
         frame.render_widget(table, sections[0]);
         frame.render_widget(
-            Paragraph::new(" ↑/↓ move · Enter detail · Esc close"),
+            Paragraph::new(" ↑/↓ move · Enter detail · Esc close").style(theme.muted()),
             sections[1],
         );
     }
 
     /// One exchange's request and raw response.
-    fn draw_detail(&self, frame: &mut Frame, popup: Rect, detail: &Detail) {
-        let block = Block::bordered().title(format!(
-            " Exchange #{} · {} ",
-            detail.exchange.id, self.title
-        ));
+    fn draw_detail(&self, frame: &mut Frame, popup: Rect, detail: &Detail, theme: Theme) {
+        let block = Block::bordered()
+            .title(format!(
+                " Exchange #{} · {} ",
+                detail.exchange.id, self.title
+            ))
+            .style(theme.base());
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
 
@@ -284,10 +292,13 @@ impl ExchangeLog {
             Constraint::Length(1),
         ])
         .split(inner);
-        frame.render_widget(Paragraph::new(summary_line(detail)), rows[0]);
+        frame.render_widget(
+            Paragraph::new(summary_line(detail)).style(theme.base()),
+            rows[0],
+        );
 
         let panes = Layout::vertical([Constraint::Min(1), Constraint::Min(1)]).split(rows[1]);
-        let request = pane_block("Request (masked)", detail.pane == Pane::Request);
+        let request = pane_block("Request (masked)", detail.pane == Pane::Request, theme);
         draw_pane(
             frame,
             panes[0],
@@ -295,8 +306,9 @@ impl ExchangeLog {
             &request_text(&detail.exchange),
             detail.request_scroll,
             &detail.max_request_scroll,
+            theme,
         );
-        let response = pane_block("Response (raw)", detail.pane == Pane::Response);
+        let response = pane_block("Response (raw)", detail.pane == Pane::Response, theme);
         draw_pane(
             frame,
             panes[1],
@@ -304,10 +316,12 @@ impl ExchangeLog {
             &response_text(&detail.exchange),
             detail.response_scroll,
             &detail.max_response_scroll,
+            theme,
         );
 
         frame.render_widget(
-            Paragraph::new(" Tab pane · ↑/↓ scroll · PgUp/PgDn page · Esc back"),
+            Paragraph::new(" Tab pane · ↑/↓ scroll · PgUp/PgDn page · Esc back")
+                .style(theme.muted()),
             rows[2],
         );
     }
@@ -366,18 +380,21 @@ fn summary_line(detail: &Detail) -> String {
 }
 
 /// A pane's block, marking the one that owns the keyboard.
-fn pane_block(title: &str, focused: bool) -> Block<'static> {
+fn pane_block(title: &str, focused: bool, theme: Theme) -> Block<'static> {
     let title = if focused {
         format!(" ▸ {title} ")
     } else {
         format!(" {title} ")
     };
     let style = if focused {
-        Style::new().fg(Color::Cyan)
+        theme.accent()
     } else {
-        Style::new().fg(Color::DarkGray)
+        theme.muted()
     };
-    Block::bordered().title(title).border_style(style)
+    Block::bordered()
+        .title(title)
+        .border_style(style)
+        .style(theme.base())
 }
 
 /// Draw wrapped text in one pane and record how far it can scroll.
@@ -388,6 +405,7 @@ fn draw_pane(
     text: &str,
     scroll: u16,
     max_scroll: &Cell<u16>,
+    theme: Theme,
 ) {
     let inner = block.inner(area);
     let lines = crate::tui::markdown::wrap_text(Text::raw(text.to_string()), inner.width);
@@ -396,6 +414,7 @@ fn draw_pane(
     max_scroll.set(max);
     frame.render_widget(
         Paragraph::new(lines)
+            .style(theme.base())
             .block(block)
             .scroll((scroll.min(max), 0)),
         area,
