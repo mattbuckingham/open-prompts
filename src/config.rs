@@ -165,18 +165,19 @@ impl ProviderConfig {
         if let Some(key) = non_empty(self.api_key.clone()) {
             return Some(key);
         }
-        // docs/PROVIDERS.md gives the built-in Gemini provider two key env vars:
-        // GEMINI_API_KEY and, as a fallback, GOOGLE_API_KEY. The fallback belongs
-        // to that default source only: when the config names any other variable,
-        // only that variable (and `api_key`) is used. Other provider types never
-        // get a second source.
-        let uses_default_gemini_env = self
-            .api_key_env
-            .as_deref()
-            .map(|name| name == "GEMINI_API_KEY")
-            .unwrap_or(true);
+        // docs/PROVIDERS.md gives the built-in `gemini` provider two key env
+        // vars: GEMINI_API_KEY and, as a fallback, GOOGLE_API_KEY. The fallback
+        // belongs to that built-in only: a user-created Gemini-typed provider,
+        // or one that names another variable, uses only that variable (and
+        // `api_key`). Other provider types never get a second source.
+        let builtin_gemini_env = self.name == "gemini"
+            && self
+                .api_key_env
+                .as_deref()
+                .map(|name| name == "GEMINI_API_KEY")
+                .unwrap_or(true);
         if self.provider_type == ProviderType::Gemini
-            && uses_default_gemini_env
+            && builtin_gemini_env
             && let Some(key) = non_empty(env("GOOGLE_API_KEY"))
         {
             return Some(key);
@@ -1372,6 +1373,19 @@ x-mode = "fast"
             gemini.resolved_api_key_from(&named).as_deref(),
             Some("test-custom-key")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_user_gemini_provider_does_not_get_the_google_fallback() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml(
+            "[providers.my_gemini]\ntype = \"gemini\"\nbase_url = \"https://generativelanguage.googleapis.com\"\n",
+            &config_dir(),
+        )?;
+        let my_gemini = provider(&config, "my_gemini");
+
+        let google = fake_env(&[("GOOGLE_API_KEY", "test-google-key")]);
+        assert_eq!(my_gemini.resolved_api_key_from(&google), None);
         Ok(())
     }
 

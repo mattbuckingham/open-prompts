@@ -41,8 +41,9 @@ async fn main() -> anyhow::Result<()> {
 /// Resolve the app's directories and load the configuration.
 ///
 /// An unknown provider `type` fails here with a message naming the provider
-/// (PRODUCT_SPEC F1.5). When the TUI arrives (T12) this will return the loaded
-/// configuration instead.
+/// (PRODUCT_SPEC F1.5). The value is intentionally discarded until T12 passes
+/// it to the TUI; loading it once at startup is what makes a broken config fail
+/// before the first request instead of after the user has typed one.
 ///
 /// This must stay runtime-free: `main` runs it on a blocking pool thread.
 fn load_configuration() -> anyhow::Result<()> {

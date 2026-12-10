@@ -32,7 +32,10 @@ fn startup_fails_on_an_unknown_provider_type() {
         .unwrap_or_else(|error| panic!("failed to write the config: {error}"));
 
     let output = Command::new(env!("CARGO_BIN_EXE_open-prompts"))
+        .env_clear()
         .env("OPEN_PROMPTS_CONFIG", &config_file)
+        .env("HOME", directory.path())
+        .env("USERPROFILE", directory.path())
         .output()
         .unwrap_or_else(|error| panic!("failed to run open-prompts: {error}"));
 
