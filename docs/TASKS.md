@@ -26,6 +26,8 @@ can run in parallel; each still starts from the latest `main`.
 - T24's tests are merged; its manual step is Bucky's and can happen at any time.
 - **Fix-ups (from the 2026-12-10 final review):** T25 and T26 need T23. Both touch
   `tui/app/`, so run them in order: T25 first (it fixes a bug), then T26.
+- **Providers:** T27 (DeepSeek) needs T23. It touches no `tui/` or `storage/` file, so it can
+  run alongside T25 and T26.
 
 ---
 
@@ -306,6 +308,49 @@ the rewound replacement is saved **without** its images and nothing tells the us
   with threshold 50 reports nothing in `src/` outside tests. If a file is added, list it in the
   PR description; the ARCHITECTURE module map is updated afterwards on a `docs/` branch
   (agent/ PRs can't change docs).
+
+## Providers
+
+### [ ] T27. DeepSeek as a built-in provider (F1, F9)
+DeepSeek speaks OpenAI Chat Completions, so this is **config, fixtures and tests only**: no new
+`Adapter`, no new `ProviderType`, no change to `providers/openai.rs` unless a test below fails
+(if one does, stop and say why in the PR instead of special-casing DeepSeek). Everything you
+need is in PROVIDERS.md, "DeepSeek"; trust it over what you remember (`deepseek-chat` and
+`deepseek-reasoner` no longer exist).
+- **Built-in provider** (`config/providers.rs`): add `deepseek` exactly as the PROVIDERS.md
+  table says: type `openai`, base URL `https://api.deepseek.com` (no `/v1`), key env
+  `DEEPSEEK_API_KEY`, default model `deepseek-flash`, suggestions
+  `SUGGESTED_DEEPSEEK_MODELS = ["deepseek-flash", "deepseek-v4-pro"]`, default params
+  `usage_params()`, no headers, `system_role` `"system"`, not local.
+- **Starter config** (`config/sample.rs`): add a `[providers.deepseek]` block with
+  `api_key_env = "DEEPSEEK_API_KEY"`, between gemini and ollama.
+- **Other lists of built-ins:** grep `src/` and `tests/` for places that enumerate the built-in
+  providers (for example the count in `builtin_providers_match_the_providers_doc`) and add
+  `deepseek` where a list is meant to be complete. Code that loops over `config.providers`
+  needs no change.
+- **Fixture** `tests/fixtures/sse/deepseek_reasoning.txt`, copied from the PROVIDERS.md DeepSeek
+  stream: a `: keep-alive` comment first, `"usage": null` on every chunk but the last, deltas
+  with `"content": null` beside `reasoning_content` and the other way round, and the usage on
+  the same chunk as `finish_reason`.
+- **Live tests** (`tests/live.rs`): add `deepseek_text` and `deepseek_image` like the others
+  (the default model reads images). Update the module doc if it lists providers.
+- **Tests:**
+  - Built-in defaults: five providers; every `deepseek` field above.
+  - F1.8: no config file plus `DEEPSEEK_API_KEY` → `deepseek` is ready; `assemble_request` for
+    `deepseek:deepseek-flash` gives URL `https://api.deepseek.com/chat/completions`,
+    `authorization: Bearer …`, a first message with role `system`, and
+    `stream_options.include_usage` from the default params.
+  - F1.2: a user file that sets only `[providers.deepseek] default_model = "deepseek-v4-pro"`
+    keeps the built-in base URL and key env.
+  - Accumulator with the fixture (in `providers/openai/tests.rs`): thinking and text arrive as
+    separate events and are not mixed up by the `null` keys; exactly one `Stop`; usage read
+    from the finish chunk (`input_tokens` 25, `output_tokens` 40); the keep-alive comment
+    produces no event.
+  - F9.1 for DeepSeek: a user turn with one image builds the `image_url` data-URL part.
+  - `models` against wiremock: `GET {base_url}/models` (no `/v1`) returns both IDs.
+- **Checks:** CI checks pass. `open-prompts providers` lists `deepseek`. After merge, Bucky adds
+  DeepSeek to the T24 manual live run (`DEEPSEEK_API_KEY` is the key the AI review already
+  uses).
 
 ---
 

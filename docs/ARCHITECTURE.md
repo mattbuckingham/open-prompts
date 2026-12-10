@@ -90,7 +90,8 @@ src/
                        (request_preview/ and exchange_log/ hold their tests.rs)
 tests/
   fixtures/sse/        anthropic_text.txt, anthropic_thinking.txt, anthropic_error.txt,
-                       openai_text.txt, openai_usage.txt, gemini_text.txt
+                       openai_text.txt, openai_usage.txt, deepseek_reasoning.txt,
+                       gemini_text.txt
   fixtures/images/     tiny.png, tiny.jpg, jpeg_named.png
   cli.rs               runs the built binary against wiremock (F11)
   live.rs              #[ignore] live provider tests (T24)

@@ -1,7 +1,7 @@
 # open-prompts
 
 A fast, keyboard-driven terminal app for technical users who want full control over what they
-send to LLM APIs. Run many chats at once across Anthropic, OpenAI, Google Gemini, Ollama and any
+send to LLM APIs. Run many chats at once across Anthropic, OpenAI, Google Gemini, DeepSeek, Ollama and any
 OpenAI-compatible endpoint. Each chat has a system prompt file you edit in your own editor, and
 you can attach images. You can preview and edit the exact HTTP request, read the raw log of every
 exchange, and rewind to any message to edit it and get a new reply.
@@ -11,7 +11,7 @@ exchange, and rewind to any message to edit it and get a new reply.
 >
 > Status: in development. Tasks T1–T23 are merged: the core library, CLI and the full TUI
 > (request control, history editing, images, palette, themes and release config). Open:
-> T24's manual live run, the release workflow, and fix-up tasks T25–T26. The app is built task
+> T24's manual live run, the release workflow, and fix-up tasks T25–T26, and T27 (DeepSeek as a built-in provider). The app is built task
 > by task by AI coding agents (OpenCode) following the docs below.
 
 ## Docs for agents
@@ -22,7 +22,7 @@ exchange, and rewind to any message to edit it and get a new reply.
 | [`opencode.json`](opencode.json) | Also loads `docs/ARCHITECTURE.md` into every session |
 | [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md) | Features F1–F11 with acceptance criteria |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Modules, schema, request assembly, streaming, event loop, testing, release |
-| [`docs/PROVIDERS.md`](docs/PROVIDERS.md) | Raw HTTP formats, SSE shapes, image formats, model IDs (verified 2026-12-09) |
+| [`docs/PROVIDERS.md`](docs/PROVIDERS.md) | Raw HTTP formats, SSE shapes, image formats, model IDs (verified 2026-12-09; DeepSeek 2026-12-10) |
 | [`docs/TASKS.md`](docs/TASKS.md) | Ordered tasks in 5 milestones plus cleanup tasks, one PR each, with a Done log |
 
 ## Using these docs with OpenCode
