@@ -58,11 +58,11 @@ impl App {
 
     /// Change state for `action` and return the effects it needs.
     fn apply(&mut self, action: Action) -> Vec<Effect> {
+        self.needs_redraw = true;
         match action {
             Action::Quit => vec![Effect::Quit],
             Action::ToggleHelp => {
                 self.help_visible = !self.help_visible;
-                self.needs_redraw = true;
                 Vec::new()
             }
         }

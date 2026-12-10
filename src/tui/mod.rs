@@ -69,7 +69,11 @@ static PANIC_HOOK: Once = Once::new();
 pub(crate) async fn run() -> io::Result<()> {
     require_interactive(io::stdin().is_terminal(), io::stdout().is_terminal())?;
 
-    let mut terminal = setup_terminal()?;
+    // Terminal setup includes the kitty-support probe, which blocks on the
+    // terminal's reply, so keep it off the async runtime.
+    let mut terminal = tokio::task::spawn_blocking(setup_terminal)
+        .await
+        .map_err(io::Error::other)??;
     let result = event_loop(&mut terminal).await;
     restore_terminal();
     result
@@ -131,6 +135,8 @@ fn apply_event(app: &mut App, event: Option<io::Result<Event>>) -> io::Result<bo
 }
 
 /// Draw the pending frame, if any.
+///
+/// A draw failure leaves `needs_redraw` set so the next tick retries it.
 fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<(), B::Error> {
     if app.needs_redraw {
         terminal.draw(|frame| view::draw(frame, app))?;
@@ -141,12 +147,12 @@ fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result
 
 /// Enter raw mode and the alternate screen, then enable the extra input modes.
 fn setup_terminal() -> io::Result<TuiTerminal> {
-    install_panic_hook();
-
     if let Err(error) = enable_terminal_modes() {
         restore_terminal();
         return Err(error);
     }
+    // Install the hook only after the modes it restores are actually enabled.
+    install_panic_hook();
 
     // `Terminal::new` may fail after the screen has already changed; restore in
     // that case too so a failed launch never leaves the shell in raw mode.
