@@ -1,4 +1,4 @@
-//! Startup budget: the release binary reaches its first frame quickly with many chats.
+//! Startup budget: the release binary reaches its first drawn frame quickly with many chats.
 //!
 //! Ignored by default because it needs a release build and a pseudo-terminal and
 //! asserts a timing budget. Run it with:
@@ -50,7 +50,7 @@ fn shell_quote(value: &str) -> String {
 
 /// Find the milliseconds in the `--bench-startup` output.
 fn parse_first_frame_ms(output: &str) -> Option<f64> {
-    let (_, rest) = output.split_once("first frame: ")?;
+    let (_, rest) = output.split_once("first drawn frame: ")?;
     let (number, _) = rest.split_once(" ms")?;
     number.trim().parse().ok()
 }
@@ -84,7 +84,7 @@ fn startup_first_frame_with_1000_chats_is_under_100_ms() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let elapsed = parse_first_frame_ms(&screen).unwrap_or_else(|| {
         panic!(
-            "no `first frame` line (status {:?}):\nstdout:\n{screen}\nstderr:\n{stderr}",
+            "no `first drawn frame` line (status {:?}):\nstdout:\n{screen}\nstderr:\n{stderr}",
             output.status
         )
     });
@@ -92,5 +92,5 @@ fn startup_first_frame_with_1000_chats_is_under_100_ms() {
         elapsed < BUDGET_MS,
         "first frame took {elapsed:.1} ms with {CHAT_COUNT} chats; budget is {BUDGET_MS} ms"
     );
-    eprintln!("first frame with {CHAT_COUNT} chats: {elapsed:.1} ms");
+    eprintln!("first drawn frame with {CHAT_COUNT} chats: {elapsed:.1} ms");
 }

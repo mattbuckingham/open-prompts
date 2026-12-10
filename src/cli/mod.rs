@@ -21,9 +21,11 @@ mod send;
 #[derive(Debug, Parser)]
 #[command(name = "open-prompts", version, about)]
 pub struct Cli {
-    /// Time the TUI from process start to its first frame, then exit.
+    /// Time the TUI from process start to its first drawn frame, then exit.
     ///
-    /// The time is printed to stderr. The terminal must still be interactive;
+    /// The first frame is drawn before the optional keyboard-enhancement probe,
+    /// so this measures what the user sees, not when input setup finishes. The
+    /// time is printed to stderr. The terminal must still be interactive;
     /// scripts can supply a pseudo-terminal with `script`.
     #[arg(long)]
     pub bench_startup: bool,

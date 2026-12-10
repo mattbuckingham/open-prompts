@@ -79,7 +79,7 @@ static KEYBOARD_ENHANCEMENT: std::sync::OnceLock<bool> = std::sync::OnceLock::ne
 /// restored. The terminal is restored on every exit path, including panics.
 ///
 /// When `bench_startup` is set, one frame is drawn, the terminal is restored,
-/// and the time from `started_at` to that frame is printed to stderr.
+/// and the time from `started_at` to that drawn frame is printed to stderr.
 pub(crate) async fn run(
     paths: Paths,
     config: Config,
@@ -114,7 +114,10 @@ pub(crate) async fn run(
     // excludes the restore work itself.
     match result {
         Ok(Some(elapsed)) => {
-            eprintln!("first frame: {:.1} ms", elapsed.as_secs_f64() * 1000.0);
+            eprintln!(
+                "first drawn frame: {:.1} ms",
+                elapsed.as_secs_f64() * 1000.0
+            );
             Ok(())
         }
         Ok(None) => Ok(()),
@@ -310,6 +313,10 @@ fn enable_terminal_modes() -> io::Result<()> {
 /// seconds, so the first frame is drawn before this runs. A failed probe is
 /// treated as "unsupported" and is not retried; later re-entries (after the
 /// external editor) reuse the cached answer and only re-push the flags.
+///
+/// Crossterm queues events that do not match the probe's filter instead of
+/// dropping them, so a key typed while the terminal answers still reaches the
+/// event stream afterwards.
 fn enable_keyboard_enhancement() -> io::Result<()> {
     let supported =
         *KEYBOARD_ENHANCEMENT.get_or_init(|| supports_keyboard_enhancement().unwrap_or(false));
