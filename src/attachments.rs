@@ -226,12 +226,24 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
             });
         }
     };
-    let width = u32::try_from(size.width).map_err(|_| AttachmentError::DimensionsTooLarge {
-        path: source.to_path_buf(),
-    })?;
-    let height = u32::try_from(size.height).map_err(|_| AttachmentError::DimensionsTooLarge {
-        path: source.to_path_buf(),
-    })?;
+    let width = match u32::try_from(size.width) {
+        Ok(width) => width,
+        Err(_) => {
+            let _ = fs::remove_file(&stored);
+            return Err(AttachmentError::DimensionsTooLarge {
+                path: source.to_path_buf(),
+            });
+        }
+    };
+    let height = match u32::try_from(size.height) {
+        Ok(height) => height,
+        Err(_) => {
+            let _ = fs::remove_file(&stored);
+            return Err(AttachmentError::DimensionsTooLarge {
+                path: source.to_path_buf(),
+            });
+        }
+    };
 
     Ok(ImportedImage {
         sha256,
