@@ -120,6 +120,12 @@ pub enum AttachmentError {
         #[source]
         source: io::Error,
     },
+    /// A file already occupies the content-addressed name with other bytes.
+    #[error("the attachment `{}` already exists with different contents", path.display())]
+    Conflict {
+        /// The path that is already occupied.
+        path: PathBuf,
+    },
     /// The copied file could not be written.
     #[error("cannot write attachment `{}`: {source}", path.display())]
     Write {
@@ -280,12 +286,25 @@ fn sha256_hex(data: &[u8]) -> String {
 ///
 /// `rename` replaces an existing target on Unix. On Windows it fails when the
 /// target exists, so a concurrent import of the same bytes is accepted through
-/// the recovery branch below rather than treated as an error.
+/// the recovery branch below rather than treated as an error. An existing entry
+/// is only accepted when its bytes are exactly the bytes we would store.
 fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
-    if path.exists() {
-        return Ok(());
+    match same_contents(path, data) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {
+            return Err(AttachmentError::Conflict {
+                path: path.to_path_buf(),
+            });
+        }
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {}
+        Err(source) => {
+            return Err(AttachmentError::Read {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
     }
-    let temporary = temporary_sibling(path);
+    let temporary = temporary_sibling(path)?;
     let result = fs::write(&temporary, data).and_then(|()| fs::rename(&temporary, path));
     match result {
         Ok(()) => Ok(()),
@@ -293,7 +312,7 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
             let _ = fs::remove_file(&temporary);
             // The target can only appear here when a concurrent import of the
             // same bytes won the race; its contents are identical to ours.
-            if path.exists() {
+            if matches!(same_contents(path, data), Ok(true)) {
                 return Ok(());
             }
             Err(AttachmentError::Write {
@@ -304,13 +323,34 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
     }
 }
 
+/// Whether the directory entry at `path` is a regular file with exactly `data`.
+///
+/// `symlink_metadata` judges the entry itself, so a dangling symlink is a
+/// conflict rather than a missing file that could be replaced.
+fn same_contents(path: &Path, data: &[u8]) -> io::Result<bool> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.file_type().is_file() {
+        return Ok(false);
+    }
+    Ok(fs::read(path)? == data)
+}
+
 /// A unique sibling used while writing an attachment.
-fn temporary_sibling(path: &Path) -> PathBuf {
+fn temporary_sibling(path: &Path) -> Result<PathBuf, AttachmentError> {
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let Some(file_name) = path.file_name() else {
+        return Err(AttachmentError::Write {
+            path: path.to_path_buf(),
+            source: io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the attachment path has no file name",
+            ),
+        });
+    };
     let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    let mut name = file_name.to_os_string();
     name.push(format!(".{}.{}.tmp", std::process::id(), sequence));
-    path.with_file_name(name)
+    Ok(path.with_file_name(name))
 }
 
 /// Distinguish a file that has gone away from one that cannot be read.
@@ -466,6 +506,52 @@ mod tests {
             panic!("the concurrent imports stored nothing");
         };
         assert_eq!(fs::read(stored.path())?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_to_replace_an_existing_file_with_other_bytes() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let image = import(&fixture("tiny.png"), directory.path())?;
+        let stored = directory.path().join(format!("{}.png", image.sha256));
+        fs::write(&stored, b"not the fixture")?;
+
+        let error = match import(&fixture("tiny.png"), directory.path()) {
+            Ok(_) => panic!("a conflicting file should be reported"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::Conflict { ref path } if path == &stored),
+            "unexpected error: {error}"
+        );
+        assert_eq!(fs::read(&stored)?, b"not the fixture");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_replace_a_symlink() -> Result<(), Box<dyn Error>> {
+        use std::os::unix::fs::symlink;
+
+        let directory = store()?;
+        let data = fs::read(fixture("tiny.png"))?;
+        let stored = directory.path().join(format!("{}.png", sha256_hex(&data)));
+        symlink(directory.path().join("missing"), &stored)?;
+
+        let error = match import(&fixture("tiny.png"), directory.path()) {
+            Ok(_) => panic!("a symlink should be reported"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::Conflict { ref path } if path == &stored),
+            "unexpected error: {error}"
+        );
+        assert!(
+            fs::symlink_metadata(&stored)?.file_type().is_symlink(),
+            "the import replaced the symlink"
+        );
         Ok(())
     }
 

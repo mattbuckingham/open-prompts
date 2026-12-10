@@ -27,6 +27,12 @@ pub struct PromptFileInfo {
 /// Why a prompt file could not be created, read or inspected.
 #[derive(Debug, Error)]
 pub enum PromptError {
+    /// A chat ID cannot be part of a prompt file name.
+    #[error("chat id {chat_id} cannot be used in a prompt file name")]
+    InvalidChatId {
+        /// The rejected ID.
+        chat_id: i64,
+    },
     /// The prompt file or its directory is missing.
     #[error("prompt file `{}` is missing", path.display())]
     Missing {
@@ -89,6 +95,11 @@ pub fn create_for_chat(
     chat_id: i64,
     title: &str,
 ) -> Result<CreatedPrompt, PromptError> {
+    // SQLite chat IDs start at 1; a zero or negative id would make an
+    // ambiguous file name.
+    if chat_id < 1 {
+        return Err(PromptError::InvalidChatId { chat_id });
+    }
     fs::create_dir_all(prompts_dir).map_err(|source| PromptError::CreateDir {
         path: prompts_dir.to_path_buf(),
         source,
@@ -96,9 +107,11 @@ pub fn create_for_chat(
     let path = prompts_dir.join(format!("{chat_id}-{}.md", slug(title)));
     let contents = match fs::read(default_file) {
         Ok(contents) => contents,
-        // The user may never have run `init`; a blank prompt is still usable
-        // and the chat can run without a system field (PRODUCT_SPEC F4).
-        Err(source) if source.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            // The user may never have run `init`; a blank prompt is still
+            // usable and the chat can run without a system field (F4).
+            Vec::new()
+        }
         Err(source) => {
             return Err(PromptError::Read {
                 path: default_file.to_path_buf(),
@@ -272,6 +285,30 @@ mod tests {
         assert_eq!(prompt.path, path);
         assert!(!prompt.created);
         assert_eq!(read(&path)?, "my edits\n");
+        Ok(())
+    }
+
+    #[test]
+    fn zero_or_negative_chat_ids_are_refused() -> Result<(), Box<dyn Error>> {
+        let directory = workspace()?;
+        let prompts = directory.path().join("prompts");
+        let default = directory.path().join("base.md");
+        fs::write(&default, "base\n")?;
+
+        for chat_id in [0, -1] {
+            let error = match create_for_chat(&prompts, &default, chat_id, "Chat") {
+                Ok(_) => panic!("chat id {chat_id} should be refused"),
+                Err(error) => error,
+            };
+            assert!(
+                matches!(error, PromptError::InvalidChatId { chat_id: rejected } if rejected == chat_id),
+                "unexpected error: {error}"
+            );
+        }
+        assert!(
+            !prompts.exists(),
+            "a refused ID created the prompts directory"
+        );
         Ok(())
     }
 
