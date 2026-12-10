@@ -333,6 +333,8 @@ fn sha256_hex(data: &[u8]) -> String {
 /// process that crashes mid-write leaves a partial file that the next import
 /// reports as a conflict instead of trusting.
 fn write_once(path: &Path, source: &Path) -> Result<(), AttachmentError> {
+    // Comparing contents is deliberate: a re-import must not trust a damaged
+    // content-addressed file just because its name and size look right.
     match compare_entry(path, source) {
         Ok(ExistingEntry::SameBytes) => return Ok(()),
         Ok(ExistingEntry::OtherBytes) => {

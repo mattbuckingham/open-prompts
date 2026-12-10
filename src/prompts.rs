@@ -105,11 +105,19 @@ pub fn create_for_chat(
     if chat_id < 1 {
         return Err(PromptError::InvalidChatId { chat_id });
     }
+    let path = prompts_dir.join(format!("{chat_id}-{}.md", slug(title)));
+    // A second call for the same chat must not read a large or missing default
+    // just to discover that the file already exists.
+    if path.exists() {
+        return Ok(CreatedPrompt {
+            path,
+            created: false,
+        });
+    }
     fs::create_dir_all(prompts_dir).map_err(|source| PromptError::CreateDir {
         path: prompts_dir.to_path_buf(),
         source,
     })?;
-    let path = prompts_dir.join(format!("{chat_id}-{}.md", slug(title)));
     let contents = match fs::read(default_file) {
         Ok(contents) => contents,
         Err(source) if source.kind() == io::ErrorKind::NotFound => {
