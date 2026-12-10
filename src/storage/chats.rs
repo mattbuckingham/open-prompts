@@ -150,11 +150,11 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Pin or unpin a chat. Returns `false` when it is gone.
+    /// Pin or unpin a chat and mark it as updated. Returns `false` when it is gone.
     pub fn set_chat_pinned(&mut self, id: ChatId, pinned: bool) -> Result<bool> {
         let changed = self.conn.execute(
-            "UPDATE chats SET pinned = ?2 WHERE id = ?1",
-            params![id, pinned],
+            "UPDATE chats SET pinned = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, pinned, now_millis()],
         )?;
         Ok(changed > 0)
     }
@@ -373,7 +373,15 @@ mod tests {
         );
 
         assert!(store.rename_chat(first, "Renamed")?);
+        store
+            .conn
+            .execute("UPDATE chats SET updated_at = 1 WHERE id = ?1", [first])?;
         assert!(store.set_chat_pinned(first, true)?);
+        let pinned = match store.chat(first)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        assert!(pinned.updated_at > 1);
         let listed = store.list_chats()?;
         assert_eq!(listed[0].id, first);
         assert_eq!(listed[0].title, "Renamed");

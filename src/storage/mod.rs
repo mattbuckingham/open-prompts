@@ -318,6 +318,97 @@ mod tests {
     }
 
     #[test]
+    fn schema_has_the_architecture_columns_and_indexes() -> Result<()> {
+        let store = Store::open_in_memory()?;
+        assert_eq!(
+            columns(&store, "chats")?,
+            [
+                "id",
+                "title",
+                "provider",
+                "model",
+                "prompt_path",
+                "params",
+                "headers",
+                "preview_before_send",
+                "pinned",
+                "created_at",
+                "updated_at"
+            ]
+        );
+        assert_eq!(
+            columns(&store, "messages")?,
+            [
+                "id",
+                "chat_id",
+                "position",
+                "role",
+                "content",
+                "provider",
+                "model",
+                "native",
+                "thinking",
+                "status",
+                "stop_reason",
+                "input_tokens",
+                "output_tokens",
+                "edited",
+                "created_at"
+            ]
+        );
+        assert_eq!(
+            columns(&store, "attachments")?,
+            ["sha256", "mime", "ext", "bytes", "width", "height"]
+        );
+        assert_eq!(
+            columns(&store, "message_attachments")?,
+            ["message_id", "sha256", "ordinal", "filename"]
+        );
+        assert_eq!(
+            columns(&store, "exchanges")?,
+            [
+                "id",
+                "chat_id",
+                "message_id",
+                "started_at",
+                "finished_at",
+                "request",
+                "edited",
+                "status_code",
+                "response_headers",
+                "response_raw",
+                "outcome"
+            ]
+        );
+
+        let mut statement = store.conn.prepare(
+            "SELECT name FROM sqlite_master
+             WHERE type = 'index' AND name IN ('idx_chats_order', 'idx_exchanges_chat')
+             ORDER BY name",
+        )?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut indexes = Vec::new();
+        for row in rows {
+            indexes.push(row?);
+        }
+        assert_eq!(indexes, ["idx_chats_order", "idx_exchanges_chat"]);
+        Ok(())
+    }
+
+    /// The column names of a table, in declaration order.
+    fn columns(store: &Store, table: &str) -> Result<Vec<String>> {
+        let mut statement = store
+            .conn
+            .prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid")?;
+        let rows = statement.query_map([table], |row| row.get(0))?;
+        let mut names = Vec::new();
+        for row in rows {
+            names.push(row?);
+        }
+        Ok(names)
+    }
+
+    #[test]
     fn vacuum_removes_unreferenced_rows_and_files() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let mut store = Store::open(&temp.path().join("chats.db"))?;

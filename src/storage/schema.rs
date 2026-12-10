@@ -29,26 +29,20 @@ pub const MIGRATIONS: &[&str] = &[
       position INTEGER NOT NULL,
       role TEXT NOT NULL,
       content TEXT NOT NULL,
-      provider TEXT,
-      model TEXT,
+      provider TEXT, model TEXT,
       native TEXT,
       thinking TEXT,
       status TEXT NOT NULL DEFAULT 'ok',
       stop_reason TEXT,
-      input_tokens INTEGER,
-      output_tokens INTEGER,
+      input_tokens INTEGER, output_tokens INTEGER,
       edited INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       UNIQUE (chat_id, position)
     );
 
     CREATE TABLE attachments (
-      sha256 TEXT PRIMARY KEY,
-      mime TEXT NOT NULL,
-      ext TEXT NOT NULL,
-      bytes INTEGER NOT NULL,
-      width INTEGER,
-      height INTEGER
+      sha256 TEXT PRIMARY KEY, mime TEXT NOT NULL, ext TEXT NOT NULL,
+      bytes INTEGER NOT NULL, width INTEGER, height INTEGER
     );
 
     CREATE TABLE message_attachments (
@@ -63,8 +57,7 @@ pub const MIGRATIONS: &[&str] = &[
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
       message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
-      started_at INTEGER NOT NULL,
-      finished_at INTEGER,
+      started_at INTEGER NOT NULL, finished_at INTEGER,
       request TEXT NOT NULL,
       edited INTEGER NOT NULL DEFAULT 0,
       status_code INTEGER,
