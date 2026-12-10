@@ -1,11 +1,11 @@
 //! Modal screens, each with its own state, key handling and drawing.
 
-pub mod attach_path;
-pub mod confirm;
-pub mod exchange_log;
-pub mod help;
-pub mod model_picker;
-pub mod palette;
-pub mod params_editor;
-pub mod request_preview;
-pub mod text_input;
+mod attach_path;
+mod confirm;
+mod exchange_log;
+mod help;
+mod model_picker;
+mod palette;
+mod params_editor;
+mod request_preview;
+mod text_input;

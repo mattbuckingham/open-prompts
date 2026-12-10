@@ -5,6 +5,10 @@
 
 #![forbid(unsafe_code)]
 
+// The module tree mirrors ARCHITECTURE §2. The stubs are declared now so every
+// later task adds code in its documented place; empty modules produce no
+// dead-code warnings. A module that gains unused items will be wired in by the
+// task that needs it, so no blanket `dead_code` allow is hidden here.
 mod attachments;
 mod cli;
 mod config;

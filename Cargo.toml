@@ -41,9 +41,6 @@ toml = "1"
 [dev-dependencies]
 insta = "1"
 tempfile = "3"
-# T1 asks for tokio in dev-deps so tests can use #[tokio::test]. Cargo unions
-# these features with the dependency above, so this documents test usage only.
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 wiremock = "0.6"
 
 [profile.release]
