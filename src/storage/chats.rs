@@ -26,7 +26,8 @@ pub struct NewChat {
     pub prompt_path: Option<PathBuf>,
     /// Provider-native body fields copied into new requests.
     pub params: Map<String, Value>,
-    /// Extra headers sent with every request from this chat.
+    /// Extra headers sent with every request from this chat. Credentials
+    /// belong in the provider config, not here.
     pub headers: BTreeMap<String, String>,
     /// A chat-level override for the global preview setting.
     pub preview_before_send: Option<bool>,
@@ -64,7 +65,8 @@ pub struct Chat {
     pub prompt_path: Option<PathBuf>,
     /// Provider-native body fields copied into new requests.
     pub params: Map<String, Value>,
-    /// Extra headers sent with every request from this chat.
+    /// Extra headers sent with every request from this chat. Credentials
+    /// belong in the provider config, not here.
     pub headers: BTreeMap<String, String>,
     /// A chat-level override for the global preview setting.
     pub preview_before_send: Option<bool>,
@@ -238,6 +240,11 @@ fn load_chat(conn: &Connection, id: ChatId) -> Result<Option<Chat>> {
 
 /// Insert a chat row on `conn`, which may be a transaction.
 fn insert_chat(conn: &Connection, new: &NewChat, now: i64) -> Result<ChatId> {
+    for name in new.headers.keys() {
+        if super::is_credential_header(name) {
+            return Err(StorageError::SecretHeader { name: name.clone() });
+        }
+    }
     let params = serde_json::to_string(&new.params)?;
     let headers = serde_json::to_string(&new.headers)?;
     let prompt_path = match &new.prompt_path {
@@ -395,6 +402,25 @@ mod tests {
         assert!(!store.rename_chat(999, "missing")?);
         assert!(!store.set_chat_pinned(999, true)?);
         assert!(store.chat(999)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn credential_chat_headers_are_refused() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let mut new = chat("No keys");
+        new.headers.insert(
+            "authorization".to_string(),
+            "Bearer test-secret".to_string(),
+        );
+        let error = match store.create_chat(&new) {
+            Ok(_) => panic!("a credential header should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::SecretHeader { ref name } if name == "authorization"),
+            "unexpected error: {error}"
+        );
         Ok(())
     }
 

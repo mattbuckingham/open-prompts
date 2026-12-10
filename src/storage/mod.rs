@@ -107,6 +107,12 @@ pub enum StorageError {
         /// The chat that failed the check.
         chat_id: chats::ChatId,
     },
+    /// A chat header looks like it carries a credential.
+    #[error("chat header `{name}` looks like a credential; put keys in the provider config")]
+    SecretHeader {
+        /// The rejected header name.
+        name: String,
+    },
 }
 
 /// Result type used throughout storage.
@@ -329,6 +335,22 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
         || name.contains("secret")
         || name.contains("password")
         || name.ends_with("-key")
+}
+
+/// Whether a chat header must be refused because it names a credential.
+pub(crate) fn is_credential_header(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "authorization"
+        || name == "proxy-authorization"
+        || name == "cookie"
+        || name == "set-cookie"
+        || name == "x-api-key"
+        || name == "x-goog-api-key"
+        || name.contains("api-key")
+        || name.contains("apikey")
+        || name.contains("token")
+        || name.contains("secret")
+        || name.contains("password")
 }
 
 /// Whether a filename is an app-owned `<64 lowercase hex>.<ext>` attachment.

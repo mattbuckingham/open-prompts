@@ -44,9 +44,10 @@ struct JsonExport<'a> {
 /// Message bodies are written as raw Markdown on purpose: headings and code
 /// fences in a reply should look the same in the export as in the app.
 pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> String {
+    let secrets = header_secrets(chat);
     let mut out = String::new();
     out.push_str("# ");
-    out.push_str(&heading_text(&chat.title));
+    out.push_str(&heading_text(&redact_text(&chat.title, &secrets)));
     out.push_str("\n\n");
     let target = inline_code(&format!("{}:{}", chat.provider, chat.model));
     out.push_str(&format!("Target: `{target}`\n\n"));
@@ -58,11 +59,12 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
                 Some(text) => inline_code(text),
                 None => inline_code(&path.display().to_string()),
             };
+            let path = redact_text(&path, &secrets);
             out.push_str(&format!("System prompt file: `{path}`\n\n"));
             out.push_str("## System prompt\n\n");
             match prompt_contents {
                 Some(contents) => {
-                    out.push_str(contents.trim_end());
+                    out.push_str(&redact_text(contents.trim_end(), &secrets));
                     out.push_str("\n\n");
                 }
                 None => out.push_str("_The system prompt file could not be read._\n\n"),
@@ -79,13 +81,18 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
         out.push_str("## ");
         out.push_str(role);
         out.push_str("\n\n");
-        out.push_str(&message.content);
+        out.push_str(&redact_text(&message.content, &secrets));
         out.push_str("\n\n");
         if !message.attachments.is_empty() {
             let names = message
                 .attachments
                 .iter()
-                .map(|attachment| format!("`{}`", inline_code(&attachment.filename)))
+                .map(|attachment| {
+                    format!(
+                        "`{}`",
+                        inline_code(&redact_text(&attachment.filename, &secrets))
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             out.push_str("Images: ");
@@ -125,14 +132,20 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
 /// Clone the params, replacing credential-looking header values inside them.
 fn redacted_params(chat: &Chat) -> Value {
     let mut params = Value::Object(chat.params.clone());
+    let secrets = header_secrets(chat);
+    redact_header_values(&mut params, &secrets);
+    params
+}
+
+/// Credential values from chat headers, including tokens inside them.
+fn header_secrets(chat: &Chat) -> Vec<String> {
     let mut secrets = Vec::new();
     for (name, value) in &chat.headers {
         if super::is_secret_header(name) && !value.is_empty() {
             secrets.extend(secret_parts(value));
         }
     }
-    redact_header_values(&mut params, &secrets);
-    params
+    secrets
 }
 
 /// The full header value plus the token or cookie value inside it.
@@ -161,11 +174,7 @@ fn secret_parts(value: &str) -> Vec<String> {
 fn redact_header_values(value: &mut Value, secrets: &[String]) {
     match value {
         Value::String(text) => {
-            for secret in secrets {
-                if text.contains(secret.as_str()) {
-                    *text = text.replace(secret.as_str(), "[redacted]");
-                }
-            }
+            *text = redact_text(text, secrets);
         }
         Value::Array(items) => {
             for item in items {
@@ -179,6 +188,17 @@ fn redact_header_values(value: &mut Value, secrets: &[String]) {
         }
         _ => {}
     }
+}
+
+/// Replace every occurrence of a secret value in `text`.
+fn redact_text(text: &str, secrets: &[String]) -> String {
+    let mut redacted = text.to_string();
+    for secret in secrets {
+        if !secret.is_empty() {
+            redacted = redacted.replace(secret.as_str(), "[redacted]");
+        }
+    }
+    redacted
 }
 
 /// Collapse whitespace so a title cannot break the Markdown heading structure.
@@ -213,13 +233,18 @@ mod tests {
         new.params
             .insert("only_token".to_string(), json!("test-secret"));
         new.params.insert("tenant".to_string(), json!("acme"));
-        new.headers.insert(
-            "authorization".to_string(),
-            "Bearer test-secret".to_string(),
-        );
-        new.headers
-            .insert("x-tenant".to_string(), "acme".to_string());
         let chat_id = store.create_chat(&new)?;
+        // New chats refuse credential headers, but an older database may still
+        // hold one, so export must redact it.
+        let headers = json!({
+            "authorization": "Bearer test-secret",
+            "x-tenant": "acme",
+        })
+        .to_string();
+        store.conn.execute(
+            "UPDATE chats SET headers = ?2 WHERE id = ?1",
+            rusqlite::params![chat_id, headers],
+        )?;
         let user =
             store.append_message(chat_id, &NewMessage::user("Where should I go?".to_string()))?;
         let sha256 = "a".repeat(64);
@@ -250,12 +275,12 @@ mod tests {
     #[test]
     fn markdown_has_the_target_the_prompt_and_the_messages() -> Result<()> {
         let (_store, chat, messages) = exported_chat()?;
-        let markdown = to_markdown(&chat, &messages, Some("# Be terse\n"));
+        let markdown = to_markdown(&chat, &messages, Some("# Be terse\ntest-secret\n"));
 
         assert!(markdown.starts_with("# Trip plan\n\n"));
         assert!(markdown.contains("Target: `anthropic:claude-opus-5-5`"));
         assert!(markdown.contains("System prompt file: `/prompts/trip.md`"));
-        assert!(markdown.contains("## System prompt\n\n# Be terse\n"));
+        assert!(markdown.contains("## System prompt\n\n# Be terse\n[redacted]"));
         assert!(markdown.contains("## User\n\nWhere should I go?"));
         assert!(markdown.contains("Images: `map.png`"));
         assert!(markdown.contains("## Assistant\n\nTry Lisbon."));
