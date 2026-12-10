@@ -31,5 +31,6 @@ fn hints(app: &App) -> &'static str {
             " ↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit"
         }
         Focus::Prompt => " Enter send · Shift+Enter newline · Tab focus · Ctrl+P palette · F1 help",
+        Focus::Attachments => " ←/→ select · Delete remove · Ctrl+A attach · Tab focus · F1 help",
     }
 }

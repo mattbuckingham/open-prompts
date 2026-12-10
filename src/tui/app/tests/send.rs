@@ -890,3 +890,142 @@ async fn ctrl_y_copies_a_curl_command_without_the_key() {
     }
     assert!(matches!(harness.app.screen(), Some(Screen::Preview(_))));
 }
+
+/// A fixture image from `tests/fixtures/images`.
+fn image_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("images")
+        .join(name)
+}
+
+/// Attach `path` through the real Ctrl+A dialog.
+fn attach_image(harness: &mut Harness, path: &Path) {
+    let effects = harness
+        .app
+        .update(key_with(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    assert!(effects.is_empty());
+    harness.app.update(Event::Paste(path.display().to_string()));
+    harness.app.update(key(KeyCode::Enter));
+    assert_eq!(harness.app.pending_images().len(), 1);
+}
+
+/// The base64 payload the provider should receive for `path`.
+fn expected_image_data(path: &Path) -> String {
+    use base64::Engine as _;
+
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => panic!("failed to read the fixture: {error}"),
+    };
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_attached_image_is_stored_and_sent_as_base64() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(request_path("/v1/messages"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(TEXT_FIXTURE),
+        )
+        .mount(&server)
+        .await;
+
+    let directory = match tempfile::tempdir() {
+        Ok(directory) => directory,
+        Err(error) => panic!("failed to create a temp directory: {error}"),
+    };
+    let mut store = match Store::open(&directory.path().join("chats.db")) {
+        Ok(store) => store,
+        Err(error) => panic!("failed to open the store: {error}"),
+    };
+    let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+    let mut harness = harness(config_at(&server.uri()), store, chat.id);
+    let path = image_fixture("tiny.png");
+
+    attach_image(&mut harness, &path);
+    send(&mut harness, "describe this");
+    drain_until_finished(&mut harness).await;
+
+    let requests = match server.received_requests().await {
+        Some(requests) => requests,
+        None => panic!("the mock server recorded no requests"),
+    };
+    assert_eq!(requests.len(), 1);
+    let sent: serde_json::Value = match serde_json::from_slice(&requests[0].body) {
+        Ok(body) => body,
+        Err(error) => panic!("the sent body is not JSON: {error}"),
+    };
+    let data = sent["messages"][0]["content"][0]["source"]["data"]
+        .as_str()
+        .unwrap_or_else(|| panic!("the first content block is not an image: {sent}"));
+    assert_eq!(data, expected_image_data(&path));
+    assert!(!sent.to_string().contains("$attachment:"));
+
+    let messages = &harness
+        .app
+        .conversation()
+        .unwrap_or_else(|| panic!("the chat should be open"))
+        .messages;
+    assert_eq!(messages[0].attachments.len(), 1);
+    assert_eq!(messages[0].attachments[0].filename, "tiny.png");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_preview_shows_a_placeholder_and_the_sent_body_has_the_image() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(request_path("/v1/messages"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(TEXT_FIXTURE),
+        )
+        .mount(&server)
+        .await;
+
+    let directory = match tempfile::tempdir() {
+        Ok(directory) => directory,
+        Err(error) => panic!("failed to create a temp directory: {error}"),
+    };
+    let mut store = match Store::open(&directory.path().join("chats.db")) {
+        Ok(store) => store,
+        Err(error) => panic!("failed to open the store: {error}"),
+    };
+    let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+    let mut harness = harness(config_with_preview(&server.uri()), store, chat.id);
+    let path = image_fixture("tiny.png");
+
+    attach_image(&mut harness, &path);
+    send(&mut harness, "what is this");
+
+    let previewed = preview_body(&harness.app);
+    assert!(previewed.contains("$attachment:"), "preview:\n{previewed}");
+
+    let effects = harness
+        .app
+        .update(key_with(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    assert_eq!(effects, vec![Effect::Send]);
+    effects::perform(effects, &mut harness.app, &harness.context);
+    drain_until_finished(&mut harness).await;
+
+    let requests = match server.received_requests().await {
+        Some(requests) => requests,
+        None => panic!("the mock server recorded no requests"),
+    };
+    let sent: serde_json::Value = match serde_json::from_slice(&requests[0].body) {
+        Ok(body) => body,
+        Err(error) => panic!("the sent body is not JSON: {error}"),
+    };
+    assert!(!sent.to_string().contains("$attachment:"));
+    assert_eq!(
+        sent["messages"][0]["content"][0]["source"]["data"]
+            .as_str()
+            .unwrap_or_default(),
+        expected_image_data(&path)
+    );
+}

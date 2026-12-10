@@ -3,9 +3,10 @@
 //! The state lives here; input handling is in `input`, chat-list commands in
 //! `chat_list`, target changes in `target`, prompt-file changes in
 //! `prompt_file`, params changes in `params`, the request preview in `preview`,
-//! the exchange log in `exchange_log`, message history edits in `history` and
-//! regeneration in `rewind`, and exports in `export`. `update` never performs
-//! HTTP, and the app's one `Store` is used only on the UI loop.
+//! the exchange log in `exchange_log`, message history edits in `history`,
+//! regeneration in `rewind`, image chips in `images` and exports in `export`.
+//! `update` never performs HTTP, and the app's one `Store` is used only on the
+//! UI loop.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ use crate::generation::{Generation, Generations};
 use crate::prompts::PromptFileInfo;
 use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Role, Store};
 
+use super::screens::attach_path::AttachPath;
 use super::screens::confirm::Confirm;
 use super::screens::exchange_log::ExchangeLog;
 use super::screens::model_picker::ModelPicker;
@@ -33,6 +35,7 @@ mod chat_list;
 pub(crate) mod exchange_log;
 pub(crate) mod export;
 mod history;
+pub(crate) mod images;
 mod input;
 mod params;
 mod preview;
@@ -50,6 +53,8 @@ pub(crate) enum Focus {
     Conversation,
     /// The prompt: typing edits it, Enter sends.
     Prompt,
+    /// The attachment chips: arrows select, Delete removes.
+    Attachments,
 }
 
 impl Focus {
@@ -58,7 +63,8 @@ impl Focus {
         match self {
             Focus::Sidebar => Focus::Conversation,
             Focus::Conversation => Focus::Prompt,
-            Focus::Prompt => Focus::Sidebar,
+            Focus::Prompt => Focus::Attachments,
+            Focus::Attachments => Focus::Sidebar,
         }
     }
 }
@@ -104,6 +110,8 @@ pub(crate) enum Screen {
     ExchangeLog(ExchangeLog),
     /// The command palette.
     Palette(Palette),
+    /// Path input for attaching an image.
+    AttachPath(Box<AttachPath>),
 }
 
 /// Rows outside the conversation's inner area: header, attachment chips,
@@ -151,6 +159,10 @@ pub(crate) struct App {
     pending_rewind: Option<rewind::PendingRewind>,
     /// The prompt text box.
     prompt: TextArea<'static>,
+    /// Images attached to the next message.
+    pending_images: Vec<images::PendingImage>,
+    /// Which chip the attachment row highlights.
+    selected_image: usize,
     /// Set when the terminal was left and re-entered (external editor), so the
     /// next draw must clear stale cells first.
     full_redraw: bool,
@@ -210,6 +222,8 @@ impl App {
             edit: None,
             pending_rewind: None,
             prompt: new_prompt(),
+            pending_images: Vec::new(),
+            selected_image: 0,
             full_redraw: false,
             screen: None,
             pending_send: None,

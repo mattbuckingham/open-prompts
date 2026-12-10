@@ -128,6 +128,7 @@ impl App {
         self.selected_message = None;
         self.edit = None;
         self.pending_rewind = None;
+        self.clear_pending_images();
         self.clear_render_cache();
         self.scroll_back = 0;
         self.focus = Focus::Conversation;
@@ -295,7 +296,7 @@ impl App {
         Vec::new()
     }
 
-    /// Perform a confirmed destructive action.
+    /// Perform a confirmed action and return any effect it needs.
     pub(super) fn confirm_action(&mut self, kind: ConfirmKind) -> Vec<Effect> {
         match kind {
             ConfirmKind::DeleteChat(chat_id) => {
@@ -311,6 +312,11 @@ impl App {
             }
             ConfirmKind::DeleteMessage(id) => self.confirm_delete_message(id),
             ConfirmKind::Rewind(action) => self.confirm_rewind(action),
+            ConfirmKind::AttachPastedImage(path) => {
+                self.add_image(&path);
+                Vec::new()
+            }
+            ConfirmKind::SendLargeImages => vec![Effect::Send],
         }
     }
 
@@ -327,6 +333,7 @@ impl App {
                     self.selected_message = None;
                     self.edit = None;
                     self.pending_rewind = None;
+                    self.clear_pending_images();
                     self.clear_render_cache();
                     self.scroll_back = 0;
                 }

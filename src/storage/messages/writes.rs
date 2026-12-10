@@ -83,6 +83,48 @@ impl Store {
         Ok(id)
     }
 
+    /// Append a message and link its images in one transaction.
+    ///
+    /// The attachment files must already be in the store. A missing file is
+    /// reported before anything is written, so a failed link never leaves a
+    /// message without the images it was meant to carry.
+    pub fn append_message_with_attachments(
+        &mut self,
+        chat_id: ChatId,
+        new: &NewMessage,
+        attachments: &[(Attachment, String)],
+    ) -> Result<MessageId> {
+        self.ensure_chat_exists(chat_id)?;
+        self.ensure_attachment_files(attachments)?;
+
+        let tx = self.conn.transaction()?;
+        let id = insert_message(&tx, chat_id, new)?;
+        link_attachments(&tx, id, attachments)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Refuse attachments whose stored file is missing.
+    ///
+    /// Shared by the append and rewind paths so both check the same things
+    /// before opening a write transaction.
+    pub(super) fn ensure_attachment_files(
+        &self,
+        attachments: &[(Attachment, String)],
+    ) -> Result<()> {
+        for (attachment, _) in attachments {
+            if let Some(path) = self.attachment_path(&attachment.sha256, &attachment.ext)
+                && !path.exists()
+            {
+                return Err(StorageError::MissingAttachmentFile {
+                    sha256: attachment.sha256.clone(),
+                    path,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Replace an assistant message's text and mark it edited.
     ///
     /// The native content is cleared so the edited text is sent from now on
@@ -107,25 +149,7 @@ impl Store {
 
     /// Insert or update the metadata row for an attachment.
     pub fn record_attachment(&mut self, attachment: &Attachment) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO attachments (sha256, mime, ext, bytes, width, height)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(sha256) DO UPDATE SET
-               mime = excluded.mime,
-               ext = excluded.ext,
-               bytes = excluded.bytes,
-               width = excluded.width,
-               height = excluded.height",
-            params![
-                attachment.sha256,
-                attachment.mime,
-                attachment.ext,
-                attachment.bytes,
-                attachment.width,
-                attachment.height
-            ],
-        )?;
-        Ok(())
+        record_attachment_row(&self.conn, attachment)
     }
 
     /// The extension recorded for an attachment, or a typed error when it is unknown.
@@ -206,6 +230,50 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+}
+
+/// Insert each attachment row and link it to `message_id` at its ordinal.
+pub(super) fn link_attachments(
+    conn: &Connection,
+    message_id: MessageId,
+    attachments: &[(Attachment, String)],
+) -> Result<()> {
+    for (index, (attachment, filename)) in attachments.iter().enumerate() {
+        let ordinal = u32::try_from(index).map_err(|_| StorageError::InvalidValue {
+            column: "ordinal",
+            value: index.to_string(),
+        })?;
+        record_attachment_row(conn, attachment)?;
+        conn.execute(
+            "INSERT INTO message_attachments (message_id, sha256, ordinal, filename)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![message_id, attachment.sha256, ordinal, filename],
+        )?;
+    }
+    Ok(())
+}
+
+/// Insert or update one attachment's metadata row.
+pub(super) fn record_attachment_row(conn: &Connection, attachment: &Attachment) -> Result<()> {
+    conn.execute(
+        "INSERT INTO attachments (sha256, mime, ext, bytes, width, height)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(sha256) DO UPDATE SET
+           mime = excluded.mime,
+           ext = excluded.ext,
+           bytes = excluded.bytes,
+           width = excluded.width,
+           height = excluded.height",
+        params![
+            attachment.sha256,
+            attachment.mime,
+            attachment.ext,
+            attachment.bytes,
+            attachment.width,
+            attachment.height
+        ],
+    )?;
+    Ok(())
 }
 
 /// Copy every message and attachment link from `from` into `to`.
@@ -410,6 +478,37 @@ mod tests {
             matches!(error, StorageError::MissingAttachmentFile { .. }),
             "unexpected error: {error}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_attachment_file_blocks_the_whole_append() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut store = Store::open(&temp.path().join("chats.db"))?;
+        let chat = new_chat(&mut store, "Missing image")?;
+        let attachment = Attachment {
+            sha256: "a".repeat(64),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 1,
+            width: None,
+            height: None,
+        };
+
+        let error = match store.append_message_with_attachments(
+            chat,
+            &NewMessage::user("hi".to_string()),
+            &[(attachment, "gone.png".to_string())],
+        ) {
+            Ok(_) => panic!("a missing file should be refused"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, StorageError::MissingAttachmentFile { .. }),
+            "unexpected error: {error}"
+        );
+        assert!(store.messages(chat)?.is_empty());
         Ok(())
     }
 }

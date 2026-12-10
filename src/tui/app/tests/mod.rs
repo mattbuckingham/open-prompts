@@ -18,6 +18,7 @@ use super::{App, Conversation, Focus, PromptState, Screen};
 mod chat_list;
 mod effects_tests;
 mod history;
+mod images;
 mod params;
 mod preview;
 mod prompt_file;

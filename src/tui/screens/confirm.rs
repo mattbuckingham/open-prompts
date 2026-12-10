@@ -4,6 +4,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::widgets::{Block, Paragraph};
 
+use std::path::PathBuf;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::storage::{ChatId, MessageId};
@@ -12,7 +14,7 @@ use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 
 /// Which action the dialog asks about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConfirmKind {
     /// Delete the chat with this ID and everything it contains.
     DeleteChat(ChatId),
@@ -28,6 +30,10 @@ pub(crate) enum ConfirmKind {
         /// Whether the copy keeps the messages.
         copy_history: bool,
     },
+    /// Attach the image file this path names.
+    AttachPastedImage(PathBuf),
+    /// Send the prompt even though an image is larger than the warning limit.
+    SendLargeImages,
 }
 
 /// The two history rewrites that need a confirmation.
@@ -111,7 +117,7 @@ impl Confirm {
 
     /// Which action a confirmation will perform.
     pub(crate) fn kind(&self) -> ConfirmKind {
-        self.kind
+        self.kind.clone()
     }
 
     /// The exact consequence the dialog states, for tests.
@@ -132,7 +138,9 @@ impl Confirm {
 
     /// The action the `n` key performs on a two-choice dialog.
     pub(crate) fn alternate_kind(&self) -> Option<ConfirmKind> {
-        self.alternate.as_ref().map(|alternate| alternate.kind)
+        self.alternate
+            .as_ref()
+            .map(|alternate| alternate.kind.clone())
     }
 
     /// Draw the dialog centred on `area`.

@@ -62,6 +62,8 @@ pub(crate) enum Action {
     ExportChat,
     /// Send the prompt to the open chat.
     Send,
+    /// Open the path dialog for attaching an image.
+    AttachImage,
     /// Insert a newline in the prompt instead of sending.
     InsertNewline,
     /// Stop the open chat's running reply.
@@ -143,6 +145,7 @@ const ALL: &[Action] = &[
     Action::DeleteChat,
     Action::ExportChat,
     Action::Send,
+    Action::AttachImage,
     Action::InsertNewline,
     Action::StopSend,
     Action::EditPrompt,
@@ -189,6 +192,7 @@ impl Action {
             Action::DeleteChat => "Delete chat",
             Action::ExportChat => "Export chat",
             Action::Send => "Send prompt",
+            Action::AttachImage => "Attach image",
             Action::InsertNewline => "New line",
             Action::StopSend => "Stop streaming",
             Action::EditPrompt => "Edit prompt in editor",
@@ -230,6 +234,7 @@ impl Action {
             Action::DeleteChat => "d",
             Action::ExportChat => "x",
             Action::Send => "Enter",
+            Action::AttachImage => "Ctrl+A",
             Action::InsertNewline => "Shift+Enter",
             Action::StopSend => "Esc",
             Action::EditPrompt => "F4",
@@ -271,6 +276,7 @@ impl Action {
             | Action::DeleteChat
             | Action::ExportChat => HelpSection::ChatList,
             Action::Send
+            | Action::AttachImage
             | Action::InsertNewline
             | Action::StopSend
             | Action::EditPrompt
