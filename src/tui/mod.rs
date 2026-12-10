@@ -95,6 +95,7 @@ fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io:
 /// Wait for terminal events, apply them to `App`, and draw pending frames.
 async fn event_loop(terminal: &mut TuiTerminal) -> io::Result<()> {
     let mut app = App::new();
+    app.set_screen_height(terminal.size()?.height);
     let mut events = EventStream::new();
 
     // Draw the first frame now; the periodic tick then only handles pending

@@ -99,6 +99,11 @@ impl App {
             .max(1)
     }
 
+    /// Record the terminal height used to size a scroll page.
+    pub(crate) fn set_screen_height(&mut self, height: u16) {
+        self.screen_height = height;
+    }
+
     /// Record the furthest the conversation can be scrolled back.
     ///
     /// The view calls this after measuring the content at the current size.
@@ -137,7 +142,7 @@ impl App {
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),
             Event::Resize(_, height) => {
-                self.screen_height = height;
+                self.set_screen_height(height);
                 // Cached renderings include the pane width.
                 self.clear_render_cache();
                 self.needs_redraw = true;
