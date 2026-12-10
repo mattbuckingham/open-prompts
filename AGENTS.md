@@ -51,11 +51,11 @@ time does not matter. An earlier Python + Textual plan is **superseded**; ignore
 | HTTP | **reqwest 0.13** with `default-features = false`, features `rustls`, `stream`, `http2`, `charset`. Our own small SSE parser. **No vendor SDKs or LLM wrapper crates**: they add headers, fields and retries the user can't see. |
 | Storage | **rusqlite 0.43** with the `bundled` feature (SQLite compiled in; nothing to install) |
 | Serialization / config | **serde 1** (+ derive), **serde_json 1** with `preserve_order` (previews keep key order), **toml 1** |
-| Markdown | **pulldown-cmark 0.13**, rendered to ratatui `Text` by our own `markdown.rs` |
+| Markdown | **pulldown-cmark 0.13**, rendered to ratatui `Text` by our own `tui/markdown/` |
 | Syntax highlighting | **syntect 5.3** with `default-features = false`, features `default-syntaxes`, `default-themes`, `regex-fancy` (pure Rust). Loaded lazily, off the startup path. |
 | CLI | **clap 4** (derive) |
 | Images | **sha2 0.11**, **base64 0.23**, **imagesize 0.15** (dimensions from headers), **open 5** (system viewer) |
-| Errors | **thiserror 2** for module error enums; **anyhow 1** only in `main.rs` and `cli.rs` |
+| Errors | **thiserror 2** for module error enums; **anyhow 1** only in `main.rs` and `cli/` |
 | Paths | **directories 6** for the home directory; XDG rules implemented in `paths.rs` |
 | Tests | `cargo test`; **wiremock 0.6** mock HTTP server; ratatui `TestBackend` + **insta 1** snapshots; **tempfile 3** |
 | Lint / format | `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` |
@@ -139,7 +139,7 @@ The AI reviewer checks PRs against `.github/review/standards.md`; follow it as w
   through a channel. SQLite is used only from the UI loop, with small indexed queries.
 - **Restore the terminal on every exit path**, including panics (a panic hook leaves raw mode
   and the alternate screen before the message prints).
-- **Model IDs and default params live in config defaults only** (`src/config.rs`). Verify any
+- **Model IDs and default params live in config defaults only** (`src/config/providers.rs`). Verify any
   model ID or API field against the provider's live docs before adding it; your training data
   is out of date (see `docs/PROVIDERS.md`).
 - **Destructive history edits need confirmation** that states how many messages will be deleted.
@@ -156,4 +156,8 @@ cargo run -- ask -m anthropic:claude-opus-5-5 --dry-run "hello"   # print the ex
 cargo build --release                           # optimized binary: target/release/open-prompts
 cargo install --path . --locked                 # install locally
 dist plan                                       # preview release artifacts (cargo-dist)
+cargo llvm-cov --summary-only                   # optional: line coverage per file (cargo install cargo-llvm-cov)
 ```
+
+`tests/cli.rs` runs the built binary with a cleared environment (which drops `LLVM_PROFILE_FILE`), so `cargo llvm-cov` reports `src/cli/` as
+0 % even though those tests cover it.

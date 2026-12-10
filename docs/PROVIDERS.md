@@ -7,7 +7,7 @@ test fixtures from them, and refresh them with `tests/live/` when the user runs 
 > **Agents:** your training data predates these APIs. If something here disagrees with what
 > you remember, trust this file. If unsure, check the provider's live docs; do not guess.
 
-## Built-in provider defaults (`src/config.rs`)
+## Built-in provider defaults (`src/config/providers.rs`)
 
 | name | type | base_url | key env | default_model | default_params |
 |---|---|---|---|---|---|

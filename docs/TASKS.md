@@ -19,6 +19,11 @@ can run in parallel; each still starts from the latest `main`.
   `adapter_for`, which needs both adapters), so pull `main` and rebase T8 once T7 has merged.
 - T9 needs T4, T7, T8 and T8a. Then T10 and T11 in order.
 - T13 onwards needs T9, T10 and T12, and runs in order.
+- **Cleanup (from the 2026-12-10 code review):** T16b needs T16 and must merge **before T17**:
+  it reshapes `tui/app/input.rs`, `tui/app/tests.rs` and the keymap, which T17–T22 all extend.
+  T17 onwards needs T16b. T16a needs T16 and touches no `tui/` file, so it can run alongside
+  T16b and T17–T20; T21 needs T16a (it calls `attachments::import`).
+- T24's tests are merged; its manual step is Bucky's and can happen at any time.
 
 ---
 
@@ -61,14 +66,14 @@ can run in parallel; each still starts from the latest `main`.
 - **Tests:** image + text body (F9.1); system omitted when `None`; `native` block list
   (text, thinking + signature, unknown block types kept); usage and stop reason; error event.
 
-### [ ] T7. OpenAI-compatible adapter
+### [x] T7. OpenAI-compatible adapter
 - `providers/openai.rs`: `system_role`, string vs array content, data-URL images, reasoning
   delta keys, usage chunk, `[DONE]`. Fixtures `openai_text.txt`, `openai_usage.txt`.
 - Add the `Accumulator::OpenAi` variant and its match arms in `providers/mod.rs`. Do **not**
   add `adapter_for`; T8 does.
 - **Tests:** F9.1; developer vs system role; models parsing.
 
-### [ ] T8. Gemini adapter
+### [x] T8. Gemini adapter
 - `providers/gemini.rs`: URL with model and `alt=sse`, `x-goog-api-key`, `systemInstruction`,
   `inlineData`, parts accumulator keeping `thoughtSignature`, `promptFeedback`. Fixture `gemini_text.txt`.
 - Add the `Accumulator::Gemini` variant, then `providers::adapter_for(ProviderType)` (ARCHITECTURE
@@ -78,7 +83,7 @@ can run in parallel; each still starts from the latest `main`.
 - **Tests:** F9.1; native replay; models filtering and `models/` prefix stripping;
   `adapter_for` returns the matching adapter for every `ProviderType`.
 
-### [ ] T8a. Size cleanup (no behaviour change)
+### [x] T8a. Size cleanup (no behaviour change)
 - Split `config.rs` (about 1,000 non-test lines; `from_toml` about 120) and `storage/messages.rs`
   (about 710) by responsibility so each file is under ~400 non-test lines and each function under
   ~50 (AGENTS.md readability rules). For example: `config/` with `providers.rs` (built-in
@@ -90,19 +95,19 @@ can run in parallel; each still starts from the latest `main`.
 - **Checks:** CI checks pass with no test removed or weakened; `git diff --stat` shows moves and
   splits, not new logic. Can run in parallel with T7 and T8 (it doesn't touch `providers/`).
 
-### [ ] T9. Engine
+### [x] T9. Engine
 - `engine::assemble_request()` (ARCHITECTURE §6) and `engine::send()` (§7) with the shared
   client settings.
 - **Tests (wiremock):** F4.1, F4.3, F4.5, F5.3, F6.1–F6.4, F3.5, F3.6; native replayed only
   for same provider+model and unedited messages; error turns skipped; cancel → `Stopped`
   with partial text.
 
-### [ ] T10. Generations
+### [x] T10. Generations
 - `generation.rs` (ARCHITECTURE §8): spawn, buffers, cancellation, `Finished` handoff, and the
   persistence function the UI loop calls (message + exchange in one transaction).
 - **Tests:** F3.2 (two chats, slow wiremock streams); F3.4; F7.1, F7.2.
 
-### [ ] T11. CLI
+### [x] T11. CLI
 - Subcommands per F11 on top of the engine (`ask` with `-s`, `-p`, `-i`, `--dry-run`, `--save`).
 - **Tests:** F11.1–F11.3; `ask` reads stdin; `log` prints a masked exchange.
 
@@ -115,25 +120,80 @@ can run in parallel; each still starts from the latest `main`.
 - **Tests:** `App::update` maps keys to actions; quitting sets `should_quit`; TestBackend
   snapshot of the empty layout at 120×40 and 80×24.
 
-### [ ] T13. Chat list, header, model picker
+### [x] T13. Chat list, header, model picker
 - Sidebar (search, list, streaming indicator), header (title · target · prompt file info),
   first-run notice, new chat with model picker (suggestions + live lists via an effect),
   rename / pin / duplicate / delete / export from the list.
 - **Tests:** F5.1, F5.2; list actions change the store; search filters; snapshots.
 
-### [ ] T14. Conversation rendering
+### [x] T14. Conversation rendering
 - `markdown.rs`, `highlight.rs` (lazy), `view/conversation.rs` (role line, collapsed thinking,
   status, image chips), scrolling, raw view toggle (Ctrl+R), render cache by `(id, width)`.
 - **Tests:** markdown → Text unit tests (headings, lists, code, inline code, links); snapshots.
 
-### [ ] T15. Prompt input, sending, streaming
+### [x] T15. Prompt input, sending, streaming
 - `ratatui-textarea` prompt (Enter / newline keys, F4 external editor), send → assemble →
   start generation, live message from the buffer, Esc stops, many chats streaming at once.
 - **Tests:** F3.1, F3.3, F3.4 via `App::update` + wiremock; error reply rendered.
 
+## Cleanup (from the 2026-12-10 code review)
+
+No new features. Keep every acceptance test passing; a test may be deleted only when the code
+it covers is deliberately removed, and the PR lists each deleted test with the reason.
+
+### [ ] T16a. Simplify file handling and small leftovers (no `tui/` changes)
+- `attachments.rs` (about 360 non-test lines, 14 error variants, `import` about 66 lines):
+  rewrite `import` as one plain pass. Check the size from metadata, read the file into memory
+  once (images are small; the size warning is F9.4), hash it, `sniff` the header, get the
+  dimensions with `imagesize::blob_size`, then write `<sha256>.<ext>` with `create_new`. If the
+  file already exists, read it and compare its hash: same → no-op, different → `Conflict`.
+  Remove the second hash pass and the `SourceChanged` check, `compare_entry` /
+  `files_equal` / `recovery_after_create`, the `checked_add` byte counter, the separate
+  `u32` dimension overflow errors and the `NotRegularFile` case (`create_new` already refuses
+  to follow an existing symlink). Keep: signature sniffing, never re-encoding, content
+  addressing, `load` verifying the hash, and refusing a path that is not a valid reference.
+  Aim for about 6 error variants and under 200 non-test lines.
+- `config/sample.rs`: `init --force` writes the file in place (truncate, mode 0600 on Unix).
+  Remove the temp-sibling name, the process-id counter and the directory `fsync`.
+- `paths.rs`: remove `state_dir` and its `#[allow(dead_code)]`. No feature reads it, and
+  PRODUCT_SPEC names no state directory. Update ARCHITECTURE §3 if the wording changes.
+- Provider tests: move the copies of `text_turn` and `events_in` from the three
+  `providers/*/tests.rs` into `test_support.rs`.
+- **Checks:** CI checks pass. F9.2, F9.3 and the importer's own tests for sniffing,
+  JPEG-named-PNG, non-images, re-import and conflicting bytes still pass. `wc -l` shows
+  `attachments.rs` and `config/sample.rs` smaller. No behaviour visible in the TUI or CLI changes.
+
+### [ ] T16b. TUI tidy-up and chat-list keys from the spec
+- **Keys (Bucky chose the spec on 2026-12-10):** bind the chat list as PRODUCT_SPEC §F10 says.
+  **Ctrl+F** focuses the sidebar search box. In the list, when the search box is not focused,
+  **r** renames, **p** pins, **c** duplicates, **d** deletes and **x** exports. Typing filters
+  only while the search box is focused, and Esc leaves it. Remove the global F2, Ctrl+P,
+  Ctrl+D and Ctrl+X bindings and Delete in the conversation pane (T20 gives `d` on a selected
+  message its own meaning). This leaves **Ctrl+P** free for the palette in T22. Update the
+  footer hints and help text to match.
+- Split `App::apply` (`tui/app/input.rs`, about 104 lines) so each arm is one call or a
+  one-line state change: move the six scroll arms into `fn scroll(&mut self, action)` and keep
+  the chat-list arms calling the helpers in `chat_list.rs`. T17–T22 add arms here, so the
+  pattern needs to be in place first. Also split `handle_key` (about 60 lines) and
+  `view::sidebar::draw` (about 77) under ~50 lines each.
+- Split `tui/app/tests.rs` (about 1,360 lines) into files that match `tui/app/`'s submodules
+  (for example `tests/chat_list.rs`, `tests/send.rs`, `tests/prompt_file.rs`,
+  `tests/scroll.rs`), with the shared helpers in `tests/mod.rs`.
+- Remove the duplicates: one `push_unique` (it is in both `app/target.rs` and
+  `screens/model_picker.rs`), and call `markdown::wrap_text` directly instead of the
+  pass-through `wrap_line` in `view/conversation.rs`.
+- Coverage (measured with `cargo llvm-cov`): `tui/effects.rs` 51 %, `tui/screens/text_input.rs`
+  57 % and `tui/screens/model_picker.rs` 70 % of lines. Add `update()`-level tests for the
+  picker's and the text input's keys, and `effects::perform` tests for `ExportChat` and
+  `ListModels` (success and failure, against wiremock and a temp dir).
+- **Checks:** CI checks pass. New keymap tests for Ctrl+F and each list letter, plus a test
+  that typing a letter in the focused search box filters instead of acting. Snapshots change
+  only in the footer and help text. No function in `tui/app/` or `tui/view/` over ~50 lines
+  (`clippy::too_many_lines` with threshold 50 reports nothing there).
+
 ## Milestone 3 — Control
 
-### [ ] T16. System prompt file workflow
+### [x] T16. System prompt file workflow
 - Ctrl+E opens the chat's prompt file in `$EDITOR`; header refreshes; palette actions to pick
   another file or none.
 - **Tests:** file changed on disk between sends changes the request; missing file blocks send
@@ -158,6 +218,8 @@ can run in parallel; each still starts from the latest `main`.
 ### [ ] T20. Rewind and edit
 - Message selection (Ctrl+Up/Down), `e` / `r` / `d` / `y` on user and assistant messages, edit
   mode in the prompt, confirmation dialog with counts.
+- Clear the open chat's render cache entry when a message's text changes (the cache is keyed
+  by message id and width, so an edited reply would otherwise show its old rendering).
 - **Tests:** F8.1–F8.4.
 
 ### [ ] T21. Images in the TUI
@@ -169,7 +231,13 @@ can run in parallel; each still starts from the latest `main`.
 
 ### [ ] T22. Palette, help, themes
 - `screens/palette.rs` listing every `Action` (F10.1, test iterates `Action::all()`), full help
-  screen, dark/light theme from config, chat export from the UI.
+  screen, dark/light theme from config, chat export from the UI. Palette key: **Ctrl+P**
+  (freed by T16b).
+- Wrap by display width, not character count: `tui/markdown/wrap.rs` counts `chars()`, so
+  CJK and emoji overflow the pane. Use ratatui's `Span::width()` (no new dependency).
+- **Ctrl+B** toggles the sidebar (F10; no task had it, and F10.2 needs it at 80×24).
+- Duplicate (`c`) asks whether to copy the history; `Store::duplicate_chat` already supports
+  it and F2 says "optionally history".
 - **Tests:** every action has a palette entry and a help line; theme switch snapshot.
 
 ### [ ] T23. Startup speed and release config
@@ -181,7 +249,7 @@ can run in parallel; each still starts from the latest `main`.
 - **Checks:** release build first frame < 100 ms with 1,000 chats (seed with a test helper);
   `dist plan` lists the five targets.
 
-### [ ] T24. Live tests (user-run)
+### [ ] T24. Live tests (user-run) — tests merged in PR #19; manual run outstanding
 - `tests/live.rs` with `#[ignore]` tests: one text and one image request per provider.
 - **Manual:** Bucky runs `OPEN_PROMPTS_LIVE=1 cargo test -- --ignored` with real keys, checks
   F10.2 at 100×30 and 80×24, and compares a preview with its logged exchange.
@@ -198,3 +266,14 @@ can run in parallel; each still starts from the latest `main`.
 - T5 — 2026-12-10 — PR #7 — `WireRequest` (masking, placeholder expansion, curl export) and the SSE parser.
 - T6 — 2026-12-10 — PR #10 — `Adapter` trait, neutral types and the Anthropic adapter; `adapter_for` deferred to T8.
 - T12 — 2026-12-10 — PR #9 — Terminal setup and restore, event loop, `App` skeleton, empty layout snapshots (done before T7–T11).
+- T7 — 2026-12-10 — PR #13 — OpenAI-compatible adapter.
+- T8 — 2026-12-10 — PR #14 — Gemini adapter and `adapter_for`.
+- T8a — 2026-12-10 — PR #16 — Split `config/` and `storage/messages/`; removed stale allows.
+- T9 — 2026-12-10 — PR #17 — `engine::assemble_request` and `engine::send` (split into `engine/`).
+- T24 (tests) — 2026-12-10 — PR #19 — `#[ignore]` live tests and the `lib.rs` target they need; manual run still to do.
+- T10 — 2026-12-10 — PR #18 — Generation registry, spawn, cancel, persist; secrets redacted from stored text.
+- T14 — 2026-12-10 — PR #20 — Markdown rendering, lazy highlighting, conversation view, raw view, scrolling.
+- T11 — 2026-12-10 — PR #21 — CLI subcommands (`init`, `providers`, `models`, `ask`, `chats`, `export`, `log`).
+- T13 — 2026-12-10 — PR #22 — Chat list, search, header, target picker, list actions (keys differ from the spec; fixed by T16b).
+- T15 — 2026-12-10 — PR #23 — Prompt box, sending, live streaming, Esc stops, F4 editor.
+- T16 — 2026-12-10 — PR #24 — Ctrl+E prompt file editing, choose/clear prompt file actions.

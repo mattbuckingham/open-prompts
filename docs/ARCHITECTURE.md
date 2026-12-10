@@ -27,56 +27,77 @@ Rules:
 ## 2. Module map
 
 ```
-Cargo.toml  Cargo.lock  rust-toolchain.toml  dist-workspace.toml (cargo-dist)
+Cargo.toml  Cargo.lock  rust-toolchain.toml  dist-workspace.toml (cargo-dist, T23)
 src/
   main.rs              //! parse CLI, build tokio runtime, dispatch; #![forbid(unsafe_code)]
-  cli.rs               clap definitions and non-TUI subcommands
-  paths.rs             config/data/state dirs (XDG on Unix, known folders on Windows)
-  config.rs            Config, ProviderConfig, Settings; defaults; load + merge TOML
+  lib.rs               module tree; shared by the binary and tests/ (no startup code)
+  paths.rs             config/data dirs (XDG on Unix, known folders on Windows)
   target.rs            Target { provider, model } parse/format ("ollama:qwen3:8b")
+  config/
+    mod.rs             Config, ProviderConfig, Settings, ConfigError; key resolution
+    providers.rs       built-in provider defaults (the only place model IDs live)
+    load.rs            parse the user TOML and merge it over the defaults
+    sample.rs          write_sample_config (`open-prompts init`)
   storage/
-    mod.rs             Store: open, migrate, transactions
+    mod.rs             Store: open, migrate, transactions, vacuum_attachments
     schema.rs          SQL text + migrations keyed on PRAGMA user_version
-    chats.rs           chat queries
-    messages.rs        message queries (positions, truncate, edit)
-    exchanges.rs       exchange log queries
+    chats.rs           chat queries and search
+    messages/          mod.rs (types), reads.rs, writes.rs, positions.rs (truncate, renumber)
+    exchanges.rs       exchange log queries; masks secrets before they are stored
     export.rs          Markdown and JSON export
   attachments.rs       import image (sniff, sha256, dimensions, copy), load bytes
   prompts.rs           create/read system prompt files, file info
   wire.rs              WireRequest, masking, placeholder expansion, to_curl()
   sse.rs               line-based SSE parser (event/data/comment/blank line)
-  engine.rs            assemble_request(), send(), list_models(); SendBlocked errors
-  generation.rs        spawn per-chat stream tasks; Generation registry; cancellation
+  engine/
+    mod.rs             re-exports
+    assemble.rs        assemble_request(), UserDraft, SendBlocked
+    send.rs            new_client(), send(), AppEvent, SendOutcome
+    models.rs          list_models()
+    secrets.rs         the key and secret header values to redact from stored text
+  generation/
+    mod.rs             Generation registry, start/spawn per-chat tasks, persist on finish
   providers/
-    mod.rs             Adapter trait, ProviderType enum, adapter_for(), neutral types
-    anthropic.rs  openai.rs  gemini.rs
+    mod.rs             Adapter trait, neutral types, Accumulator, adapter_for()
+    anthropic.rs  openai.rs  gemini.rs   (each with a tests.rs beside it)
+  cli/
+    mod.rs             clap definitions and dispatch
+    ask.rs  request.rs  send.rs          `ask` (dry run, unsaved and saved sends)
+    report.rs          providers, models, chats, export, log
+  test_support.rs      #[cfg(test)] helpers: test configs, stored chats
   tui/
     mod.rs             run(): terminal setup/restore, panic hook, event loop
-    app.rs             App state + update(AppEvent | Action) -> Vec<Effect>
+    app.rs             App state; update(AppEvent | key) -> Vec<Effect>
+    app/               input.rs (key → Action → state), chat_list.rs, target.rs, send.rs,
+                       prompt_file.rs, export.rs, tests.rs
     action.rs          Action enum (every user command), used by keymap and palette
     keymap.rs          key → Action per focus/screen
-    effects.rs         perform Effects (spawn generation, open editor, clipboard, …)
+    effects.rs         Effect enum and perform(): send, list models, export, editor
     editor.rs          suspend terminal, run $VISUAL/$EDITOR, resume
     clipboard.rs       OSC 52 copy
-    markdown.rs        pulldown-cmark → ratatui Text (headings, lists, code, quotes, links)
+    markdown/          mod.rs, render.rs (pulldown-cmark → ratatui Text), wrap.rs
     highlight.rs       lazy syntect (OnceLock) for fenced code blocks
     view/
       mod.rs           draw(): layout
       sidebar.rs  header.rs  conversation.rs  prompt.rs  attachments.rs  footer.rs
     screens/           modal screens, each: state struct + handle_key + draw
-      model_picker.rs  params_editor.rs  request_preview.rs  exchange_log.rs
-      confirm.rs  text_input.rs  attach_path.rs  palette.rs  help.rs
+      model_picker.rs  text_input.rs  confirm.rs  help.rs
+      params_editor.rs  request_preview.rs  exchange_log.rs  attach_path.rs  palette.rs
+                       (the last five are empty until T17–T22)
 tests/
   fixtures/sse/        anthropic_text.txt, anthropic_thinking.txt, anthropic_error.txt,
-                       openai_text.txt, openai_usage.txt, gemini_text.txt, …
+                       openai_text.txt, openai_usage.txt, gemini_text.txt
   fixtures/images/     tiny.png, tiny.jpg, jpeg_named.png
-  common/mod.rs        helpers: temp config, in-memory store, wiremock SSE responders
-  engine_tests.rs  generation_tests.rs  cli_tests.rs  ui_tests.rs  …
+  cli.rs               runs the built binary against wiremock (F11)
+  live.rs              #[ignore] live provider tests (T24)
 ```
 
-Unit tests for pure functions live next to the code in `#[cfg(test)] mod tests`.
+Unit tests live next to the code: in `#[cfg(test)] mod tests` for a small file, or in a
+`tests.rs` beside a module directory (`engine/tests.rs`, `providers/anthropic/tests.rs`) when
+the tests would push the file past ~400 lines. Integration tests in `tests/` go through
+`lib.rs` or the built binary.
 
-## 3. Config (`config.rs`)
+## 3. Config (`config/`)
 
 ```rust
 pub enum ProviderType { Anthropic, OpenAi, Gemini }   // serde: "anthropic" | "openai" | "gemini"
@@ -112,6 +133,9 @@ pub struct Settings {
 Loading: parse the user TOML into a loose `toml::Table`, then for each provider merge field
 by field over the built-in default of the same name (`default_params` and `headers` merge one
 level deep), then convert to the structs. Unknown `type` → error naming the provider.
+Unknown fields and sections are errors too. `base_url` must be an absolute http(s) URL with no
+credentials in it. An OpenAI-type provider with no `system_role` gets `developer` when its host
+is `api.openai.com`, otherwise `system`.
 
 Paths (`paths.rs`): config `$XDG_CONFIG_HOME/open-prompts` (default `~/.config/open-prompts`),
 data `$XDG_DATA_HOME/open-prompts` (default `~/.local/share/open-prompts`). On macOS use the
@@ -188,9 +212,14 @@ Key operations (all in one transaction where they touch several rows):
 - `truncate_after(chat, position)` / `count_after(chat, position)` — rewind.
 - `delete_message(id)` renumbers later positions to keep them contiguous.
 - `edit_assistant(id, text)` sets `edited = 1, native = NULL`.
-- `search(query)`: `LEFT JOIN messages`, `LIKE` on title and content, `DISTINCT`, pinned first.
+- `search_chats(query)`: `LEFT JOIN messages`, `LIKE` on title and content, `DISTINCT`, pinned first.
 - `vacuum_attachments()` removes attachment rows/files no message references.
 - `Store::open_in_memory()` for tests.
+- Chat headers whose name looks like a credential (`wire::is_secret_header`) are refused
+  (`StorageError::SecretHeader`); keys belong in the provider config.
+- `record_generation` stores the reply and finishes the exchange in one transaction. It masks
+  the provider's key and secret header values (from `engine::secrets_for`) wherever they
+  appear in the stored message text, response headers and raw response.
 
 Startup: load only `id, title, provider, model, pinned, updated_at` for the chat list.
 Load a chat's messages when it is opened.
@@ -254,7 +283,8 @@ pub fn assemble_request(config: &Config, store: &Store, chat: &Chat,
    and it is not `edited`; otherwise send its text. Never merge, reorder or rewrite turns.
 3. **Body:** `adapter.build()` writes the app-owned fields; then the chat's `params` object is
    **deep-merged on top** (raw passthrough; objects merge recursively, other values replace).
-   Params containing a reserved key → `SendBlocked::ReservedKey`.
+   Params containing a reserved key → `SendBlocked::ReservedKey`. A chat whose provider is not
+   in the config → `SendBlocked::UnknownProvider`.
 
    | type | reserved body keys |
    |---|---|
@@ -310,7 +340,7 @@ pub async fn send(client: &reqwest::Client, wire: &WireRequest, body: String,
 - SSE parser: `event:` sets the type, `data:` lines join with `\n`, `:` lines are comments,
   a blank line dispatches. OpenAI's `data: [DONE]` ends the stream.
 
-## 8. Concurrency (`generation.rs`)
+## 8. Concurrency (`generation/`)
 
 ```rust
 pub struct Generation {
@@ -323,15 +353,18 @@ pub struct Generation {
 pub struct Generations { by_chat: HashMap<ChatId, Generation> }
 ```
 
-- `Effect::StartGeneration { chat_id, wire, body }`: insert the exchange row (masked request),
-  create the `Generation`, `tokio::spawn` the `send()` future. Refuse if the chat is already
-  streaming.
+- `Effect::Send`: `App::prepare_send` (UI loop) assembles the request, saves the user message
+  and inserts the exchange row (masked request); then `generation::start` creates the
+  `Generation` and `tokio::spawn`s the `send()` future. It refuses if the chat is already
+  streaming. The `Generation` also keeps the task's `JoinHandle`, so a task that dies without
+  reporting (`has_ended()`) does not lock the chat.
 - The UI loop applies each `AppEvent::Stream` to `Generation.text/thinking` (so switching chats
   loses nothing) and requests a redraw. The conversation view for a chat renders the stored
   messages plus, if a generation exists, a live assistant message from the buffer.
 - `AppEvent::Finished { chat_id, outcome }`: the loop inserts the assistant message (text,
   thinking, native, usage, stop reason, status) and updates the exchange (status, headers,
-  raw, outcome, message_id) in one transaction, then removes the `Generation`.
+  raw, outcome, message_id) in one transaction (`Store::record_generation`), then removes the
+  `Generation`.
 - Esc → `generation.cancel.cancel()`.
 - Any number of chats can stream at once; each is one lightweight task.
 
@@ -349,7 +382,7 @@ loop {
         Some(ev) = app_events.recv()  => Input::App(ev),
     };
     let effects = app.update(input);     // pure state change
-    effects::perform(effects, &mut app, &mut ctx).await?;   // I/O, spawning, editor
+    effects::perform(effects, &mut app, &ctx);   // spawns tasks; runs the editor inline
     if app.should_quit { break; }
 }
 ```
@@ -360,8 +393,10 @@ Coalesce redraws: stream deltas set `needs_redraw`; draw at most every ~16 ms wh
 **Elm-style state:** `App` holds the chat list, the open chat (messages loaded), focus, the
 modal screen stack, the prompt `TextArea`, pending attachments, `Generations`, status
 messages. `App::update` maps keys through `keymap` to an `Action`, then each `Action` to
-state changes and `Effect`s (`StartGeneration`, `StopGeneration`, `OpenEditor(path)`,
-`CopyToClipboard(text)`, `OpenImage(path)`, `ListModels(provider)`, `Quit`). This keeps every
+state changes and `Effect`s. Today they are `Send`, `ListModels { provider }`,
+`ExportChat { chat_id }`, `EditPrompt`, `EditPromptFile { path }` and `Quit`; later tasks add
+`CopyToClipboard(text)` (T20) and `OpenImage(path)` (T21). Stopping a stream needs no effect:
+`update` cancels the chat's `Generation` token directly. This keeps every
 behaviour testable without a terminal.
 
 **Rendering:** `view::draw` lays out header / sidebar / conversation / attachment chips /
