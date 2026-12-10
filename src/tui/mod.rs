@@ -95,6 +95,7 @@ fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io:
 /// Wait for terminal events, apply them to `App`, and draw pending frames.
 async fn event_loop(terminal: &mut TuiTerminal) -> io::Result<()> {
     let mut app = App::new();
+    app.set_screen_height(terminal.size()?.height);
     let mut events = EventStream::new();
 
     // Draw the first frame now; the periodic tick then only handles pending
@@ -146,6 +147,13 @@ fn apply_event(app: &mut App, event: Option<io::Result<Event>>) -> io::Result<bo
 /// marks the frame dirty again instead of being lost. A draw failure restores
 /// the flag so the next tick retries.
 fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<(), B::Error> {
+    // The one-time highlighting load finishes on its own thread; draw one more
+    // frame so code blocks switch from plain to coloured text.
+    if highlight::take_ready_notice() {
+        app.clear_render_cache();
+        app.needs_redraw = true;
+    }
+
     if !app.needs_redraw {
         return Ok(());
     }
