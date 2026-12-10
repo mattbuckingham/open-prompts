@@ -133,9 +133,9 @@ impl ProviderConfig {
         if let Some(key) = non_empty(self.api_key.clone()) {
             return Some(key);
         }
-        // Gemini's documented key env is GEMINI_API_KEY with GOOGLE_API_KEY as a
-        // legacy fallback (docs/PROVIDERS.md); other types only use the env var
-        // the user names, so no provider-specific guess can surprise them.
+        // docs/PROVIDERS.md gives Gemini two key env vars: GEMINI_API_KEY and,
+        // as a fallback, GOOGLE_API_KEY. Other provider types only use the env
+        // var the user names, so there is no provider-specific guess to hide.
         if self.provider_type == ProviderType::Gemini
             && let Some(key) = non_empty(env("GOOGLE_API_KEY"))
         {
