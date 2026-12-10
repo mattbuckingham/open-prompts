@@ -227,8 +227,8 @@ impl Store {
             None => None,
         };
         let now = now_millis();
-        let tx = self.conn.transaction()?;
-        let chat_exists: Option<i64> = tx
+        let chat_exists: Option<i64> = self
+            .conn
             .query_row("SELECT 1 FROM chats WHERE id = ?1", [chat_id], |row| {
                 row.get(0)
             })
@@ -236,6 +236,7 @@ impl Store {
         if chat_exists.is_none() {
             return Err(StorageError::UnknownChat { id: chat_id });
         }
+        let tx = self.conn.transaction()?;
         let position: i64 = tx.query_row(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM messages WHERE chat_id = ?1",
             [chat_id],
@@ -415,11 +416,12 @@ impl Store {
     }
 
     /// Attach an already recorded image to a message at `ordinal`.
-    /// Attach an already recorded image to a message at `ordinal`.
     ///
     /// The metadata row and, for a file-backed store, the attachment file must
     /// already exist. Returns a typed error for an unknown message, unknown
     /// attachment, missing file or an ordinal already used by that message.
+    /// An in-memory store has no attachment directory, so it skips the
+    /// file-existence check; only file-backed stores enforce it.
     pub fn link_attachment(
         &mut self,
         message_id: MessageId,

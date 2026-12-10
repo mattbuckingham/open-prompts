@@ -169,14 +169,18 @@ impl Store {
         if found > supported {
             return Err(StorageError::SchemaTooNew { found, supported });
         }
-        for (index, sql) in schema::MIGRATIONS.iter().enumerate() {
+        if found < 0 {
+            return Err(StorageError::InvalidValue {
+                column: "user_version",
+                value: found.to_string(),
+            });
+        }
+        for (index, sql) in schema::MIGRATIONS.iter().enumerate().skip(found as usize) {
             let version = index as i64;
-            if version < found {
-                continue;
-            }
             let tx = self.conn.transaction()?;
             tx.execute_batch(sql)?;
-            // `version + 1` is a computed integer, not user input.
+            // PRAGMA does not accept bound parameters; the version comes from
+            // the index of a migration in this build.
             tx.execute_batch(&format!("PRAGMA user_version = {};", version + 1))?;
             tx.commit()?;
         }

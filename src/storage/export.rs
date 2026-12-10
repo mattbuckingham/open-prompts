@@ -23,10 +23,12 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
     out.push_str("# ");
     out.push_str(&heading_text(&chat.title));
     out.push_str("\n\n");
-    out.push_str(&format!("Target: `{}:{}`\n\n", chat.provider, chat.model));
+    let target = inline_code(&format!("{}:{}", chat.provider, chat.model));
+    out.push_str(&format!("Target: `{target}`\n\n"));
     match &chat.prompt_path {
         Some(path) => {
-            out.push_str(&format!("System prompt file: `{}`\n\n", path.display()));
+            let path = inline_code(&path.display().to_string());
+            out.push_str(&format!("System prompt file: `{path}`\n\n"));
             out.push_str("## System prompt\n\n");
             match prompt_contents {
                 Some(contents) => {
@@ -53,7 +55,7 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
             let names = message
                 .attachments
                 .iter()
-                .map(|attachment| format!("`{}`", attachment.filename))
+                .map(|attachment| format!("`{}`", inline_code(&attachment.filename)))
                 .collect::<Vec<_>>()
                 .join(", ");
             out.push_str("Images: ");
@@ -77,6 +79,11 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
 /// Collapse whitespace so a title cannot break the Markdown heading structure.
 fn heading_text(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Normalise text for a single-backtick code span.
+fn inline_code(text: &str) -> String {
+    heading_text(text).replace('`', "'")
 }
 
 #[cfg(test)]

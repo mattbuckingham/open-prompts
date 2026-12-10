@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value};
 
 use super::{Result, StorageError, Store, now_millis};
@@ -30,6 +30,8 @@ pub struct NewChat {
     pub headers: BTreeMap<String, String>,
     /// A chat-level override for the global preview setting.
     pub preview_before_send: Option<bool>,
+    /// Pinned chats sort above unpinned ones.
+    pub pinned: bool,
 }
 
 impl Default for NewChat {
@@ -42,6 +44,7 @@ impl Default for NewChat {
             params: Map::new(),
             headers: BTreeMap::new(),
             preview_before_send: None,
+            pinned: false,
         }
     }
 }
@@ -93,30 +96,7 @@ pub struct ChatSummary {
 impl Store {
     /// Insert a chat and return its ID.
     pub fn create_chat(&mut self, new: &NewChat) -> Result<ChatId> {
-        let now = now_millis();
-        let params = serde_json::to_string(&new.params)?;
-        let headers = serde_json::to_string(&new.headers)?;
-        let prompt_path = match &new.prompt_path {
-            Some(path) => Some(path_to_string(path)?),
-            None => None,
-        };
-        self.conn.execute(
-            "INSERT INTO chats
-               (title, provider, model, prompt_path, params, headers,
-                preview_before_send, pinned, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8)",
-            params![
-                new.title,
-                new.provider,
-                new.model,
-                prompt_path,
-                params,
-                headers,
-                new.preview_before_send,
-                now
-            ],
-        )?;
-        Ok(self.conn.last_insert_rowid())
+        insert_chat(&self.conn, new, now_millis())
     }
 
     /// Load one chat, or `None` when it does not exist.
@@ -188,33 +168,19 @@ impl Store {
             return Ok(None);
         };
         let now = now_millis();
-        let params = serde_json::to_string(&original.params)?;
-        let headers = serde_json::to_string(&original.headers)?;
-        let prompt_path = match &original.prompt_path {
-            Some(path) => Some(path_to_string(path)?),
-            None => None,
+        let new = NewChat {
+            title: format!("{} (copy)", original.title),
+            provider: original.provider,
+            model: original.model,
+            prompt_path: original.prompt_path,
+            params: original.params,
+            headers: original.headers,
+            preview_before_send: original.preview_before_send,
+            pinned: original.pinned,
         };
-        let title = format!("{} (copy)", original.title);
 
         let tx = self.conn.transaction()?;
-        tx.execute(
-            "INSERT INTO chats
-               (title, provider, model, prompt_path, params, headers,
-                preview_before_send, pinned, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-            params![
-                title,
-                original.provider,
-                original.model,
-                prompt_path,
-                params,
-                headers,
-                original.preview_before_send,
-                original.pinned,
-                now
-            ],
-        )?;
-        let copy_id = tx.last_insert_rowid();
+        let copy_id = insert_chat(&tx, &new, now)?;
         if copy_history {
             super::messages::copy_history(&tx, id, copy_id)?;
         }
@@ -258,6 +224,34 @@ impl Store {
         }
         Ok(chats)
     }
+}
+
+/// Insert a chat row on `conn`, which may be a transaction.
+fn insert_chat(conn: &Connection, new: &NewChat, now: i64) -> Result<ChatId> {
+    let params = serde_json::to_string(&new.params)?;
+    let headers = serde_json::to_string(&new.headers)?;
+    let prompt_path = match &new.prompt_path {
+        Some(path) => Some(path_to_string(path)?),
+        None => None,
+    };
+    conn.execute(
+        "INSERT INTO chats
+           (title, provider, model, prompt_path, params, headers,
+            preview_before_send, pinned, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+        params![
+            new.title,
+            new.provider,
+            new.model,
+            prompt_path,
+            params,
+            headers,
+            new.preview_before_send,
+            new.pinned,
+            now
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
 }
 
 /// The raw columns of a chat row, before JSON fields are parsed.
@@ -392,6 +386,7 @@ mod tests {
         let mut settings = chat("Original");
         settings.prompt_path = Some(PathBuf::from("/prompts/original.md"));
         settings.preview_before_send = Some(true);
+        settings.pinned = true;
         let original = store.create_chat(&settings)?;
         let message = store.append_message(
             original,
@@ -425,6 +420,7 @@ mod tests {
         assert_eq!(copy.params, settings.params);
         assert_eq!(copy.headers, settings.headers);
         assert_eq!(copy.preview_before_send, Some(true));
+        assert!(copy.pinned);
         let copied_messages = store.messages(with_history)?;
         assert_eq!(copied_messages.len(), 1);
         assert_eq!(copied_messages[0].content, "answer");
