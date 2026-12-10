@@ -240,7 +240,9 @@ impl AnthropicAccumulator {
         let Some(block) = data.get("content_block") else {
             return;
         };
-        self.blocks.insert(index, block.clone());
+        // If the provider repeats a start for an index, the first one wins so
+        // it cannot drop text that was already streamed.
+        self.blocks.entry(index).or_insert_with(|| block.clone());
     }
 
     /// Apply a text, thinking or signature delta to its block.

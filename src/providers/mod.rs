@@ -124,7 +124,9 @@ pub struct Finished {
 
 /// One provider dialect: request shape, auth and response parsing.
 pub trait Adapter {
-    /// Body keys the app owns. A chat param using one of them is refused.
+    /// Body keys this adapter writes itself; a chat param may not override
+    /// them. Each adapter lists exactly the fields it writes, not every
+    /// optional field it accepts.
     fn reserved_body_keys(&self) -> &'static [&'static str];
 
     /// Build the URL, adapter headers and body. Auth headers are separate.

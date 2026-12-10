@@ -436,6 +436,43 @@ fn a_delta_without_a_block_start_is_ignored() {
 }
 
 #[test]
+fn a_repeated_block_start_keeps_the_text_already_streamed() {
+    let stream = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,",
+        "\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+        "\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,",
+        "\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n",
+        "\n",
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,",
+        "\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+        "\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,",
+        "\"delta\":{\"type\":\"text_delta\",\"text\":\"!\"}}\n",
+        "\n",
+    );
+
+    let (events, finished) = run(stream);
+
+    assert_eq!(
+        events,
+        vec![
+            StreamEvent::TextDelta("hi".to_string()),
+            StreamEvent::TextDelta("!".to_string()),
+        ]
+    );
+    assert_eq!(finished.text, "hi!");
+    assert_eq!(
+        finished.native,
+        Some(json!([{"type": "text", "text": "hi!"}]))
+    );
+}
+
+#[test]
 fn stop_details_without_a_reason_is_ignored() {
     let stream = concat!(
         "event: message_delta\n",
