@@ -303,8 +303,9 @@ the rewound replacement is saved **without** its images and nothing tells the us
   `tui/screens/exchange_log.rs:220` (52).
 - **Checks:** CI checks pass with no test deleted (tests may move or change only where a
   function they call was renamed or merged). No snapshot changes. `clippy::too_many_lines`
-  with threshold 50 reports nothing in `src/` outside tests. Update the ARCHITECTURE module
-  map if a file is added.
+  with threshold 50 reports nothing in `src/` outside tests. If a file is added, list it in the
+  PR description; the ARCHITECTURE module map is updated afterwards on a `docs/` branch
+  (agent/ PRs can't change docs).
 
 ---
 
