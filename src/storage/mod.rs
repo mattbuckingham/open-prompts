@@ -337,22 +337,6 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
         || name.ends_with("-key")
 }
 
-/// Whether a chat header must be refused because it names a credential.
-pub(crate) fn is_credential_header(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    name == "authorization"
-        || name == "proxy-authorization"
-        || name == "cookie"
-        || name == "set-cookie"
-        || name == "x-api-key"
-        || name == "x-goog-api-key"
-        || name.contains("api-key")
-        || name.contains("apikey")
-        || name.contains("token")
-        || name.contains("secret")
-        || name.contains("password")
-}
-
 /// Whether a filename is an app-owned `<64 lowercase hex>.<ext>` attachment.
 fn is_attachment_file(name: &str) -> bool {
     match name.split_once('.') {

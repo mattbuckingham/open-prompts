@@ -28,7 +28,11 @@ struct JsonChat<'a> {
     updated_at: i64,
 }
 
-/// A full-fidelity JSON snapshot of a chat, without its headers.
+/// A full JSON snapshot of a chat without its headers.
+///
+/// Messages include their visible text, thinking, status, usage and attachment
+/// metadata. Assistant native replay content is skipped by `Message`'s
+/// serializer because it can contain provider-signed reasoning.
 #[derive(serde::Serialize)]
 struct JsonExport<'a> {
     chat: JsonChat<'a>,
