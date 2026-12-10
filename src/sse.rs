@@ -10,10 +10,11 @@
 
 use thiserror::Error;
 
-/// The largest line the parser buffers before giving up.
+/// The largest buffer the parser holds before giving up.
 ///
 /// A provider that streams megabytes without a line terminator is broken; the
-/// cap keeps a bad stream from consuming all memory.
+/// cap keeps a bad stream from consuming all memory. It bounds the buffered
+/// bytes, so a held-back `\r` counts too.
 pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 
 /// Why a stream could not be parsed.
@@ -305,6 +306,22 @@ mod tests {
     }
 
     #[test]
+    fn done_with_extra_data_is_not_done() {
+        let events = parse_all(&[b"data: [DONE]\ndata: extra\n\n"]);
+        assert_eq!(events[0].data, "[DONE]\nextra");
+        assert!(!events[0].is_done());
+    }
+
+    #[test]
+    fn a_complete_crlf_frame_dispatches_in_feed_and_finish_is_empty() {
+        let mut parser = SseParser::new();
+        let events = feed_ok(&mut parser, b"data: one\r\n\r\n");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "one");
+        assert!(parser.finish().is_empty());
+    }
+
+    #[test]
     fn finish_flushes_a_frame_without_a_closing_blank_line() {
         let mut parser = SseParser::new();
         assert!(feed_ok(&mut parser, b"data: last").is_empty());
@@ -368,6 +385,19 @@ mod tests {
         let events = parse_all(&[b"data: one\ndata:\n\n"]);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].data, "one\n");
+    }
+
+    #[test]
+    fn the_buffer_limit_is_inclusive() {
+        let mut parser = SseParser::new();
+        assert!(parser.feed(&vec![b'a'; MAX_LINE_BYTES]).is_ok());
+        let result = parser.feed(b"a");
+        assert_eq!(
+            result,
+            Err(SseError::LineTooLong {
+                limit: MAX_LINE_BYTES
+            })
+        );
     }
 
     #[test]

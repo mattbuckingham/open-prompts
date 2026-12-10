@@ -17,7 +17,8 @@ mod paths;
 mod prompts;
 mod providers;
 // The SSE parser is used by the engine (T9) and by the provider accumulators
-// (T6–T8); nothing in the binary calls it yet.
+// (T6–T8); nothing in the binary calls it yet. Keep the allow scoped to this
+// module even if a follow-up task slips.
 #[allow(dead_code)]
 mod sse;
 // The storage API is used by the engine (T9), generations (T10) and the TUI
@@ -28,7 +29,8 @@ mod target;
 mod tui;
 // The request-building surface is used by the engine (T9) and the preview
 // screen (T18); only the storage masking helpers in `is_secret_header` and
-// `mask_secret` are called today.
+// `mask_secret` are called today. Keep the allow scoped to this module even if
+// a follow-up task slips.
 #[allow(dead_code)]
 mod wire;
 

@@ -341,7 +341,7 @@ fn mask_response_headers(headers: &str) -> String {
 fn redact_secrets(text: &str, secrets: &[String]) -> String {
     let mut redacted = text.to_string();
     for secret in secrets {
-        if secret.len() >= 8 {
+        if secret.len() >= crate::wire::MIN_SECRET_LEN {
             redacted = redacted.replace(secret.as_str(), &mask_secret(secret));
         }
     }

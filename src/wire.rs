@@ -114,16 +114,6 @@ impl WireRequest {
         key: &str,
         body: &str,
     ) -> Result<String, WireError> {
-        // Only reject a bad env name when the command actually expands it.
-        let uses_env = self
-            .headers
-            .iter()
-            .any(|(name, value)| key_header_prefix(name, value, key).is_some());
-        if uses_env && !is_valid_env_name(key_env) {
-            return Err(WireError::InvalidEnvName {
-                name: key_env.to_string(),
-            });
-        }
         if contains_key(body, key) {
             return Err(WireError::KeyInBody);
         }
@@ -140,7 +130,7 @@ impl WireRequest {
                 // `key_env` is validated above, so it is the only part left
                 // unquoted for the shell to expand; the prefix is quoted.
                 command.push_str(&shell_quote(&prefix));
-                command.push_str(&format!("\"${key_env}\""));
+                command.push_str(&env_reference(key_env)?);
             } else if is_secret_header(name) {
                 let shown = format!("{name}: {}", mask_secret(value));
                 command.push_str(&shell_quote(&shown));
@@ -250,12 +240,29 @@ fn key_header_prefix(name: &str, value: &str, key: &str) -> Option<String> {
     }
 }
 
+/// Secrets shorter than this are not searched for in free text.
+///
+/// Storage uses the same threshold when it replaces secrets in a response.
+pub(crate) const MIN_SECRET_LEN: usize = 8;
+
 /// Whether `text` repeats the key.
 ///
 /// Very short values are ignored, matching storage's redaction rule: treating a
 /// one-character key as present everywhere would refuse nearly every command.
 fn contains_key(text: &str, key: &str) -> bool {
-    key.len() >= 8 && text.contains(key)
+    key.len() >= MIN_SECRET_LEN && text.contains(key)
+}
+
+/// The shell form of an env var reference, validating the name first.
+///
+/// This is the only place `key_env` is written into a command.
+fn env_reference(name: &str) -> Result<String, WireError> {
+    if !is_valid_env_name(name) {
+        return Err(WireError::InvalidEnvName {
+            name: name.to_string(),
+        });
+    }
+    Ok(format!("\"${name}\""))
 }
 
 /// Whether `name` can be written as `$name` without the shell changing it.
