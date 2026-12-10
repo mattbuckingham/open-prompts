@@ -5,47 +5,9 @@
 
 #![forbid(unsafe_code)]
 
-// The module tree mirrors ARCHITECTURE §2. A module that gains its public API
-// before its consumer exists carries a scoped allow naming the task that wires
-// it in, so unused scaffolding cannot hide elsewhere in the crate.
-// Attachments are used by request assembly (T9) and the TUI (T21); prompt
-// files by request assembly (T9) and the chat workflow (T16).
-#[allow(dead_code)]
-mod attachments;
-mod cli;
-mod config;
-// The engine is used by tests now; generations (T10) and the CLI (T11) call it
-// from the running binary.
-#[allow(dead_code)]
-mod engine;
-mod generation;
-mod paths;
-#[allow(dead_code)]
-mod prompts;
-// The adapters are used by the engine (T9); until then nothing in the binary
-// calls them.
-#[allow(dead_code)]
-mod providers;
-// The SSE parser is used by the engine (T9), but the parser itself has no
-// caller in the binary until the engine lands. Keep the allow scoped to this
-// module even if a follow-up task slips.
-#[allow(dead_code)]
-mod sse;
-// The storage API is used by the engine (T9), generations (T10) and the TUI
-// (T13+); until then nothing in the binary calls it.
-#[allow(dead_code)]
-mod storage;
-mod target;
-mod tui;
-// The request-building surface is used by the engine (T9) and the preview
-// screen (T18); only the storage masking helpers in `is_secret_header` and
-// `mask_secret` are called today. Keep the allow scoped to this module even if
-// a follow-up task slips.
-#[allow(dead_code)]
-mod wire;
-
 use anyhow::Context;
 use clap::Parser;
+use open_prompts::{cli, config, paths, run_tui};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -57,9 +19,9 @@ async fn main() -> anyhow::Result<()> {
         .context("waiting for the configuration to load")??;
 
     // F11: launching with no subcommand opens the TUI. T11 adds the other
-    // subcommands, which return before this point. `tui::run` refuses a
+    // subcommands, which return before this point. `run_tui` refuses a
     // non-interactive stdin/stdout with a clear error.
-    tui::run().await.context("running the terminal interface")?;
+    run_tui().await.context("running the terminal interface")?;
 
     Ok(())
 }
