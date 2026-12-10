@@ -34,6 +34,9 @@ mod tui;
 /// Request masking, attachment expansion and curl export.
 pub mod wire;
 
+#[cfg(test)]
+mod test_support;
+
 /// Run the terminal interface until the user quits.
 ///
 /// This is the binary's only entry into the TUI; its state and screens stay

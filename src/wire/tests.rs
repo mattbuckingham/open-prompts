@@ -70,6 +70,38 @@ fn masked_is_idempotent_for_its_own_output() {
 }
 
 #[test]
+fn to_log_json_keeps_the_preview_shape_and_placeholders() {
+    let placeholder = format!("{ATTACHMENT_PREFIX}{}", hash('a'));
+    let wire = request_with(
+        &[("authorization", "Bearer sk-secret-1234567890")],
+        json!({
+            "model": "test",
+            "messages": [{"role": "user", "content": placeholder.clone()}],
+        }),
+    );
+
+    let text = match wire.to_log_json() {
+        Ok(text) => text,
+        Err(error) => panic!("the request did not serialize: {error}"),
+    };
+    let logged: serde_json::Value = match serde_json::from_str(&text) {
+        Ok(value) => value,
+        Err(error) => panic!("the log JSON did not parse: {error}"),
+    };
+
+    let keys = match logged.as_object() {
+        Some(object) => object.keys().cloned().collect::<Vec<_>>(),
+        None => panic!("the logged request is not an object"),
+    };
+    assert_eq!(keys, ["method", "url", "headers", "body"]);
+    assert_eq!(logged["method"], json!("POST"));
+    assert_eq!(logged["url"], json!(wire.url.clone()));
+    assert!(!text.contains("sk-secret-1234567890"));
+    assert!(text.contains("Bearer…7890"));
+    assert_eq!(logged["body"]["messages"][0]["content"], json!(placeholder));
+}
+
+#[test]
 fn masked_keeps_the_body_exactly() {
     // The preview must equal what is sent, so a credential the user typed
     // into a param stays visible here; the doc comment says so.

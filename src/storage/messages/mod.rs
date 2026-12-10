@@ -12,7 +12,7 @@ mod positions;
 mod reads;
 mod writes;
 
-pub(crate) use writes::copy_history;
+pub(crate) use writes::{copy_history, insert_message};
 
 /// The database ID of a message.
 pub type MessageId = i64;
