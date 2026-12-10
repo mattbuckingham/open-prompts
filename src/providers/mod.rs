@@ -32,7 +32,8 @@ pub enum Part {
     Image {
         /// Lowercase hex SHA-256 of the stored bytes.
         sha256: String,
-        /// Media type of the stored bytes, e.g. `image/png`.
+        /// Media type of the stored bytes, e.g. `image/png`. The attachment
+        /// importer only stores types the providers accept.
         mime: String,
     },
 }
@@ -124,9 +125,9 @@ pub struct Finished {
 
 /// One provider dialect: request shape, auth and response parsing.
 pub trait Adapter {
-    /// Body keys this adapter writes itself; a chat param may not override
-    /// them. Each adapter lists exactly the fields it writes, not every
-    /// optional field it accepts.
+    /// Body keys this adapter owns; a chat param may not override them. The set
+    /// includes fields the adapter may omit, such as a system prompt no chat
+    /// has set, as well as fields it always writes.
     fn reserved_body_keys(&self) -> &'static [&'static str];
 
     /// Build the URL, adapter headers and body. Auth headers are separate.

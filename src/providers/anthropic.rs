@@ -19,7 +19,8 @@ use super::{
 const MESSAGES_PATH: &str = "v1/messages";
 /// Models endpoint, including the page size from docs/PROVIDERS.md.
 const MODELS_PATH: &str = "v1/models?limit=1000";
-/// Body fields the app writes; chat params may not replace them.
+/// Body fields the adapter owns; chat params may not replace them, including
+/// fields this adapter may omit (such as `system` when there is no prompt).
 ///
 /// `max_tokens` is deliberately absent: the API requires it, but its value is
 /// a chat param. New chats copy the provider's `default_params` (which include
