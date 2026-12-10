@@ -111,7 +111,8 @@ Per task:
    Pushes to a draft are not reviewed again, so fix the draft review's findings in as few
    pushes as you like, then mark it ready.
    **Review findings:** fix every `blocker`. Fix a `should-fix` when it is inside the task's
-   scope; if you disagree, reply with why. Leave `nit`s; they never fail the check. Stop after
+   scope; if you disagree, or it is outside the scope, reply with why and list it under
+   "Open review findings". Leave `nit`s; they never fail the check. Stop after
    **3 review rounds on the ready PR**: if blockers or should-fix items remain, list them in
    the PR description under "Open review findings" and stop. Don't add defensive edge cases
    the task doesn't ask for to satisfy the reviewer; plain code that meets the task's checks
