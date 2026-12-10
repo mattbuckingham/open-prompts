@@ -94,6 +94,8 @@ pub struct CreatedPrompt {
 /// This only supplies the file a new chat starts with. Sharing is still allowed:
 /// the chat's stored `prompt_path` may point at any existing file, including
 /// another chat's prompt file (PRODUCT_SPEC F4.4).
+///
+/// An invalid chat ID is rejected before anything touches the filesystem.
 pub fn create_for_chat(
     prompts_dir: &Path,
     default_file: &Path,
@@ -105,19 +107,32 @@ pub fn create_for_chat(
     if chat_id < 1 {
         return Err(PromptError::InvalidChatId { chat_id });
     }
-    let path = prompts_dir.join(format!("{chat_id}-{}.md", slug(title)));
-    // A second call for the same chat must not read a large or missing default
-    // just to discover that the file already exists.
-    if path.exists() {
-        return Ok(CreatedPrompt {
-            path,
-            created: false,
-        });
-    }
     fs::create_dir_all(prompts_dir).map_err(|source| PromptError::CreateDir {
         path: prompts_dir.to_path_buf(),
         source,
     })?;
+    let path = prompts_dir.join(format!("{chat_id}-{}.md", slug(title)));
+    let mut file = match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+    {
+        Ok(file) => file,
+        // The chat file already exists. Do not read the default or touch the
+        // file; the caller can point the chat at it as it stands.
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
+            return Ok(CreatedPrompt {
+                path,
+                created: false,
+            });
+        }
+        Err(source) => {
+            return Err(PromptError::Write {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
     let contents = match fs::read(default_file) {
         Ok(contents) => contents,
         Err(source) if source.kind() == io::ErrorKind::NotFound => {
@@ -126,14 +141,28 @@ pub fn create_for_chat(
             Vec::new()
         }
         Err(source) => {
+            drop(file);
+            let _ = fs::remove_file(&path);
             return Err(PromptError::Read {
                 path: default_file.to_path_buf(),
                 source,
             });
         }
     };
-    let created = write_new(&path, &contents)?;
-    Ok(CreatedPrompt { path, created })
+    if let Err(source) = file.write_all(&contents).and_then(|()| file.sync_all()) {
+        drop(file);
+        // `create_new` proved the file did not exist, so this removes only our
+        // own partial write and never a user's prompt.
+        let _ = fs::remove_file(&path);
+        return Err(PromptError::Write {
+            path: path.to_path_buf(),
+            source,
+        });
+    }
+    Ok(CreatedPrompt {
+        path,
+        created: true,
+    })
 }
 
 /// Read a prompt file from disk. Nothing is cached (PRODUCT_SPEC F4.1).
@@ -192,37 +221,6 @@ fn slug(title: &str) -> String {
         "chat".to_string()
     } else {
         slug
-    }
-}
-
-/// Create the file without replacing one that already exists.
-///
-/// Returns whether this call wrote the file.
-fn write_new(path: &Path, contents: &[u8]) -> Result<bool, PromptError> {
-    match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-    {
-        Ok(mut file) => {
-            let written = file.write_all(contents).and_then(|()| file.sync_all());
-            if let Err(source) = written {
-                drop(file);
-                // `create_new` proved the file did not exist, so this removes
-                // only our own partial write and never a user's prompt.
-                let _ = fs::remove_file(path);
-                return Err(PromptError::Write {
-                    path: path.to_path_buf(),
-                    source,
-                });
-            }
-            Ok(true)
-        }
-        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-        Err(source) => Err(PromptError::Write {
-            path: path.to_path_buf(),
-            source,
-        }),
     }
 }
 

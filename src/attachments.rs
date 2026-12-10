@@ -181,13 +181,6 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     let format = sniff(&header).ok_or_else(|| AttachmentError::UnsupportedFormat {
         path: source.to_path_buf(),
     })?;
-    if matches!(decoder_format(&header), Some(decoded) if decoded != format) {
-        // Twelve leading bytes identify all four supported formats; the
-        // dimension read below is the final gate on the image body.
-        return Err(AttachmentError::NotDecodable {
-            path: source.to_path_buf(),
-        });
-    }
     let size = imagesize::size(source).map_err(|_| AttachmentError::NotDecodable {
         path: source.to_path_buf(),
     })?;
@@ -283,21 +276,6 @@ pub fn sniff(data: &[u8]) -> Option<ImageFormat> {
         Some(ImageFormat::WebP)
     } else {
         None
-    }
-}
-
-/// The format the `imagesize` decoder recognises, when it is one we accept.
-///
-/// Import rejects a decoder result that names a different supported format from
-/// the signature. A decoder that cannot identify the data is left to the
-/// dimension read, which fails for a body that is not a usable image.
-fn decoder_format(data: &[u8]) -> Option<ImageFormat> {
-    match imagesize::image_type(data).ok()? {
-        imagesize::ImageType::Png => Some(ImageFormat::Png),
-        imagesize::ImageType::Jpeg => Some(ImageFormat::Jpeg),
-        imagesize::ImageType::Gif => Some(ImageFormat::Gif),
-        imagesize::ImageType::Webp => Some(ImageFormat::WebP),
-        _ => None,
     }
 }
 
@@ -823,21 +801,6 @@ mod tests {
         );
         assert_eq!(sniff(b"RIFF\x00\x00\x00\x00WAVE"), None);
         assert_eq!(sniff(b"not an image"), None);
-    }
-
-    #[test]
-    fn the_decoder_agrees_with_each_fixture_signature() -> Result<(), Box<dyn Error>> {
-        for (name, format) in [
-            ("tiny.png", ImageFormat::Png),
-            ("tiny.jpg", ImageFormat::Jpeg),
-            ("tiny.gif", ImageFormat::Gif),
-            ("tiny.webp", ImageFormat::WebP),
-        ] {
-            let data = fs::read(fixture(name))?;
-            assert_eq!(sniff(&data), Some(format), "{name}");
-            assert_eq!(decoder_format(&data), Some(format), "{name}");
-        }
-        Ok(())
     }
 
     #[test]
