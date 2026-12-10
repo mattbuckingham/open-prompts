@@ -151,9 +151,10 @@ impl ProviderConfig {
             return Some(key);
         }
         // docs/PROVIDERS.md gives the built-in Gemini provider two key env vars:
-        // GEMINI_API_KEY and, as a fallback, GOOGLE_API_KEY. Naming another env
-        // var replaces both, so the fallback is not consulted behind the user's
-        // back. Other provider types never get a second source.
+        // GEMINI_API_KEY and, as a fallback, GOOGLE_API_KEY. The fallback belongs
+        // to that default source only: when the config names any other variable,
+        // only that variable (and `api_key`) is used. Other provider types never
+        // get a second source.
         let default_gemini_env = self
             .api_key_env
             .as_deref()
@@ -539,6 +540,12 @@ fn finish_provider(
     if provider.base_url.is_empty() {
         return Err(ConfigError::MissingBaseUrl {
             provider: name.to_string(),
+        });
+    }
+    if !(provider.base_url.starts_with("http://") || provider.base_url.starts_with("https://")) {
+        return Err(ConfigError::InvalidField {
+            context: format!("provider `{name}`"),
+            problem: "`base_url` must start with `http://` or `https://`".to_string(),
         });
     }
     if document_system_role && provider.provider_type != ProviderType::OpenAi {
@@ -1185,6 +1192,17 @@ default_model = "gpt-6.2-sol"
         let error = from_toml_error("[providers.work]\ntype = \"openai\"\n");
         assert!(
             matches!(error, ConfigError::MissingBaseUrl { .. }),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn a_base_url_needs_a_scheme() {
+        let error = from_toml_error(
+            "[providers.work]\ntype = \"openai\"\nbase_url = \"api.openai.com/v1\"\n",
+        );
+        assert!(
+            error.to_string().contains("base_url"),
             "unexpected error: {error}"
         );
     }
