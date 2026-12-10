@@ -62,11 +62,8 @@ impl SseParser {
         let mut events = Vec::new();
 
         while let Some((line_end, terminator_len)) = next_line_end(&self.pending) {
-            let line = self
-                .pending
-                .drain(..line_end + terminator_len)
-                .collect::<Vec<_>>();
-            let text = String::from_utf8_lossy(&line[..line_end]).into_owned();
+            let text = String::from_utf8_lossy(&self.pending[..line_end]).into_owned();
+            self.pending.drain(..line_end + terminator_len);
             self.handle_line(&text, &mut events);
         }
 
@@ -135,6 +132,8 @@ impl SseParser {
                 id: self.id.take(),
             });
         }
+        // The event type and id belong to this dispatch, so they are reset even
+        // for a data-less keep-alive (per the SSE spec).
         self.data.clear();
         self.event = None;
         self.id = None;
