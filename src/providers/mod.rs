@@ -4,14 +4,12 @@
 //! events. They must not perform I/O, read config files or depend on the UI.
 
 pub mod anthropic;
-// The Gemini module is still an empty skeleton from T1; its adapter and
-// accumulator variant arrive with T8.
 pub mod gemini;
 pub mod openai;
 
 use serde_json::Value;
 
-use crate::config::ProviderConfig;
+use crate::config::{ProviderConfig, ProviderType};
 use crate::sse::SseEvent;
 
 /// Who wrote a turn.
@@ -148,14 +146,16 @@ pub trait Adapter {
 
 /// Collects one response stream into events and a [`Finished`] value.
 ///
-/// There is one variant per provider type. The Gemini variant arrives with its
-/// adapter in T8, and the `adapter_for` factory is added then too.
+/// There is one variant per provider type, and [`adapter_for`] returns the
+/// adapter that produces it.
 #[derive(Debug)]
 pub enum Accumulator {
     /// Anthropic Messages API.
     Anthropic(anthropic::AnthropicAccumulator),
     /// OpenAI Chat Completions and compatible servers.
     OpenAi(openai::OpenAiAccumulator),
+    /// Google Gemini API.
+    Gemini(gemini::GeminiAccumulator),
 }
 
 impl Accumulator {
@@ -164,6 +164,7 @@ impl Accumulator {
         match self {
             Accumulator::Anthropic(accumulator) => accumulator.on_sse(event),
             Accumulator::OpenAi(accumulator) => accumulator.on_sse(event),
+            Accumulator::Gemini(accumulator) => accumulator.on_sse(event),
         }
     }
 
@@ -172,7 +173,21 @@ impl Accumulator {
         match self {
             Accumulator::Anthropic(accumulator) => accumulator.finish(),
             Accumulator::OpenAi(accumulator) => accumulator.finish(),
+            Accumulator::Gemini(accumulator) => accumulator.finish(),
         }
+    }
+}
+
+/// The adapter for a provider type.
+///
+/// One arm per type and no fallback, so adding a provider type without its
+/// adapter is a compile error rather than a request sent through the wrong
+/// API.
+pub fn adapter_for(provider_type: ProviderType) -> &'static dyn Adapter {
+    match provider_type {
+        ProviderType::Anthropic => &anthropic::AnthropicAdapter,
+        ProviderType::OpenAi => &openai::OpenAiAdapter,
+        ProviderType::Gemini => &gemini::GeminiAdapter,
     }
 }
 
@@ -193,8 +208,10 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::anthropic::AnthropicAdapter;
+    use super::gemini::GeminiAdapter;
     use super::openai::OpenAiAdapter;
-    use super::{Adapter, StreamEvent, join_url};
+    use super::{Adapter, StreamEvent, adapter_for, join_url};
+    use crate::config::ProviderType;
     use crate::sse::SseEvent;
 
     fn frame(event: &str, data: Value) -> SseEvent {
@@ -274,5 +291,40 @@ mod tests {
         let finished = accumulator.finish();
         assert_eq!(finished.text, "hi");
         assert_eq!(finished.native, None);
+    }
+
+    #[test]
+    fn the_accumulator_delegates_to_the_gemini_accumulator() {
+        let mut accumulator = GeminiAdapter.new_accumulator();
+        let delta = frame(
+            "message",
+            json!({"candidates": [{"content": {"parts": [{"text": "hi"}]}}]}),
+        );
+        assert_eq!(
+            accumulator.on_sse(&delta),
+            vec![StreamEvent::TextDelta("hi".to_string())]
+        );
+
+        let finished = accumulator.finish();
+        assert_eq!(finished.text, "hi");
+        assert_eq!(finished.native, Some(json!([{"text": "hi"}])));
+    }
+
+    #[test]
+    fn adapter_for_returns_the_matching_adapter_for_every_provider_type() {
+        // Each adapter has its own reserved keys, so the distinct sets prove
+        // the mapping without needing to compare trait objects.
+        assert_eq!(
+            adapter_for(ProviderType::Anthropic).reserved_body_keys(),
+            &["model", "messages", "system", "stream"]
+        );
+        assert_eq!(
+            adapter_for(ProviderType::OpenAi).reserved_body_keys(),
+            &["model", "messages", "stream"]
+        );
+        assert_eq!(
+            adapter_for(ProviderType::Gemini).reserved_body_keys(),
+            &["contents", "systemInstruction"]
+        );
     }
 }
