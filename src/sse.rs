@@ -8,6 +8,25 @@
 //! its line. Decoding is lossy per line: invalid UTF-8 inside a line becomes the
 //! replacement character instead of stopping the stream.
 
+use thiserror::Error;
+
+/// The largest line the parser buffers before giving up.
+///
+/// A provider that streams megabytes without a line terminator is broken; the
+/// cap keeps a bad stream from consuming all memory.
+pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Why a stream could not be parsed.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum SseError {
+    /// No line terminator arrived before the buffer limit.
+    #[error("an SSE line exceeded {limit} bytes")]
+    LineTooLong {
+        /// The limit that was exceeded.
+        limit: usize,
+    },
+}
+
 /// One complete Server-Sent Events frame, dispatched by a blank line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SseEvent {
@@ -56,8 +75,9 @@ impl SseParser {
     /// Feed a network chunk and return the frames it completed.
     ///
     /// Events completed earlier keep their order, and several events in one
-    /// chunk come back together.
-    pub fn feed(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
+    /// chunk come back together. A line longer than [`MAX_LINE_BYTES`] is
+    /// refused and the parser resets, so a broken stream cannot exhaust memory.
+    pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<SseEvent>, SseError> {
         self.pending.extend_from_slice(chunk);
         let mut events = Vec::new();
 
@@ -67,7 +87,15 @@ impl SseParser {
             self.handle_line(&text, &mut events);
         }
 
-        events
+        if self.pending.len() > MAX_LINE_BYTES {
+            self.pending.clear();
+            self.clear_frame();
+            return Err(SseError::LineTooLong {
+                limit: MAX_LINE_BYTES,
+            });
+        }
+
+        Ok(events)
     }
 
     /// Flush the final line and any event that had no closing blank line.
@@ -118,6 +146,13 @@ impl SseParser {
         }
     }
 
+    /// Drop the frame being built without emitting it.
+    fn clear_frame(&mut self) {
+        self.event = None;
+        self.data.clear();
+        self.id = None;
+    }
+
     /// Emit the frame being built, unless its data buffer is empty.
     ///
     /// The SSE spec dispatches no event for a frame whose whole data is empty
@@ -163,11 +198,18 @@ fn next_line_end(bytes: &[u8]) -> Option<(usize, usize)> {
 mod tests {
     use super::*;
 
+    fn feed_ok(parser: &mut SseParser, chunk: &[u8]) -> Vec<SseEvent> {
+        match parser.feed(chunk) {
+            Ok(events) => events,
+            Err(error) => panic!("unexpected SSE error: {error}"),
+        }
+    }
+
     fn parse_all(chunks: &[&[u8]]) -> Vec<SseEvent> {
         let mut parser = SseParser::new();
         let mut events = Vec::new();
         for chunk in chunks {
-            events.extend(parser.feed(chunk));
+            events.extend(feed_ok(&mut parser, chunk));
         }
         events.extend(parser.finish());
         events
@@ -263,7 +305,7 @@ mod tests {
     #[test]
     fn finish_flushes_a_frame_without_a_closing_blank_line() {
         let mut parser = SseParser::new();
-        assert!(parser.feed(b"data: last").is_empty());
+        assert!(feed_ok(&mut parser, b"data: last").is_empty());
         let events = parser.finish();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].data, "last");
@@ -279,7 +321,7 @@ mod tests {
     #[test]
     fn finish_dispatches_a_line_terminated_without_a_blank_line() {
         let mut parser = SseParser::new();
-        assert!(parser.feed(b"data: one\n").is_empty());
+        assert!(feed_ok(&mut parser, b"data: one\n").is_empty());
         let events = parser.finish();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].data, "one");
@@ -288,7 +330,7 @@ mod tests {
     #[test]
     fn finish_dispatches_a_crlf_line_without_a_blank_line() {
         let mut parser = SseParser::new();
-        assert!(parser.feed(b"data: one\r\n").is_empty());
+        assert!(feed_ok(&mut parser, b"data: one\r\n").is_empty());
         let events = parser.finish();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].data, "one");
@@ -298,7 +340,7 @@ mod tests {
     fn finish_keeps_lines_separated_by_a_lone_cr_in_one_event() {
         // No blank line between them, so both data lines belong to one frame.
         let mut parser = SseParser::new();
-        assert!(parser.feed(b"data: one\rdata: two").is_empty());
+        assert!(feed_ok(&mut parser, b"data: one\rdata: two").is_empty());
         let events = parser.finish();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].data, "one\ntwo");
@@ -312,10 +354,24 @@ mod tests {
     #[test]
     fn finish_treats_a_final_cr_as_a_line_terminator() {
         let mut parser = SseParser::new();
-        assert!(parser.feed(b"data: last\r").is_empty());
+        assert!(feed_ok(&mut parser, b"data: last\r").is_empty());
         let events = parser.finish();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].data, "last");
+    }
+
+    #[test]
+    fn a_line_that_never_ends_is_refused() {
+        let mut parser = SseParser::new();
+        let result = parser.feed(&vec![b'a'; MAX_LINE_BYTES + 1]);
+        assert_eq!(
+            result,
+            Err(SseError::LineTooLong {
+                limit: MAX_LINE_BYTES
+            })
+        );
+        // The parser recovers for the next stream.
+        assert_eq!(feed_ok(&mut parser, b"data: ok\n\n").len(), 1);
     }
 
     #[test]

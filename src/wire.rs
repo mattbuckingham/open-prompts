@@ -136,7 +136,9 @@ impl WireRequest {
                 let shown = format!("{name}: {}", mask_secret(value));
                 command.push_str(&shell_quote(&shown));
             } else {
-                command.push_str(&shell_quote(&format!("{name}: {value}")));
+                // No key match, but a non-secret header could still repeat it.
+                let shown = redact_key(value, key);
+                command.push_str(&shell_quote(&format!("{name}: {shown}")));
             }
         }
 
@@ -212,6 +214,9 @@ pub(crate) fn mask_secret(value: &str) -> String {
 /// so a provider key in a custom header still becomes `$KEY_ENV`. Without a
 /// match, `authorization` may hold a proxy or Basic credential and is masked.
 fn key_header_prefix(name: &str, value: &str, key: &str) -> Option<String> {
+    if key.is_empty() || !is_secret_header(name) {
+        return None;
+    }
     if value == key {
         return Some(format!("{name}: "));
     }
@@ -604,6 +609,24 @@ mod tests {
         let wire = request_with(&[("authorization", "Bearer xsk-123y")], json!({}));
         let command = wire.to_curl("PROVIDER_API_KEY", "sk-123")?;
         assert!(!command.contains("sk-123"));
+        assert!(!command.contains("$PROVIDER_API_KEY"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_non_secret_header_that_contains_the_key_is_redacted()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let wire = request_with(&[("x-request-id", "id-sk-12345-abc")], json!({}));
+        let command = wire.to_curl("PROVIDER_API_KEY", "sk-12345")?;
+        assert!(!command.contains("sk-12345"));
+        assert!(!command.contains("$PROVIDER_API_KEY"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_empty_key_matches_nothing() -> Result<(), Box<dyn std::error::Error>> {
+        let wire = request_with(&[("x-api-key", "")], json!({"text": ""}));
+        let command = wire.to_curl("PROVIDER_API_KEY", "")?;
         assert!(!command.contains("$PROVIDER_API_KEY"));
         Ok(())
     }
