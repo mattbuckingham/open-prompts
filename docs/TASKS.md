@@ -14,7 +14,7 @@ Prompt to give OpenCode for each task:
 
 ## Milestone 1 — Core library (no UI)
 
-### [ ] T1. Project skeleton
+### [x] T1. Project skeleton
 - `cargo init --name open-prompts`; `rust-toolchain.toml` (stable + rustfmt + clippy);
   `Cargo.toml` per ARCHITECTURE §11 (edition 2024, release profile, `[lints]`); add every
   dependency from the AGENTS.md stack table with the listed features; dev-deps wiremock,
@@ -23,18 +23,18 @@ Prompt to give OpenCode for each task:
   ARCHITECTURE §2 map, each with its `//!` doc comment.
 - **Checks:** CI checks pass; `cargo run -- --version` prints the version.
 
-### [ ] T2. Paths, targets, config
+### [x] T2. Paths, targets, config
 - `paths.rs`, `target.rs`, `config.rs` per ARCHITECTURE §3 with defaults from PROVIDERS.md;
   `write_sample_config` (mode 0600 on Unix, creates `prompts/default.md`).
 - **Tests:** F1.1–F1.7; `Target::parse("ollama:qwen3:8b")`; dict fields merge one level deep;
   `OPEN_PROMPTS_CONFIG` override.
 
-### [ ] T3. Storage
+### [x] T3. Storage
 - `storage/` per ARCHITECTURE §4: migrations, chats, messages (positions, truncate, delete with
   renumbering, edit_assistant), exchanges, search, export (Markdown + JSON), vacuum.
 - **Tests:** F2.1–F2.4; positions contiguous after truncate and single delete; cascades.
 
-### [ ] T4. Attachments and prompt files
+### [x] T4. Attachments and prompt files
 - `attachments.rs` (signature sniffing, `imagesize`, sha256, copy into data dir, load bytes) and
   `prompts.rs` (create chat prompt file from default, read on demand, file info).
 - **Tests:** F9.2, F9.3; F4.2–F4.4 at module level; missing file → error.
@@ -162,3 +162,7 @@ Prompt to give OpenCode for each task:
 ## Done log
 
 <!-- One line per merged task: "T<n> — <date> — PR #<n> — <what changed>" -->
+- T1 — 2026-12-10 — PR #2 — Cargo skeleton, module map with `//!` docs, `--version`.
+- T2 — 2026-12-10 — PR #3 — `paths.rs`, `target.rs`, `config.rs` with provider defaults and `write_sample_config`.
+- T3 — 2026-12-10 — PR #4 — SQLite storage: migrations, chats, messages, exchanges, search, export.
+- T4 — 2026-12-10 — PR #5 — Attachment store and per-chat prompt files (blank default fallback in PR #6).

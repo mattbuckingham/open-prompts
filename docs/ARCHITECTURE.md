@@ -270,11 +270,19 @@ pub fn assemble_request(config: &Config, store: &Store, chat: &Chat,
 5. Result: `WireRequest { method, url, headers, body }` where image data is a placeholder
    string `$attachment:<64 hex sha256>` inside string values (for OpenAI it sits inside a
    `data:` URL).
-   - `WireRequest::masked()` → copy with secret header values masked (`x-api-key`,
-     `authorization`, `x-goog-api-key`, any `secret_headers` from provider config).
+   - `WireRequest::masked()` → copy with credential-looking header values masked. One
+     predicate, `wire::is_secret_header`, decides which headers count: `authorization`,
+     `proxy-authorization`, cookies, and any name containing `api-key`, `auth`, `token`,
+     `secret`, `credential` or `password`, or ending in `-key` (so `x-api-key` and
+     `x-goog-api-key` are covered). There is no per-provider list. The body is not masked:
+     the preview must equal what is sent.
    - `WireRequest::body_for_sending(&attachments)` → `String` with every placeholder replaced
      by base64 (standard alphabet, no line breaks).
-   - `to_curl(&wire, key_env)` → runnable command using `"$ENV_VAR"`.
+   - `wire.to_curl(key_env, key)` → runnable command using `"$ENV_VAR"`. `key` is the resolved
+     key, used only to find the header that carries it (it never appears in the output); other
+     secret headers are masked. It refuses a body that still has placeholders (use
+     `to_curl_with_body(key_env, key, &body_for_sending(..))` for images) and refuses when the
+     key appears in the URL, the body or a non-secret header.
 
 **Preview edit path:** the preview shows `masked()` with the body pretty-printed. The user
 edits the body only (URL and headers are read-only in v1). On send, parse the edited text as
