@@ -74,8 +74,9 @@ impl SseParser {
 
     /// Flush the final line and any event that had no closing blank line.
     ///
-    /// The provider should end the stream with a blank line; this keeps a
-    /// truncated response from silently dropping a complete frame.
+    /// A final `\r` is treated as that line's terminator. The provider should
+    /// end the stream with a blank line; this keeps a truncated response from
+    /// silently dropping a complete frame.
     pub fn finish(&mut self) -> Vec<SseEvent> {
         let mut events = Vec::new();
 
@@ -275,6 +276,15 @@ mod tests {
     fn an_empty_data_line_produces_no_event() {
         let events = parse_all(&[b"data:\n\ndata\n\n"]);
         assert!(events.is_empty());
+    }
+
+    #[test]
+    fn finish_treats_a_final_cr_as_a_line_terminator() {
+        let mut parser = SseParser::new();
+        assert!(parser.feed(b"data: last\r").is_empty());
+        let events = parser.finish();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "last");
     }
 
     #[test]

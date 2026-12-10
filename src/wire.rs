@@ -13,8 +13,8 @@ use thiserror::Error;
 
 /// The placeholder adapters write where image bytes will be inserted.
 ///
-/// It is followed by the attachment's 64 lowercase hex SHA-256. The preview and
-/// the exchange log keep the placeholder; only [`WireRequest::body_for_sending`]
+/// It is followed by the attachment's 64 hex SHA-256. The preview and the
+/// exchange log keep the placeholder; only [`WireRequest::body_for_sending`]
 /// expands it.
 pub const ATTACHMENT_PREFIX: &str = "$attachment:";
 
@@ -78,11 +78,12 @@ impl WireRequest {
 
     /// A runnable `curl` command that reads the API key from `key_env`.
     ///
-    /// The body is pretty-printed from the JSON value, so attachment
-    /// placeholders stay unexpanded. Callers that have the image bytes should
-    /// expand them first and use [`Self::to_curl_with_body`].
+    /// The body is serialized exactly as [`Self::body_for_sending`] does, so
+    /// the command carries the wire body (with attachment placeholders still in
+    /// place). Callers that have the image bytes should expand them first and
+    /// use [`Self::to_curl_with_body`].
     pub fn to_curl(&self, key_env: &str) -> Result<String, WireError> {
-        let body = serde_json::to_string_pretty(&self.body)?;
+        let body = serde_json::to_string(&self.body)?;
         self.to_curl_with_body(key_env, &body)
     }
 
@@ -258,8 +259,11 @@ fn expand_placeholders(
         let candidate = after_prefix.chars().take(64).collect::<String>();
 
         if candidate.len() == 64 && candidate.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            let Some(bytes) = attachments.get(&candidate) else {
-                return Err(WireError::MissingAttachment { sha256: candidate });
+            // Hashes are canonically lowercase, so a placeholder in either
+            // case names the same stored bytes.
+            let sha256 = candidate.to_ascii_lowercase();
+            let Some(bytes) = attachments.get(&sha256) else {
+                return Err(WireError::MissingAttachment { sha256 });
             };
             expanded.push_str(&STANDARD.encode(bytes));
             // `candidate` is 64 ASCII bytes, so byte 64 is a char boundary.
@@ -394,6 +398,20 @@ mod tests {
     }
 
     #[test]
+    fn uppercase_hashes_resolve_to_the_same_attachment() -> Result<(), Box<dyn std::error::Error>> {
+        let sha256 = hash('a');
+        let mut attachments = HashMap::new();
+        attachments.insert(sha256.clone(), b"image bytes".to_vec());
+        let wire = request_with(
+            &[],
+            json!({"text": format!("{ATTACHMENT_PREFIX}{}", sha256.to_ascii_uppercase())}),
+        );
+        let body = wire.body_for_sending(&attachments)?;
+        assert!(body.contains(&STANDARD.encode(b"image bytes")));
+        Ok(())
+    }
+
+    #[test]
     fn base64_uses_the_standard_alphabet_without_line_breaks()
     -> Result<(), Box<dyn std::error::Error>> {
         // 0xfb 0xff encodes to "+/8=" in the standard alphabet.
@@ -420,7 +438,7 @@ mod tests {
 
         assert!(command.contains("'https://api.example.com/v1/messages'"));
         assert!(command.contains("'authorization: Bearer '\"$OPENAI_API_KEY\""));
-        assert!(command.contains("it'\\''s here"));
+        assert!(command.contains(r#"--data-raw '{"model":"gpt","quote":"it'\''s here"}'"#));
         assert!(!command.contains("sk-openai-secret"));
         Ok(())
     }
