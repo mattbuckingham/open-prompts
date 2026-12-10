@@ -237,7 +237,7 @@ impl ModelPicker {
 }
 
 /// Append `entry` when it is not present yet.
-fn push_unique(entries: &mut Vec<String>, entry: String) {
+pub(crate) fn push_unique(entries: &mut Vec<String>, entry: String) {
     if !entries.contains(&entry) {
         entries.push(entry);
     }

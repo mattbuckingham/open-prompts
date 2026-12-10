@@ -27,7 +27,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect) {
         return;
     };
 
-    let text = "Ctrl+Q  Quit\nF1      Close help\n\nFull help arrives with the palette.";
+    let text = "Ctrl+F   Search chats\nr p c d x  rename, pin, dup, delete, export\nCtrl+Q   Quit\nF1       Close help\nFull help arrives with the palette.";
     frame.render_widget(Clear, popup);
     frame.render_widget(
         Paragraph::new(text).block(Block::bordered().title(" Help ")),

@@ -37,12 +37,23 @@ mod target;
 /// Where keyboard input goes when no modal screen is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Focus {
-    /// The chat list: typing filters, arrows move the selection.
+    /// The chat list: arrows move the selection, letters act on the chat.
     Sidebar,
     /// The conversation: arrows scroll.
     Conversation,
     /// The prompt: typing edits it, Enter sends.
     Prompt,
+}
+
+impl Focus {
+    /// The next pane in the Tab cycle.
+    pub(crate) fn next(self) -> Focus {
+        match self {
+            Focus::Sidebar => Focus::Conversation,
+            Focus::Conversation => Focus::Prompt,
+            Focus::Prompt => Focus::Sidebar,
+        }
+    }
 }
 
 /// What the header can say about the open chat's prompt file.
@@ -110,6 +121,8 @@ pub(crate) struct App {
     search: String,
     /// When the debounced search should run, if it is pending.
     search_due: Option<std::time::Instant>,
+    /// Whether typed characters go to the search box instead of the chat list.
+    search_focused: bool,
     /// Which pane receives navigation keys.
     focus: Focus,
     help_visible: bool,
@@ -165,6 +178,7 @@ impl App {
             list_top: 0,
             search: String::new(),
             search_due: None,
+            search_focused: false,
             focus: Focus::Sidebar,
             help_visible: false,
             conversation: None,
@@ -231,6 +245,11 @@ impl App {
     /// The sidebar's current search text.
     pub(crate) fn search(&self) -> &str {
         &self.search
+    }
+
+    /// Whether the sidebar's search box owns typed characters.
+    pub(crate) fn search_focused(&self) -> bool {
+        self.search_focused
     }
 
     /// The status line, when there is one.

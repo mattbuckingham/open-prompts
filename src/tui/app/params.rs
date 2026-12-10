@@ -5,15 +5,16 @@
 
 use crate::providers::adapter_for;
 
+use super::super::effects::Effect;
 use super::super::screens::params_editor::{ParamsEditor, ParamsEdits};
 use super::{App, Screen};
 
 impl App {
     /// Open the params editor for the open chat.
-    pub(super) fn open_params_editor(&mut self) {
+    pub(super) fn open_params_editor(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.conversation else {
             self.set_status("No chat open".to_string());
-            return;
+            return Vec::new();
         };
         let provider_type = match self.config.providers.get(&conversation.chat.provider) {
             Some(provider) => provider.provider_type,
@@ -22,7 +23,7 @@ impl App {
                     "Provider `{}` is not configured",
                     conversation.chat.provider
                 ));
-                return;
+                return Vec::new();
             }
         };
         let reserved = adapter_for(provider_type).reserved_body_keys();
@@ -34,6 +35,7 @@ impl App {
         );
         self.screen = Some(Screen::Params(Box::new(editor)));
         self.needs_redraw = true;
+        Vec::new()
     }
 
     /// Save the params editor's validated contents onto the open chat.
