@@ -80,6 +80,7 @@ impl SseParser {
     /// Events completed earlier keep their order, and several events in one
     /// chunk come back together. A line longer than [`MAX_LINE_BYTES`] is
     /// refused and the parser resets, so a broken stream cannot exhaust memory.
+    /// On that error the buffered bytes and any in-progress frame are discarded.
     pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<SseEvent>, SseError> {
         // Refuse before buffering, so one huge chunk cannot allocate past the
         // cap. Network chunks are far below this size, so a chunk this large is

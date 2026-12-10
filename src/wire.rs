@@ -102,6 +102,9 @@ impl WireRequest {
 
     /// A runnable `curl` command with an already-rendered body.
     ///
+    /// `key_env` is only validated when a header actually uses it, so a
+    /// command that emits no env reference is valid with any name.
+    ///
     /// `key` is used as in [`Self::to_curl`]. The exact key must not appear in
     /// the body or in a non-secret header: that is a misconfiguration, and the
     /// command is refused rather than silently rewritten. Secret headers are
@@ -307,6 +310,9 @@ fn expand_value(
 }
 
 /// Replace every `$attachment:<64 hex>` in `text`, keeping ordinary text.
+///
+/// A prefix not followed by 64 hex digits is literal text. A full 64-hex
+/// placeholder whose hash is missing is always an error.
 fn expand_placeholders(
     text: &str,
     attachments: &HashMap<String, Vec<u8>>,
