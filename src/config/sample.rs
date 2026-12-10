@@ -5,8 +5,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use super::ConfigError;
 
@@ -80,76 +79,53 @@ pub fn write_sample_config(
     write_config_file(config_file, force)
 }
 
-/// Create the config file (mode 0600 on Unix), refusing to replace it unless forced.
+/// Create or replace the config file (mode 0600 on Unix).
 fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError> {
     create_parent(config_file)?;
-    if force {
-        replace_config_file(config_file)
-    } else {
-        create_config_file(config_file)
-    }
+    let mut file = open_config_file(config_file, force)?;
+    file.write_all(SAMPLE_CONFIG.as_bytes())
+        .map_err(|source| ConfigError::Write {
+            path: config_file.to_path_buf(),
+            source,
+        })
 }
 
-/// Create a config file that must not exist yet.
-fn create_config_file(config_file: &Path) -> Result<(), ConfigError> {
-    let mut file = match create_private_file(config_file) {
-        Ok(file) => file,
-        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
-            return Err(ConfigError::Exists {
+/// Open the config file for writing.
+///
+/// A forced init truncates the file in place and tightens it to mode 0600 on
+/// Unix even when the old file was readable by others. Without `force`, the
+/// file must not exist yet.
+fn open_config_file(config_file: &Path, force: bool) -> Result<fs::File, ConfigError> {
+    if !force {
+        return create_private_file(config_file).map_err(|source| match source.kind() {
+            io::ErrorKind::AlreadyExists => ConfigError::Exists {
                 path: config_file.to_path_buf(),
-            });
-        }
-        Err(source) => {
-            return Err(ConfigError::Write {
+            },
+            _ => ConfigError::Write {
                 path: config_file.to_path_buf(),
                 source,
-            });
-        }
-    };
-    file.write_all(SAMPLE_CONFIG.as_bytes())
+            },
+        });
+    }
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(config_file)
         .map_err(|source| ConfigError::Write {
             path: config_file.to_path_buf(),
             source,
-        })
-}
-
-/// Replace an existing config file atomically.
-///
-/// The new contents go to a private temporary file that is renamed over the old
-/// one, so a failed write cannot leave a truncated `config.toml`, and the result
-/// is 0600 even when the old file was not.
-fn replace_config_file(config_file: &Path) -> Result<(), ConfigError> {
-    let temp_file = temporary_sibling(config_file)?;
-    if let Err(error) = write_temp_config(&temp_file) {
-        let _ = fs::remove_file(&temp_file);
-        return Err(error);
+        })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|source| ConfigError::Write {
+                path: config_file.to_path_buf(),
+                source,
+            })?;
     }
-    fs::rename(&temp_file, config_file).map_err(|source| {
-        let _ = fs::remove_file(&temp_file);
-        ConfigError::Write {
-            path: config_file.to_path_buf(),
-            source,
-        }
-    })?;
-    // Make the rename itself durable. Opening a directory is not supported on
-    // every platform, so this stays best-effort.
-    if let Some(parent) = config_file.parent() {
-        let _ = fs::File::open(parent).and_then(|directory| directory.sync_all());
-    }
-    Ok(())
-}
-
-fn write_temp_config(temp_file: &Path) -> Result<(), ConfigError> {
-    let mut file = create_private_file(temp_file).map_err(|source| ConfigError::Write {
-        path: temp_file.to_path_buf(),
-        source,
-    })?;
-    file.write_all(SAMPLE_CONFIG.as_bytes())
-        .and_then(|()| file.sync_all())
-        .map_err(|source| ConfigError::Write {
-            path: temp_file.to_path_buf(),
-            source,
-        })
+    Ok(file)
 }
 
 /// Open a new file that no one else can read, on every platform.
@@ -162,29 +138,6 @@ fn create_private_file(path: &Path) -> Result<fs::File, io::Error> {
         options.mode(0o600);
     }
     options.open(path)
-}
-
-/// A unique sibling path for the atomic replacement.
-fn temporary_sibling(path: &Path) -> Result<PathBuf, ConfigError> {
-    let Some(file_name) = path.file_name() else {
-        return Err(ConfigError::Write {
-            path: path.to_path_buf(),
-            source: io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "the config path has no file name to replace",
-            ),
-        });
-    };
-    // The process id separates concurrent processes; the counter separates
-    // concurrent calls inside one process (and repeated tests).
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let mut name = file_name.to_os_string();
-    name.push(format!(
-        ".{}.{}.tmp",
-        std::process::id(),
-        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
-    ));
-    Ok(path.with_file_name(name))
 }
 
 /// Create `prompts_dir/default.md`, leaving an existing file untouched.
@@ -302,18 +255,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_config_path_without_a_file_name_is_an_error() {
-        let error = match temporary_sibling(Path::new("/")) {
-            Ok(path) => panic!("unexpected temp path: {}", path.display()),
-            Err(error) => error,
-        };
-        assert!(
-            matches!(error, ConfigError::Write { .. }),
-            "unexpected error: {error}"
-        );
-    }
-
     #[cfg(unix)]
     #[test]
     fn the_sample_config_is_private_on_unix() -> Result<(), Box<dyn Error>> {
@@ -342,9 +283,14 @@ mod tests {
 
         let mode = fs::metadata(&config_file)?.permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        let contents = fs::read_to_string(&config_file)?;
         assert!(
-            fs::read_to_string(&config_file)?.contains("open-prompts configuration"),
+            contents.starts_with("# open-prompts configuration"),
             "force did not replace the file"
+        );
+        assert!(
+            !contents.contains("old contents"),
+            "force did not truncate the old contents"
         );
         Ok(())
     }

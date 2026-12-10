@@ -7,6 +7,9 @@ pub mod anthropic;
 pub mod gemini;
 pub mod openai;
 
+#[cfg(test)]
+mod test_support;
+
 use serde_json::Value;
 
 use crate::config::{ProviderConfig, ProviderType};
