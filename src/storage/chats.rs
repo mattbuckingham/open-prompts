@@ -569,7 +569,6 @@ mod tests {
                 response_raw: Some("data: [DONE]\n\n".to_string()),
                 outcome: Outcome::Ok,
             },
-            &[],
         )?;
         drop(store);
 
