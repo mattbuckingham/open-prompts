@@ -357,7 +357,7 @@ fn recovery_after_create(
         Ok(ExistingEntry::NotRegular) => Err(AttachmentError::NotRegularFile {
             path: path.to_path_buf(),
         }),
-        Err(source) => Err(AttachmentError::Write {
+        Err(source) => Err(AttachmentError::Read {
             path: path.to_path_buf(),
             source,
         }),
@@ -581,6 +581,26 @@ mod tests {
             fs::symlink_metadata(&stored)?.file_type().is_symlink(),
             "the import replaced the symlink"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_a_directory_at_the_stored_path() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let data = fs::read(fixture("tiny.png"))?;
+        let stored = directory.path().join("stored.png");
+        fs::create_dir(&stored)?;
+
+        let error = match write_once(&stored, &data) {
+            Ok(()) => panic!("a directory should be reported"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::NotRegularFile { ref path } if path == &stored),
+            "unexpected error: {error}"
+        );
+        assert!(stored.is_dir());
         Ok(())
     }
 

@@ -33,7 +33,7 @@ pub enum PromptError {
         /// The rejected ID.
         chat_id: i64,
     },
-    /// The prompt file or its directory is missing.
+    /// The prompt file no longer exists.
     #[error("prompt file `{}` is missing", path.display())]
     Missing {
         /// The file that no longer exists.
@@ -287,6 +287,26 @@ mod tests {
         assert_eq!(prompt.path, path);
         assert!(!prompt.created);
         assert_eq!(read(&path)?, "my edits\n");
+        Ok(())
+    }
+
+    #[test]
+    fn a_prompts_path_that_is_a_file_is_an_error() -> Result<(), Box<dyn Error>> {
+        let directory = workspace()?;
+        let prompts = directory.path().join("prompts");
+        fs::write(&prompts, "not a directory")?;
+        let default = directory.path().join("base.md");
+        fs::write(&default, "base\n")?;
+
+        let error = match create_for_chat(&prompts, &default, 1, "Chat") {
+            Ok(_) => panic!("a prompts path that is a file should fail"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, PromptError::CreateDir { path: ref rejected, .. } if rejected == &prompts),
+            "unexpected error: {error}"
+        );
         Ok(())
     }
 
