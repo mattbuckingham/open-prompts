@@ -103,8 +103,9 @@ marked *(manual)*.
 
 - Each chat has zero or one system prompt file. New chats get a new file
   `<prompts_dir>/<chat-id>-<slug>.md`, created as a copy of `default_prompt_file`.
-  The user can instead point the chat at **any** existing file (shared prompts are allowed)
-  or set none.
+  If `default_prompt_file` is missing, the new file is created empty; an empty file
+  means no system field (F4.2). The user can instead point the chat at **any** existing
+  file (shared prompts are allowed) or set none.
 - The file is **re-read from disk on every send** and sent verbatim through the provider's
   native system field (Anthropic `system`, OpenAI first message with `system_role`, Gemini
   `systemInstruction`). If the file is empty or whitespace-only, the system field is omitted.
