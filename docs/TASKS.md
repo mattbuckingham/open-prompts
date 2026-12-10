@@ -266,14 +266,14 @@ the rewound replacement is saved **without** its images and nothing tells the us
   (`Store` already links them) back as `PendingImage` chips, so the replacement keeps them
   unless the user removes a chip. Editing an assistant reply still shows no chips.
 - **`o` opens an image** (F9): on a selected message with images, `o` opens the first image
-  (or the highlighted chip) with the system viewer through a new `Effect::OpenFile`, using the
+  (or the highlighted chip) with the system viewer through `Effect::OpenImage` (named in ARCHITECTURE §9), using the
   `open` crate already in `Cargo.toml` (it is unused today, and cargo warns about it). A
   failure shows in the status line; the app never blocks on the viewer.
 - **Large-image warning on rewind sends:** the F9.4 size confirmation covers plain sends
   only; apply the same check when a rewind/edit send carries a large image.
 - **Tests:** edit a user message with one image → the chip is shown → send → the replacement
   row links the same sha256 and the request has the native image block; removing the chip
-  before sending drops it; `o` returns `Effect::OpenFile` with the stored path (and nothing on
+  before sending drops it; `o` returns `Effect::OpenImage` with the stored path (and nothing on
   a message without images); F9.4 on a rewind send. `cargo build` prints no unused-dependency
   warning.
 
