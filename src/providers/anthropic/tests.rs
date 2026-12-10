@@ -337,6 +337,32 @@ fn a_signature_delta_creates_the_field_when_the_start_omits_it() {
 }
 
 #[test]
+fn a_signature_delta_appends_to_a_non_empty_start_value() {
+    let stream = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,",
+        "\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",",
+        "\"signature\":\"prefix-\"}}\n",
+        "\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,",
+        "\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig\"}}\n",
+        "\n",
+    );
+
+    let (_, finished) = run(stream);
+
+    assert_eq!(
+        finished.native,
+        Some(json!([{
+            "type": "thinking",
+            "thinking": "",
+            "signature": "prefix-sig",
+        }]))
+    );
+}
+
+#[test]
 fn usage_without_token_counts_is_not_reported() {
     let stream = concat!(
         "event: message_delta\n",

@@ -175,7 +175,6 @@ pub struct AnthropicAccumulator {
 
 impl AnthropicAccumulator {
     /// Feed one complete SSE frame and return what it produced.
-    /// Feed one complete SSE frame and return what it produced.
     ///
     /// The JSON `type` field is authoritative, not the SSE `event:` name: the
     /// name repeats the same value for Anthropic, and a frame with no JSON
