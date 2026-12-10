@@ -220,8 +220,13 @@ impl Config {
             }
         }
 
-        Target::parse(&config.settings.default_target)
+        let target = Target::parse(&config.settings.default_target)
             .map_err(ConfigError::InvalidDefaultTarget)?;
+        if !config.providers.contains_key(&target.provider) {
+            return Err(ConfigError::UnknownDefaultProvider {
+                provider: target.provider,
+            });
+        }
 
         Ok(config)
     }
@@ -273,6 +278,12 @@ pub enum ConfigError {
     /// `settings.default_target` is not `provider:model`.
     #[error("`default_target` is not a valid target: {0}")]
     InvalidDefaultTarget(TargetError),
+    /// `settings.default_target` names a provider that is not configured.
+    #[error("`default_target` names unknown provider `{provider}`")]
+    UnknownDefaultProvider {
+        /// The provider name from `default_target`.
+        provider: String,
+    },
     /// The document is not valid TOML.
     #[error("invalid TOML: {0}")]
     Toml(toml::de::Error),
@@ -404,13 +415,14 @@ fn provider_from(
     fields: &toml::Table,
     builtin: Option<&ProviderConfig>,
 ) -> Result<ProviderConfig, ConfigError> {
-    let mut provider = match builtin {
-        Some(builtin) => builtin.clone(),
-        None => blank_provider(name),
+    // A built-in already supplies its type; a new provider must name one. The
+    // system role is only meaningful for OpenAI-compatible providers.
+    let (mut provider, mut type_seen) = match builtin {
+        Some(builtin) => (builtin.clone(), true),
+        None => (blank_provider(name), false),
     };
     let context = format!("provider `{name}`");
-    let mut type_seen = builtin.is_some();
-    let mut system_role_seen = builtin.is_some();
+    let mut document_system_role = false;
 
     for (field, value) in fields {
         match field.as_str() {
@@ -436,7 +448,7 @@ fn provider_from(
             "headers" => merge_headers(&mut provider, &context, field, value)?,
             "system_role" => {
                 provider.system_role = string_field(&context, field, value)?;
-                system_role_seen = true;
+                document_system_role = true;
             }
             "local" => provider.local = bool_field(&context, field, value)?,
             "enabled" => provider.enabled = bool_field(&context, field, value)?,
@@ -446,18 +458,19 @@ fn provider_from(
         }
     }
 
-    finish_provider(name, &mut provider, type_seen, system_role_seen)?;
+    finish_provider(name, &mut provider, type_seen, document_system_role)?;
     Ok(provider)
 }
 
-/// Reject a provider with no adapter or endpoint, and fill the OpenAI role default.
+/// Reject a provider with no adapter, endpoint or applicable role, and fill the
+/// OpenAI role default.
 fn finish_provider(
     name: &str,
     provider: &mut ProviderConfig,
-    type_seen: bool,
-    system_role_seen: bool,
+    type_known: bool,
+    document_system_role: bool,
 ) -> Result<(), ConfigError> {
-    if !type_seen {
+    if !type_known {
         return Err(ConfigError::MissingType {
             provider: name.to_string(),
         });
@@ -467,7 +480,13 @@ fn finish_provider(
             provider: name.to_string(),
         });
     }
-    if !system_role_seen
+    if document_system_role && provider.provider_type != ProviderType::OpenAi {
+        return Err(ConfigError::InvalidField {
+            context: format!("provider `{name}`"),
+            problem: "`system_role` only applies to OpenAI-compatible providers".to_string(),
+        });
+    }
+    if !document_system_role
         && provider.provider_type == ProviderType::OpenAi
         && provider.base_url.starts_with("https://api.openai.com")
     {
@@ -1184,6 +1203,15 @@ default_prompt_file = "/shared/base.md"
     }
 
     #[test]
+    fn the_default_target_must_name_a_configured_provider() {
+        let error = from_toml_error("[settings]\ndefault_target = \"nope:model\"\n");
+        assert!(
+            error.to_string().contains("unknown provider `nope`"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
     fn unknown_provider_fields_are_rejected() {
         let error = from_toml_error("[providers.anthropic]\ndefualt_model = \"x\"\n");
         assert!(
@@ -1212,6 +1240,15 @@ default_prompt_file = "/shared/base.md"
         let error = from_toml_error("[provider.anthropic]\ntype = \"anthropic\"\n");
         assert!(
             error.to_string().contains("unknown field `provider`"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn system_role_only_applies_to_openai_compatible_providers() {
+        let error = from_toml_error("[providers.gemini]\nsystem_role = \"system\"\n");
+        assert!(
+            error.to_string().contains("system_role"),
             "unexpected error: {error}"
         );
     }

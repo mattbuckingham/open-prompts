@@ -30,13 +30,21 @@ use clap::Parser;
 async fn main() -> anyhow::Result<()> {
     cli::Cli::parse();
 
-    // Load the configuration before anything else so an unknown provider `type`
-    // fails at startup with a message naming the provider (PRODUCT_SPEC F1.5).
-    let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
-    let config_file = paths.config_file();
-    // Validated now; the TUI (T12) keeps the loaded configuration.
-    let _config = config::Config::load(&config_file)
-        .with_context(|| format!("loading configuration from {}", config_file.display()))?;
+    // Reading the files is blocking work, so keep it off the async runtime.
+    let _config = tokio::task::spawn_blocking(load_configuration)
+        .await
+        .context("waiting for the configuration to load")??;
 
     Ok(())
+}
+
+/// Resolve the app's directories and load the configuration.
+///
+/// An unknown provider `type` fails here with a message naming the provider
+/// (PRODUCT_SPEC F1.5). The TUI (T12) keeps the loaded configuration.
+fn load_configuration() -> anyhow::Result<config::Config> {
+    let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
+    let config_file = paths.config_file();
+    config::Config::load(&config_file)
+        .with_context(|| format!("loading configuration from {}", config_file.display()))
 }

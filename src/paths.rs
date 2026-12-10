@@ -78,7 +78,9 @@ fn resolve_from(
 /// Windows keeps everything under the roaming and local app-data folders.
 ///
 /// The product targets `%APPDATA%\open-prompts`, so state shares the local data
-/// folder rather than inventing a third location.
+/// folder rather than inventing a third location. Unset, empty or relative
+/// `%APPDATA%`/`%LOCALAPPDATA%` values fall back to `<home>/AppData/Roaming`
+/// and `<home>/AppData/Local`.
 fn resolve_windows(
     env: &dyn Fn(&str) -> Option<OsString>,
     home: &Path,
