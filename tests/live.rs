@@ -112,7 +112,7 @@ async fn run_live(name: &str, image: bool) -> Result<(), Box<dyn Error>> {
     let secret = provider.resolved_api_key();
 
     println!("\n=== {name} {} request ===", kind(image));
-    println!("{} {}", wire.method, wire.url);
+    println!("{} {}", wire.method, redact(&wire.url, secret.as_deref()));
     for (header, value) in &wire.masked().headers {
         println!("{header}: {value}");
     }
