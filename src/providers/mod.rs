@@ -173,6 +173,9 @@ impl Accumulator {
 }
 
 /// Join a base URL and a path with exactly one slash between them.
+///
+/// `base_url` is a provider endpoint without a query string; joining one would
+/// need a URL-aware join rather than string trimming.
 pub(crate) fn join_url(base_url: &str, path: &str) -> String {
     format!(
         "{}/{}",

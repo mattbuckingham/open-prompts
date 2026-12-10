@@ -448,7 +448,8 @@ fn a_repeated_block_start_keeps_the_text_already_streamed() {
         "\n",
         "event: content_block_start\n",
         "data: {\"type\":\"content_block_start\",\"index\":0,",
-        "\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+        "\"content_block\":{\"type\":\"text\",\"text\":\"ignored\",",
+        "\"id\":\"block_1\"}}\n",
         "\n",
         "event: content_block_delta\n",
         "data: {\"type\":\"content_block_delta\",\"index\":0,",
@@ -506,10 +507,15 @@ fn an_error_event_is_returned_verbatim() {
 
 #[test]
 fn a_frame_that_is_not_json_is_ignored() {
-    let (events, finished) = run("data: not json\n\n");
+    let mut accumulator = AnthropicAccumulator::default();
+    let event = SseEvent {
+        event: Some("message".to_string()),
+        data: "not json".to_string(),
+        id: None,
+    };
 
-    assert!(events.is_empty());
-    assert_eq!(finished.native, None);
+    assert!(accumulator.on_sse(&event).is_empty());
+    assert_eq!(accumulator.finish().native, None);
 }
 
 #[test]

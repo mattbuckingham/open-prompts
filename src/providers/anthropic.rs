@@ -240,8 +240,9 @@ impl AnthropicAccumulator {
         let Some(block) = data.get("content_block") else {
             return;
         };
-        // If the provider repeats a start for an index, the first one wins so
-        // it cannot drop text that was already streamed.
+        // A repeated start for an index is ignored entirely: the first start
+        // and the text already streamed into it win, so nothing shown is
+        // dropped and the later object cannot contradict it.
         self.blocks.entry(index).or_insert_with(|| block.clone());
     }
 
