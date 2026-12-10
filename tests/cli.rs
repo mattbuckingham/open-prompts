@@ -144,6 +144,24 @@ fn startup_fails_on_an_unknown_provider_type() {
 }
 
 #[test]
+fn bench_startup_cannot_be_combined_with_a_subcommand() {
+    let output = Command::new(env!("CARGO_BIN_EXE_open-prompts"))
+        .args(["--bench-startup", "providers"])
+        .output()
+        .unwrap_or_else(|error| panic!("failed to run open-prompts: {error}"));
+
+    assert!(
+        !output.status.success(),
+        "--bench-startup with a subcommand should fail"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--bench-startup runs the TUI and cannot be combined with a subcommand"),
+        "unexpected stderr: {stderr}"
+    );
+}
+
+#[test]
 fn help_flag_prints_usage() {
     let output = Command::new(env!("CARGO_BIN_EXE_open-prompts"))
         .arg("--help")

@@ -5,13 +5,23 @@
 
 #![forbid(unsafe_code)]
 
+use std::time::Instant;
+
 use anyhow::Context;
 use clap::Parser;
 use open_prompts::{cli, config, paths, run_tui};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let command = cli::Cli::parse().command;
+    // `--bench-startup` measures from before argument parsing, so the number
+    // covers everything the process does before the first frame.
+    let started_at = Instant::now();
+    let cli = cli::Cli::parse();
+    let bench_startup = cli.bench_startup;
+    let command = cli.command;
+    if bench_startup && command.is_some() {
+        anyhow::bail!("--bench-startup runs the TUI and cannot be combined with a subcommand");
+    }
     let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
 
     // `init` runs before the config is loaded: `--force` must be able to replace
@@ -32,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
         Some(command) => cli::run(command, &config, &paths).await,
         // F11: launching with no subcommand opens the TUI. `run_tui` refuses a
         // non-interactive stdin/stdout with a clear error.
-        None => run_tui(paths.clone(), config)
+        None => run_tui(paths.clone(), config, bench_startup, started_at)
             .await
             .context("running the terminal interface"),
     }

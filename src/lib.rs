@@ -40,7 +40,14 @@ mod test_support;
 /// Run the terminal interface until the user quits.
 ///
 /// This is the binary's only entry into the TUI; its state and screens stay
-/// private to this crate.
-pub async fn run_tui(paths: paths::Paths, config: config::Config) -> std::io::Result<()> {
-    tui::run(paths, config).await
+/// private to this crate. `started_at` is the process start captured by
+/// `main`; when `bench_startup` is set, the TUI draws one frame, prints the
+/// elapsed time to stderr and returns.
+pub async fn run_tui(
+    paths: paths::Paths,
+    config: config::Config,
+    bench_startup: bool,
+    started_at: std::time::Instant,
+) -> std::io::Result<()> {
+    tui::run(paths, config, bench_startup, started_at).await
 }

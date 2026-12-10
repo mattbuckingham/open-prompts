@@ -24,6 +24,7 @@ mod preview;
 mod prompt_file;
 mod scroll;
 mod send;
+mod startup;
 
 impl App {
     /// An app over an in-memory store with one configured provider.
