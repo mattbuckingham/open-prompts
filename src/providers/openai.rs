@@ -162,7 +162,6 @@ pub struct OpenAiAccumulator {
     output_tokens: Option<u64>,
     /// The finish reason from `choices[0]`.
     stop_reason: Option<String>,
-    /// Whether `Stop` has been reported, so a repeated frame cannot emit it twice.
     stop_reported: bool,
 }
 
@@ -266,10 +265,8 @@ impl OpenAiAccumulator {
     }
 }
 
-/// The reasoning text in a delta, under either key compatible servers use.
-///
-/// `reasoning_content` wins when a server sends both, since they are aliases
-/// for the same text and showing it twice would duplicate the thinking.
+/// `reasoning_content` wins when a server sends both keys, since they are
+/// aliases for the same text and showing it twice would duplicate the thinking.
 fn reasoning_of(delta: &Value) -> Option<&str> {
     for key in ["reasoning_content", "reasoning"] {
         if let Some(text) = delta.get(key).and_then(Value::as_str)
