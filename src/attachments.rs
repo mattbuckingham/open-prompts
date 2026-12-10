@@ -182,6 +182,8 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
         path: source.to_path_buf(),
     })?;
     if matches!(decoder_format(&header), Some(decoded) if decoded != format) {
+        // Twelve leading bytes identify all four supported formats; the
+        // dimension read below is the final gate on the image body.
         return Err(AttachmentError::NotDecodable {
             path: source.to_path_buf(),
         });
@@ -400,9 +402,9 @@ fn recovery_after_create(
         Ok(ExistingEntry::NotRegular) => Err(AttachmentError::NotRegularFile {
             path: path.to_path_buf(),
         }),
-        Err(source) => Err(AttachmentError::Read {
+        Err(io_error) => Err(AttachmentError::Read {
             path: path.to_path_buf(),
-            source,
+            source: io_error,
         }),
     }
 }
