@@ -342,10 +342,8 @@ fn recovery_after_create(
     data: &[u8],
     source: io::Error,
 ) -> Result<(), AttachmentError> {
-    let recoverable = matches!(
-        source.kind(),
-        io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
-    );
+    // Only "the target appeared" is recoverable; a permission failure is real.
+    let recoverable = source.kind() == io::ErrorKind::AlreadyExists;
     match compare_entry(path, data) {
         Ok(ExistingEntry::SameBytes) if recoverable => Ok(()),
         Ok(ExistingEntry::OtherBytes) => Err(AttachmentError::Conflict {
@@ -644,6 +642,28 @@ mod tests {
                 Ok(()) => panic!("an unrelated create error should surface"),
                 Err(error) => error,
             };
+        assert!(
+            matches!(error, AttachmentError::Write { .. }),
+            "unexpected error: {error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_permission_error_is_not_masked() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let data = fs::read(fixture("tiny.png"))?;
+        let stored = directory.path().join("stored.png");
+        fs::write(&stored, &data)?;
+
+        let error = match recovery_after_create(
+            &stored,
+            &data,
+            io::Error::from(io::ErrorKind::PermissionDenied),
+        ) {
+            Ok(()) => panic!("a permission error should surface"),
+            Err(error) => error,
+        };
         assert!(
             matches!(error, AttachmentError::Write { .. }),
             "unexpected error: {error}"
