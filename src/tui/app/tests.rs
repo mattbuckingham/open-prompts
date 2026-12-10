@@ -859,6 +859,16 @@ fn the_preview_toggle_is_saved_for_this_chat_only() {
     assert_eq!(stored_chat(&app, other_id).preview_before_send, None);
 }
 
+#[test]
+fn f5_previews_the_request_without_sending() {
+    let mut app = App::with_conversation(Vec::new());
+    app.update(key(KeyCode::F(5)));
+
+    assert!(matches!(app.screen(), Some(Screen::Preview(_))));
+    assert!(app.update(key(KeyCode::Esc)).is_empty());
+    assert!(app.screen().is_none());
+}
+
 /// Sending, streaming and chat switching through the app's real effects.
 mod sending {
     use std::io::{BufRead, BufReader, Write};
@@ -881,7 +891,7 @@ mod sending {
     use crate::tui::effects::{self, Context, Effect};
     use crate::tui::view;
 
-    use super::{App, Focus, key};
+    use super::{App, Focus, Screen, key};
 
     const TEXT_FIXTURE: &str = include_str!("../../../tests/fixtures/sse/anthropic_text.txt");
 
@@ -999,6 +1009,29 @@ mod sending {
             panic!("the test config has no anthropic provider");
         }
         config
+    }
+
+    /// A configuration that opens the request preview before every send.
+    fn config_with_preview(base_url: &str) -> crate::config::Config {
+        let mut config = config_at(base_url);
+        config.settings.preview_before_send = true;
+        config
+    }
+
+    /// The open preview's body text.
+    fn preview_body(app: &App) -> String {
+        match app.screen() {
+            Some(Screen::Preview(preview)) => preview.body_text(),
+            _ => panic!("the request preview should be open"),
+        }
+    }
+
+    /// Replace the open preview's body text.
+    fn replace_preview_body(app: &mut App, text: &str) {
+        match app.screen_mut_for_test() {
+            Some(Screen::Preview(preview)) => preview.replace_body_text(text),
+            _ => panic!("the request preview should be open"),
+        }
     }
 
     /// An HTTP server that sends `head`, pauses, then sends `tail` on each
@@ -1489,5 +1522,235 @@ mod sending {
                 .is_empty(),
             "a blocked send must not reach the provider"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_preview_opens_first_and_escape_writes_nothing() {
+        let server = MockServer::start().await;
+
+        let mut store = match Store::open_in_memory() {
+            Ok(store) => store,
+            Err(error) => panic!("failed to open the store: {error}"),
+        };
+        let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+        let mut harness = harness(config_with_preview(&server.uri()), store, chat.id);
+
+        send(&mut harness, "hello");
+
+        assert!(matches!(harness.app.screen(), Some(Screen::Preview(_))));
+        assert_eq!(harness.app.prompt_text(), "hello");
+        assert!(
+            harness
+                .app
+                .conversation()
+                .unwrap_or_else(|| panic!("the chat should be open"))
+                .messages
+                .is_empty(),
+            "the user turn is saved only when the preview is sent"
+        );
+
+        harness.app.update(key(KeyCode::Esc));
+
+        assert!(harness.app.screen().is_none());
+        assert_eq!(harness.app.prompt_text(), "hello");
+        assert!(
+            server
+                .received_requests()
+                .await
+                .unwrap_or_default()
+                .is_empty(),
+            "cancelling the preview must not reach the provider"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_previewed_body_is_sent_and_the_exchange_is_edited() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(request_path("/v1/messages"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(TEXT_FIXTURE),
+            )
+            .mount(&server)
+            .await;
+
+        let mut store = match Store::open_in_memory() {
+            Ok(store) => store,
+            Err(error) => panic!("failed to open the store: {error}"),
+        };
+        let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+        let mut harness = harness(config_with_preview(&server.uri()), store, chat.id);
+
+        send(&mut harness, "hello");
+        let previewed: serde_json::Value = match serde_json::from_str(&preview_body(&harness.app)) {
+            Ok(body) => body,
+            Err(error) => panic!("the preview body is not JSON: {error}"),
+        };
+
+        let effects = harness
+            .app
+            .update(key_with(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        assert_eq!(effects, vec![Effect::Send]);
+        effects::perform(effects, &mut harness.app, &harness.context);
+        drain_until_finished(&mut harness).await;
+
+        let requests = match server.received_requests().await {
+            Some(requests) => requests,
+            None => panic!("the mock server recorded no requests"),
+        };
+        assert_eq!(requests.len(), 1);
+        let sent: serde_json::Value = match serde_json::from_slice(&requests[0].body) {
+            Ok(body) => body,
+            Err(error) => panic!("the sent body is not JSON: {error}"),
+        };
+        // F6.1: the body the preview showed is the body that was sent.
+        assert_eq!(sent, previewed);
+
+        let exchanges = match harness.app.store.list_exchanges(chat.id) {
+            Ok(exchanges) => exchanges,
+            Err(error) => panic!("failed to list exchanges: {error}"),
+        };
+        assert_eq!(exchanges.len(), 1);
+        assert!(exchanges[0].edited, "a previewed send is logged as edited");
+
+        let messages = &harness
+            .app
+            .conversation()
+            .unwrap_or_else(|| panic!("the chat should be open"))
+            .messages;
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].content, "hello");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_edited_preview_body_is_sent_as_edited() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(request_path("/v1/messages"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/event-stream")
+                    .set_body_string(TEXT_FIXTURE),
+            )
+            .mount(&server)
+            .await;
+
+        let mut store = match Store::open_in_memory() {
+            Ok(store) => store,
+            Err(error) => panic!("failed to open the store: {error}"),
+        };
+        let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+        let mut harness = harness(config_with_preview(&server.uri()), store, chat.id);
+
+        send(&mut harness, "hello");
+        replace_preview_body(
+            &mut harness.app,
+            r#"{"model": "claude-opus-5-5", "max_tokens": 77,
+                "messages": [{"role": "user", "content": "edited"}], "stream": true}"#,
+        );
+
+        let effects = harness
+            .app
+            .update(key_with(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        effects::perform(effects, &mut harness.app, &harness.context);
+        drain_until_finished(&mut harness).await;
+
+        let requests = match server.received_requests().await {
+            Some(requests) => requests,
+            None => panic!("the mock server recorded no requests"),
+        };
+        assert_eq!(requests.len(), 1);
+        let sent: serde_json::Value = match serde_json::from_slice(&requests[0].body) {
+            Ok(body) => body,
+            Err(error) => panic!("the sent body is not JSON: {error}"),
+        };
+        // F6.2: an edited body is sent exactly as edited.
+        assert_eq!(sent["max_tokens"], json!(77));
+        assert_eq!(sent["messages"][0]["content"], json!("edited"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ctrl_k_keeps_the_preview_body_as_params() {
+        let server = MockServer::start().await;
+
+        let mut store = match Store::open_in_memory() {
+            Ok(store) => store,
+            Err(error) => panic!("failed to open the store: {error}"),
+        };
+        let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+        let mut harness = harness(config_with_preview(&server.uri()), store, chat.id);
+
+        send(&mut harness, "hello");
+        let mut edited: serde_json::Value = match serde_json::from_str(&preview_body(&harness.app))
+        {
+            Ok(body) => body,
+            Err(error) => panic!("the preview body is not JSON: {error}"),
+        };
+        edited["custom_flag"] = json!(true);
+        let text = match serde_json::to_string_pretty(&edited) {
+            Ok(text) => text,
+            Err(error) => panic!("failed to render the body: {error}"),
+        };
+        replace_preview_body(&mut harness.app, &text);
+
+        let effects = harness
+            .app
+            .update(key_with(KeyCode::Char('k'), KeyModifiers::CONTROL));
+        assert!(effects.is_empty());
+        assert!(harness.app.screen().is_none());
+        assert_eq!(harness.app.status(), Some("Params saved"));
+        assert!(
+            harness
+                .app
+                .conversation()
+                .unwrap_or_else(|| panic!("the chat should be open"))
+                .messages
+                .is_empty(),
+            "keeping params must not send"
+        );
+
+        let stored = match harness.app.store.chat(chat.id) {
+            Ok(Some(chat)) => chat,
+            Ok(None) => panic!("the chat disappeared"),
+            Err(error) => panic!("failed to load the chat: {error}"),
+        };
+        assert_eq!(stored.params.get("custom_flag"), Some(&json!(true)));
+        for reserved in ["model", "messages", "system", "stream"] {
+            assert!(
+                !stored.params.contains_key(reserved),
+                "kept the reserved key `{reserved}`"
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ctrl_y_copies_a_curl_command_without_the_key() {
+        let server = MockServer::start().await;
+        let mut config = config_with_preview(&server.uri());
+        if let Some(provider) = config.providers.get_mut("anthropic") {
+            provider.api_key_env = Some("ANTHROPIC_API_KEY".to_string());
+        }
+        let mut store = match Store::open_in_memory() {
+            Ok(store) => store,
+            Err(error) => panic!("failed to open the store: {error}"),
+        };
+        let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+        let mut harness = harness(config, store, chat.id);
+
+        send(&mut harness, "hello");
+
+        let effects = harness
+            .app
+            .update(key_with(KeyCode::Char('y'), KeyModifiers::CONTROL));
+        match effects.as_slice() {
+            [Effect::CopyToClipboard { text }] => {
+                assert!(text.contains("$ANTHROPIC_API_KEY"), "command: {text}");
+                assert!(!text.contains("test-key-0123456789"), "leaked the key");
+            }
+            other => panic!("expected a clipboard effect, got {other:?}"),
+        }
+        assert!(matches!(harness.app.screen(), Some(Screen::Preview(_))));
     }
 }

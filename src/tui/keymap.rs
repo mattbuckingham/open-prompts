@@ -58,6 +58,7 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         KeyCode::F(1) => Some(Action::ToggleHelp),
         KeyCode::F(2) => Some(Action::RenameChat),
         KeyCode::F(4) => Some(Action::EditPrompt),
+        KeyCode::F(5) => Some(Action::PreviewRequest),
         KeyCode::Esc => Some(Action::StopSend),
         _ => None,
     }
@@ -337,6 +338,16 @@ mod tests {
             ),
             Some(Action::EditParams)
         );
+    }
+
+    #[test]
+    fn f5_shows_the_request_preview() {
+        for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+            assert_eq!(
+                mapped(KeyCode::F(5), KeyModifiers::NONE, focus),
+                Some(Action::PreviewRequest)
+            );
+        }
     }
 
     #[test]

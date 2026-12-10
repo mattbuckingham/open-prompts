@@ -7,8 +7,10 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use serde_json::{Map, Value};
 
-use crate::engine::ModelListError;
+use crate::engine::{ModelListError, UserDraft};
+use crate::wire::WireRequest;
 
 use super::super::action::Action;
 use super::super::effects::Effect;
@@ -16,6 +18,7 @@ use super::super::keymap;
 use super::super::screens::confirm::{ConfirmEvent, ConfirmKind};
 use super::super::screens::model_picker::{ModelPicker, PickerEvent, PickerPurpose};
 use super::super::screens::params_editor::{ParamsEdits, ParamsEvent};
+use super::super::screens::request_preview::PreviewEvent;
 use super::super::screens::text_input::{TextEvent, TextPurpose};
 use super::{App, Focus, NON_CONVERSATION_ROWS, Screen};
 
@@ -36,6 +39,17 @@ enum ScreenOutcome {
     Confirmed(ConfirmKind),
     /// Save the params editor's validated contents.
     Params(ParamsEdits),
+    /// Send the preview's edited body once.
+    PreviewSend {
+        /// The request with the edited body in place.
+        wire: WireRequest,
+        /// The user turn that produced it, if any.
+        draft: Option<UserDraft>,
+    },
+    /// Keep the preview's non-reserved body fields as the chat params.
+    PreviewParams(Map<String, Value>),
+    /// Copy the preview's curl command.
+    PreviewCurl(String),
 }
 
 impl App {
@@ -106,8 +120,7 @@ impl App {
             return Vec::new();
         }
         if self.screen.is_some() {
-            self.handle_screen_key(key);
-            return Vec::new();
+            return self.handle_screen_key(key);
         }
         if self.focus == Focus::Sidebar {
             match key.code {
@@ -187,10 +200,10 @@ impl App {
     }
 
     /// Route one key press to the open modal.
-    fn handle_screen_key(&mut self, key: KeyEvent) {
+    fn handle_screen_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         // The screen is taken so the outcome handlers can borrow all of `self`.
         let Some(mut screen) = self.screen.take() else {
-            return;
+            return Vec::new();
         };
         let outcome = match &mut screen {
             Screen::Picker(picker) => match picker.handle_key(key) {
@@ -215,17 +228,52 @@ impl App {
                 Some(ParamsEvent::Cancel) => ScreenOutcome::Close,
                 Some(ParamsEvent::Save(edits)) => ScreenOutcome::Params(edits),
             },
+            Screen::Preview(preview) => match preview.handle_key(key) {
+                None => ScreenOutcome::Keep,
+                Some(PreviewEvent::Cancel) => ScreenOutcome::Close,
+                Some(PreviewEvent::Send { wire, draft }) => {
+                    ScreenOutcome::PreviewSend { wire, draft }
+                }
+                Some(PreviewEvent::KeepParams(params)) => ScreenOutcome::PreviewParams(params),
+                Some(PreviewEvent::CopyCurl(command)) => ScreenOutcome::PreviewCurl(command),
+            },
         };
 
-        match outcome {
-            ScreenOutcome::Keep => self.screen = Some(screen),
-            ScreenOutcome::Close => {}
-            ScreenOutcome::Target(purpose, target) => self.choose_target(purpose, &target),
-            ScreenOutcome::Text(purpose, value) => self.apply_text(purpose, &value),
-            ScreenOutcome::Confirmed(kind) => self.confirm_action(kind),
-            ScreenOutcome::Params(edits) => self.save_params(edits),
-        }
+        let effects = match outcome {
+            ScreenOutcome::Keep => {
+                self.screen = Some(screen);
+                Vec::new()
+            }
+            ScreenOutcome::Close => Vec::new(),
+            ScreenOutcome::Target(purpose, target) => {
+                self.choose_target(purpose, &target);
+                Vec::new()
+            }
+            ScreenOutcome::Text(purpose, value) => {
+                self.apply_text(purpose, &value);
+                Vec::new()
+            }
+            ScreenOutcome::Confirmed(kind) => {
+                self.confirm_action(kind);
+                Vec::new()
+            }
+            ScreenOutcome::Params(edits) => {
+                self.save_params(edits);
+                Vec::new()
+            }
+            ScreenOutcome::PreviewSend { wire, draft } => self.send_previewed(wire, draft),
+            ScreenOutcome::PreviewParams(params) => {
+                self.keep_preview_params(params);
+                Vec::new()
+            }
+            ScreenOutcome::PreviewCurl(command) => {
+                // Copying leaves the preview open, so the user can still send.
+                self.screen = Some(screen);
+                vec![Effect::CopyToClipboard { text: command }]
+            }
+        };
         self.needs_redraw = true;
+        effects
     }
 
     /// Change state for `action` and return the effects it needs.
@@ -311,7 +359,8 @@ impl App {
                     Vec::new()
                 }
             },
-            Action::Send => vec![Effect::Send],
+            Action::Send => self.request_send(),
+            Action::PreviewRequest => self.preview_request(),
             Action::InsertNewline => {
                 self.prompt.insert_newline();
                 self.needs_redraw = true;
