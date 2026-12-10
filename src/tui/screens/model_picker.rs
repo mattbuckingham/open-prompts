@@ -7,14 +7,15 @@ use std::collections::BTreeSet;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::target::Target;
 
+use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 
 /// What the chosen target is for.
@@ -174,13 +175,14 @@ impl ModelPicker {
     }
 
     /// Draw the picker centred on `area`.
-    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect) {
+    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 80, 20);
-        frame.render_widget(Clear, popup);
+        theme::fill(frame, popup, theme);
         let block = Block::bordered().title(match self.purpose {
             PickerPurpose::NewChat => " New chat target ",
             PickerPurpose::ChangeTarget => " Change target ",
         });
+        let block = block.style(theme.base());
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
         if inner.height < 3 {
@@ -197,9 +199,10 @@ impl ModelPicker {
 
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled("> ", Style::new().fg(Color::Cyan)),
+                Span::styled("> ", theme.accent()),
                 Span::raw(self.query.clone()),
-            ])),
+            ]))
+            .style(theme.base()),
             rows[0],
         );
 
@@ -214,6 +217,7 @@ impl ModelPicker {
         }
         frame.render_stateful_widget(
             List::new(items)
+                .style(theme.base())
                 .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
                 .block(Block::default()),
             rows[1],
@@ -225,12 +229,11 @@ impl ModelPicker {
             notes.push(error.clone());
         }
         frame.render_widget(
-            Paragraph::new(notes.join("\n")).style(Style::new().fg(Color::Red)),
+            Paragraph::new(notes.join("\n")).style(theme.error()),
             rows[2],
         );
         frame.render_widget(
-            Paragraph::new(" Enter choose · Esc cancel · type provider:model")
-                .style(Style::new().fg(Color::DarkGray)),
+            Paragraph::new(" Enter choose · Esc cancel · type provider:model").style(theme.muted()),
             rows[3],
         );
     }

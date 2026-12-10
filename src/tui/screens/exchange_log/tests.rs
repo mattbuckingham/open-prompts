@@ -53,7 +53,7 @@ fn render(log: &ExchangeLog, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(backend)
         .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
     terminal
-        .draw(|frame| log.draw(frame, frame.area()))
+        .draw(|frame| log.draw(frame, frame.area(), Theme::Dark))
         .unwrap_or_else(|error| panic!("failed to draw the log: {error}"));
     terminal.backend().to_string()
 }

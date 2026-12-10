@@ -214,6 +214,41 @@ fn ctrl_f_focuses_the_search_box() {
 }
 
 #[test]
+fn ctrl_b_hides_the_sidebar_and_skips_it_in_the_tab_cycle() {
+    let mut app = App::test_app();
+    assert!(app.sidebar_visible());
+    assert_eq!(app.focus, Focus::Sidebar);
+
+    app.update(ctrl('b'));
+
+    assert!(!app.sidebar_visible());
+    assert_eq!(app.focus, Focus::Conversation);
+    // The hidden sidebar is not reachable with Tab.
+    app.update(key(KeyCode::Tab));
+    assert_eq!(app.focus, Focus::Prompt);
+    app.update(key(KeyCode::Tab));
+    assert_eq!(app.focus, Focus::Conversation);
+
+    app.update(ctrl('b'));
+    assert!(app.sidebar_visible());
+}
+
+#[test]
+fn ctrl_p_opens_the_palette_and_runs_the_chosen_command() {
+    let mut app = App::test_app();
+    assert_eq!(app.update(ctrl('p')), Vec::new());
+    assert!(matches!(app.screen(), Some(Screen::Palette(_))));
+
+    for character in "toggle sidebar".chars() {
+        app.update(key(KeyCode::Char(character)));
+    }
+    app.update(key(KeyCode::Enter));
+
+    assert!(app.screen().is_none());
+    assert!(!app.sidebar_visible());
+}
+
+#[test]
 fn typing_in_the_focused_search_box_filters_instead_of_acting() {
     let mut app = app_with_titles(&["Alpha", "Beta"]);
     app.update(ctrl('f'));

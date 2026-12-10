@@ -5,7 +5,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Paragraph};
 
@@ -14,6 +14,7 @@ use crate::storage::{Chat, Message, MessageStatus, Role};
 
 use super::super::app::{App, Conversation};
 use super::super::markdown;
+use super::super::theme::Theme;
 
 /// Draw the conversation, scrolled to `App::scroll_back` lines from the end.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
@@ -51,22 +52,20 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Vec
 
 /// Append one message's role line, thinking, content, images and status.
 fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line<'static>>) {
+    let theme = app.theme();
     let selected = app.selected_message_id() == Some(message.id);
-    lines.push(role_line(message, selected));
+    lines.push(role_line(message, selected, theme));
 
     if let Some(thinking) = &message.thinking
         && !thinking.trim().is_empty()
     {
-        lines.push(thinking_line(thinking));
+        lines.push(thinking_line(thinking, theme));
     }
 
     if message.status == MessageStatus::Error {
         for raw in message.content.trim_end_matches('\n').split('\n') {
             for line in markdown::wrap_text(
-                Text::from(vec![Line::styled(
-                    raw.to_string(),
-                    Style::new().fg(Color::Red),
-                )]),
+                Text::from(vec![Line::styled(raw.to_string(), theme.error())]),
                 width,
             )
             .lines
@@ -92,10 +91,11 @@ fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line
             attachment.width,
             attachment.height,
             attachment.bytes,
+            theme,
         ));
     }
 
-    if let Some(status) = status_line(message) {
+    if let Some(status) = status_line(message, theme) {
         lines.push(status);
     }
 }
@@ -108,14 +108,15 @@ fn append_live(
     width: u16,
     lines: &mut Vec<Line<'static>>,
 ) {
-    lines.push(live_role_line(chat));
+    let theme = app.theme();
+    lines.push(live_role_line(chat, theme));
 
     if !generation.thinking.trim().is_empty() {
-        lines.push(thinking_line(&generation.thinking));
+        lines.push(thinking_line(&generation.thinking, theme));
     }
 
     if generation.text.is_empty() {
-        lines.push(Line::styled("…", dim()));
+        lines.push(Line::styled("…", theme.muted()));
     } else if app.raw_view() {
         for raw in generation.text.trim_end_matches('\n').split('\n') {
             for line in
@@ -130,18 +131,18 @@ fn append_live(
 
     lines.push(Line::styled(
         "streaming — Esc stops",
-        dim().add_modifier(Modifier::ITALIC),
+        theme.muted().add_modifier(Modifier::ITALIC),
     ));
 }
 
 /// The heading for a live reply.
-fn live_role_line(chat: &Chat) -> Line<'static> {
+fn live_role_line(chat: &Chat, theme: Theme) -> Line<'static> {
     Line::from(vec![
+        Span::styled("Assistant", theme.success().add_modifier(Modifier::BOLD)),
         Span::styled(
-            "Assistant",
-            Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+            format!(" · {}:{}", chat.provider, chat.model),
+            theme.muted(),
         ),
-        Span::styled(format!(" · {}:{}", chat.provider, chat.model), dim()),
     ])
 }
 
@@ -157,26 +158,26 @@ fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>
 }
 
 /// The "You" or "Assistant · provider:model" heading for a message.
-fn role_line(message: &Message, selected: bool) -> Line<'static> {
+fn role_line(message: &Message, selected: bool, theme: Theme) -> Line<'static> {
     let mut line = match message.role {
         Role::User => Line::from(Span::styled(
             "You",
-            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            theme.accent().add_modifier(Modifier::BOLD),
         )),
         Role::Assistant => {
             let mut spans = vec![Span::styled(
                 "Assistant",
-                Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+                theme.success().add_modifier(Modifier::BOLD),
             )];
             if let Some(model) = &message.model {
                 let target = match &message.provider {
                     Some(provider) => format!(" · {provider}:{model}"),
                     None => format!(" · {model}"),
                 };
-                spans.push(Span::styled(target, dim()));
+                spans.push(Span::styled(target, theme.muted()));
             }
             if message.edited {
-                spans.push(Span::styled(" · edited", dim()));
+                spans.push(Span::styled(" · edited", theme.muted()));
             }
             Line::from(spans)
         }
@@ -184,24 +185,21 @@ fn role_line(message: &Message, selected: bool) -> Line<'static> {
     if selected {
         line.spans.insert(
             0,
-            Span::styled(
-                "▌ ",
-                Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-            ),
+            Span::styled("▌ ", theme.warning().add_modifier(Modifier::BOLD)),
         );
     }
     line
 }
 
 /// The collapsed "Thinking" summary shown above a reply.
-fn thinking_line(thinking: &str) -> Line<'static> {
+fn thinking_line(thinking: &str, theme: Theme) -> Line<'static> {
     let line_count = thinking.lines().count().max(1);
     Line::styled(
         format!(
             "Thinking · {line_count} line{} (collapsed)",
             if line_count == 1 { "" } else { "s" }
         ),
-        dim().add_modifier(Modifier::ITALIC),
+        theme.muted().add_modifier(Modifier::ITALIC),
     )
 }
 
@@ -211,6 +209,7 @@ fn attachment_line(
     width: Option<u32>,
     height: Option<u32>,
     bytes: u32,
+    theme: Theme,
 ) -> Line<'static> {
     let dimensions = match (width, height) {
         (Some(width), Some(height)) => format!("{width}×{height}"),
@@ -218,7 +217,7 @@ fn attachment_line(
     };
     Line::styled(
         format!("[image] {filename} · {dimensions} · {}", file_size(bytes)),
-        dim(),
+        theme.muted(),
     )
 }
 
@@ -232,19 +231,19 @@ fn file_size(bytes: u32) -> String {
 }
 
 /// The token and stop-reason line under a reply, when the provider reported one.
-fn status_line(message: &Message) -> Option<Line<'static>> {
+fn status_line(message: &Message, theme: Theme) -> Option<Line<'static>> {
     if message.role != Role::Assistant {
         return None;
     }
 
     let mut parts = Vec::new();
-    let mut style = dim();
+    let mut style = theme.muted();
     match message.status {
         MessageStatus::Ok => {}
         MessageStatus::Stopped => parts.push("stopped".to_string()),
         MessageStatus::Error => {
             parts.push("error".to_string());
-            style = Style::new().fg(Color::Red);
+            style = theme.error();
         }
     }
     if let Some(reason) = &message.stop_reason {
@@ -268,11 +267,6 @@ fn status_line(message: &Message) -> Option<Line<'static>> {
 fn max_scroll_back(total: usize, height: u16) -> u16 {
     let offset = total.saturating_sub(usize::from(height));
     u16::try_from(offset).unwrap_or(u16::MAX)
-}
-
-/// The dim style used for labels, chips and status lines.
-fn dim() -> Style {
-    Style::new().fg(Color::DarkGray)
 }
 
 #[cfg(test)]

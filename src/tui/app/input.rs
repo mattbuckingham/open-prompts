@@ -19,6 +19,7 @@ use super::super::keymap;
 use super::super::screens::confirm::{ConfirmEvent, ConfirmKind};
 use super::super::screens::exchange_log::ExchangeLogEvent;
 use super::super::screens::model_picker::{ModelPicker, PickerEvent, PickerPurpose};
+use super::super::screens::palette::{Palette, PaletteEvent};
 use super::super::screens::params_editor::{ParamsEdits, ParamsEvent};
 use super::super::screens::request_preview::PreviewEvent;
 use super::super::screens::text_input::{TextEvent, TextPurpose};
@@ -37,8 +38,10 @@ enum ScreenOutcome {
     Target(PickerPurpose, String),
     /// Apply submitted dialog text.
     Text(TextPurpose, String),
-    /// Perform a confirmed destructive action.
+    /// Perform a confirmed action.
     Confirmed(ConfirmKind),
+    /// Perform a two-choice dialog's alternative action.
+    AlternateConfirm(ConfirmKind),
     /// Leave a confirmation without doing anything.
     CancelConfirm(ConfirmKind),
     /// Save the params editor's validated contents.
@@ -56,6 +59,8 @@ enum ScreenOutcome {
     PreviewCurl(String),
     /// Load one exchange into the open log screen.
     ExchangeOpen(ExchangeId),
+    /// Run one command chosen from the palette.
+    PaletteRun(Action),
 }
 
 impl App {
@@ -250,6 +255,10 @@ impl App {
                 None => ScreenOutcome::Keep,
                 Some(ConfirmEvent::Cancel) => ScreenOutcome::CancelConfirm(confirm.kind()),
                 Some(ConfirmEvent::Confirmed) => ScreenOutcome::Confirmed(confirm.kind()),
+                Some(ConfirmEvent::Alternate) => match confirm.alternate_kind() {
+                    Some(kind) => ScreenOutcome::AlternateConfirm(kind),
+                    None => ScreenOutcome::CancelConfirm(confirm.kind()),
+                },
             },
             Screen::Params(editor) => match editor.handle_key(key) {
                 None => ScreenOutcome::Keep,
@@ -269,6 +278,11 @@ impl App {
                 None => ScreenOutcome::Keep,
                 Some(ExchangeLogEvent::Cancel) => ScreenOutcome::Close,
                 Some(ExchangeLogEvent::Open(id)) => ScreenOutcome::ExchangeOpen(id),
+            },
+            Screen::Palette(palette) => match palette.handle_key(key) {
+                None => ScreenOutcome::Keep,
+                Some(PaletteEvent::Cancel) => ScreenOutcome::Close,
+                Some(PaletteEvent::Run(action)) => ScreenOutcome::PaletteRun(action),
             },
         };
 
@@ -303,6 +317,7 @@ impl App {
                 Vec::new()
             }
             ScreenOutcome::Confirmed(kind) => self.confirm_action(kind),
+            ScreenOutcome::AlternateConfirm(kind) => self.confirm_action(kind),
             ScreenOutcome::CancelConfirm(kind) => {
                 self.cancel_confirm(kind);
                 Vec::new()
@@ -326,6 +341,12 @@ impl App {
                 self.show_exchange(id);
                 Vec::new()
             }
+            ScreenOutcome::PaletteRun(action) => {
+                // The palette closes first, so the command it runs can open a
+                // screen of its own.
+                self.screen = None;
+                self.apply(action)
+            }
         }
     }
 
@@ -335,6 +356,8 @@ impl App {
         match action {
             Action::Quit => vec![Effect::Quit],
             Action::ToggleHelp => self.toggle_help(),
+            Action::ShowPalette => self.open_palette(),
+            Action::ToggleSidebar => self.toggle_sidebar(),
             Action::ToggleRawView => self.toggle_raw_view(),
             Action::ScrollPageUp
             | Action::ScrollPageDown
@@ -375,9 +398,33 @@ impl App {
         Vec::new()
     }
 
+    /// Open the command palette.
+    fn open_palette(&mut self) -> Vec<Effect> {
+        self.screen = Some(Screen::Palette(Palette::new()));
+        Vec::new()
+    }
+
+    /// Hide or show the sidebar, moving focus out of it when it disappears.
+    fn toggle_sidebar(&mut self) -> Vec<Effect> {
+        self.sidebar_visible = !self.sidebar_visible;
+        if !self.sidebar_visible && self.focus == Focus::Sidebar {
+            self.focus = Focus::Conversation;
+        }
+        if !self.sidebar_visible {
+            self.search_focused = false;
+            self.search_due = None;
+        }
+        Vec::new()
+    }
+
     /// Move to the next pane in the Tab cycle.
     fn focus_next(&mut self) -> Vec<Effect> {
-        self.focus = self.focus.next();
+        let mut next = self.focus.next();
+        // A hidden sidebar is not part of the cycle.
+        if next == Focus::Sidebar && !self.sidebar_visible {
+            next = next.next();
+        }
+        self.focus = next;
         self.search_focused = false;
         self.search_due = None;
         Vec::new()

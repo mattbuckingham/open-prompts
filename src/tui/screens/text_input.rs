@@ -2,9 +2,11 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::super::theme::{self, Theme};
 
 /// What the dialog's text will be used for after `Enter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,13 +96,18 @@ impl TextInput {
     }
 
     /// Draw the dialog centred on `area`.
-    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect) {
+    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 60, 5);
         let text = self.value.iter().collect::<String>();
-        frame.render_widget(Clear, popup);
+        theme::fill(frame, popup, theme);
         frame.render_widget(
             Paragraph::new(format!(" {text}\n\n Enter save · Esc cancel"))
-                .block(Block::bordered().title(format!(" {} ", self.title))),
+                .style(theme.base())
+                .block(
+                    Block::bordered()
+                        .title(format!(" {} ", self.title))
+                        .style(theme.base()),
+                ),
             popup,
         );
     }

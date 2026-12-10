@@ -9,8 +9,7 @@ use std::collections::BTreeMap;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 use ratatui_textarea::{Input, TextArea};
 use serde_json::{Map, Value};
 
@@ -19,6 +18,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::storage::Chat;
 use crate::wire::is_secret_header;
 
+use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 
 /// What the editor returns to the app after Ctrl+S.
@@ -104,10 +104,12 @@ impl ParamsEditor {
     }
 
     /// Draw the editor over `area`.
-    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect) {
+    pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 110, area.height);
-        frame.render_widget(Clear, popup);
-        let block = Block::bordered().title(format!(" Params · {} ", self.provider));
+        theme::fill(frame, popup, theme);
+        let block = Block::bordered()
+            .title(format!(" Params · {} ", self.provider))
+            .style(theme.base());
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
 
@@ -122,11 +124,11 @@ impl ParamsEditor {
             Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(rows[1]);
         if let Some(error) = &self.error {
             frame.render_widget(
-                Paragraph::new(format!(" {error}")).style(Style::new().fg(Color::Red)),
+                Paragraph::new(format!(" {error}")).style(theme.error()),
                 feedback[0],
             );
         }
-        frame.render_widget(Paragraph::new(hint), feedback[1]);
+        frame.render_widget(Paragraph::new(hint).style(theme.muted()), feedback[1]);
     }
 
     /// Validate the document and, if it parses, return the edits to save.

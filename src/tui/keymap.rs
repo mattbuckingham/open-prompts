@@ -47,6 +47,12 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('l' | 'L') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::ShowExchangeLog)
         }
+        KeyCode::Char('p' | 'P') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::ShowPalette)
+        }
+        KeyCode::Char('b' | 'B') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::ToggleSidebar)
+        }
         KeyCode::Up if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::SelectPreviousMessage)
         }
@@ -369,7 +375,6 @@ mod tests {
         for (code, modifiers) in [
             (KeyCode::F(2), KeyModifiers::NONE),
             (KeyCode::Delete, KeyModifiers::NONE),
-            (KeyCode::Char('p'), KeyModifiers::CONTROL),
             (KeyCode::Char('d'), KeyModifiers::CONTROL),
             (KeyCode::Char('x'), KeyModifiers::CONTROL),
         ] {
@@ -446,6 +451,42 @@ mod tests {
                 Focus::Prompt
             ),
             Some(Action::ShowExchangeLog)
+        );
+    }
+
+    #[test]
+    fn ctrl_p_opens_the_palette() {
+        for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+            assert_eq!(
+                mapped(KeyCode::Char('p'), KeyModifiers::CONTROL, focus),
+                Some(Action::ShowPalette)
+            );
+        }
+        assert_eq!(
+            mapped(
+                KeyCode::Char('P'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                Focus::Prompt
+            ),
+            Some(Action::ShowPalette)
+        );
+    }
+
+    #[test]
+    fn ctrl_b_toggles_the_sidebar() {
+        for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+            assert_eq!(
+                mapped(KeyCode::Char('b'), KeyModifiers::CONTROL, focus),
+                Some(Action::ToggleSidebar)
+            );
+        }
+        assert_eq!(
+            mapped(
+                KeyCode::Char('B'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                Focus::Prompt
+            ),
+            Some(Action::ToggleSidebar)
         );
     }
 
