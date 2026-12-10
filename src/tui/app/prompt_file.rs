@@ -18,10 +18,10 @@ impl App {
     /// Open the dialog that points the open chat at another prompt file.
     ///
     /// An empty value clears the file; it never deletes anything on disk.
-    pub(super) fn open_prompt_file_dialog(&mut self) {
+    pub(super) fn open_prompt_file_dialog(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.conversation else {
             self.set_status("No chat open".to_string());
-            return;
+            return Vec::new();
         };
         let current = conversation
             .chat
@@ -34,6 +34,7 @@ impl App {
             &current,
             TextPurpose::PromptFile,
         )));
+        Vec::new()
     }
 
     /// Store a path typed into the prompt-file dialog.
@@ -65,8 +66,9 @@ impl App {
     }
 
     /// Stop using a prompt file for the open chat; the file itself is kept.
-    pub(super) fn clear_prompt_file(&mut self) {
+    pub(super) fn clear_prompt_file(&mut self) -> Vec<Effect> {
         self.link_prompt_file(None);
+        Vec::new()
     }
 
     /// The effect that edits the open chat's prompt file, if it has one.

@@ -123,50 +123,71 @@ impl App {
             return self.handle_screen_key(key);
         }
         if self.focus == Focus::Sidebar {
-            match key.code {
-                KeyCode::Up => {
-                    self.move_selection(-1);
-                    return Vec::new();
-                }
-                KeyCode::Down => {
-                    self.move_selection(1);
-                    return Vec::new();
-                }
-                KeyCode::Enter => {
-                    self.open_selected();
-                    return Vec::new();
-                }
-                KeyCode::Esc => {
-                    if self.search.is_empty() {
-                        self.focus = Focus::Conversation;
-                    } else {
-                        self.search.clear();
-                        self.reload_chats();
-                    }
-                    self.needs_redraw = true;
-                    return Vec::new();
-                }
-                _ => {
-                    if self.search_key(key) {
-                        return Vec::new();
-                    }
-                }
-            }
+            return self.handle_sidebar_key(key);
         }
         if self.focus == Focus::Prompt {
-            return match keymap::action_for_key(key, self.focus) {
-                Some(action) => self.apply(action),
-                None => {
-                    self.prompt.input(ratatui_textarea::Input::from(key));
-                    self.needs_redraw = true;
-                    Vec::new()
-                }
-            };
+            return self.handle_prompt_key(key);
         }
         match keymap::action_for_key(key, self.focus) {
             Some(action) => self.apply(action),
             None => Vec::new(),
         }
+    }
+
+    /// Route one key press to the chat list or its search box.
+    fn handle_sidebar_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        match key.code {
+            KeyCode::Up => {
+                self.move_selection(-1);
+                return Vec::new();
+            }
+            KeyCode::Down => {
+                self.move_selection(1);
+                return Vec::new();
+            }
+            KeyCode::Enter => {
+                self.open_selected();
+                return Vec::new();
+            }
+            KeyCode::Esc => {
+                self.leave_sidebar_or_search();
+                return Vec::new();
+            }
+            _ => {}
+        }
+        if self.search_focused && self.search_key(key) {
+            return Vec::new();
+        }
+        match keymap::action_for_key(key, Focus::Sidebar) {
+            Some(action) => self.apply(action),
+            None => Vec::new(),
+        }
+    }
+
+    /// Route one key press to the prompt box or a prompt command.
+    fn handle_prompt_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        match keymap::action_for_key(key, Focus::Prompt) {
+            Some(action) => self.apply(action),
+            None => {
+                self.prompt.input(ratatui_textarea::Input::from(key));
+                self.needs_redraw = true;
+                Vec::new()
+            }
+        }
+    }
+
+    /// Esc in the sidebar: clear the search, leave its box, or leave the list.
+    fn leave_sidebar_or_search(&mut self) {
+        if self.search_focused && self.search.is_empty() {
+            self.search_focused = false;
+        } else if self.search_focused {
+            self.search.clear();
+            self.search_due = None;
+            self.reload_chats();
+        } else {
+            self.focus = Focus::Conversation;
+        }
+        self.needs_redraw = true;
     }
 
     /// Put a printable character or backspace into the search box.
@@ -292,112 +313,119 @@ impl App {
         self.needs_redraw = true;
         match action {
             Action::Quit => vec![Effect::Quit],
-            Action::ToggleHelp => {
-                self.help_visible = !self.help_visible;
-                Vec::new()
-            }
-            Action::ToggleRawView => {
-                self.raw_view = !self.raw_view;
-                self.clear_render_cache();
-                Vec::new()
-            }
+            Action::ToggleHelp => self.toggle_help(),
+            Action::ToggleRawView => self.toggle_raw_view(),
+            Action::ScrollUp
+            | Action::ScrollDown
+            | Action::ScrollPageUp
+            | Action::ScrollPageDown
+            | Action::ScrollTop
+            | Action::ScrollBottom => self.scroll(action),
+            Action::FocusNext => self.focus_next(),
+            Action::FocusSearch => self.focus_search(),
+            Action::NewChat => self.open_picker(PickerPurpose::NewChat),
+            Action::ChangeTarget => self.open_picker(PickerPurpose::ChangeTarget),
+            Action::RenameChat => self.open_rename(),
+            Action::TogglePin => self.toggle_pin(),
+            Action::DuplicateChat => self.duplicate_selected(),
+            Action::DeleteChat => self.confirm_delete(),
+            Action::ExportChat => self.export_selected(),
+            Action::Send => self.request_send(),
+            Action::PreviewRequest => self.preview_request(),
+            Action::InsertNewline => self.insert_newline(),
+            Action::StopSend => self.stop_send(),
+            Action::EditPrompt => vec![Effect::EditPrompt],
+            Action::EditParams => self.open_params_editor(),
+            Action::EditPromptFile => self.edit_prompt_file(),
+            Action::ChoosePromptFile => self.open_prompt_file_dialog(),
+            Action::ClearPromptFile => self.clear_prompt_file(),
+        }
+    }
+
+    /// Show or hide the help overlay.
+    fn toggle_help(&mut self) -> Vec<Effect> {
+        self.help_visible = !self.help_visible;
+        Vec::new()
+    }
+
+    /// Move to the next pane in the Tab cycle.
+    fn focus_next(&mut self) -> Vec<Effect> {
+        self.focus = self.focus.next();
+        self.search_focused = false;
+        Vec::new()
+    }
+
+    /// Add a line to the prompt instead of sending it.
+    fn insert_newline(&mut self) -> Vec<Effect> {
+        self.prompt.insert_newline();
+        Vec::new()
+    }
+
+    /// Toggle raw Markdown and drop cached renderings that no longer apply.
+    fn toggle_raw_view(&mut self) -> Vec<Effect> {
+        self.raw_view = !self.raw_view;
+        self.clear_render_cache();
+        Vec::new()
+    }
+
+    /// Move the conversation by one of the six scroll actions.
+    fn scroll(&mut self, action: Action) -> Vec<Effect> {
+        match action {
             Action::ScrollUp => {
                 self.scroll_back = self
                     .scroll_back
                     .saturating_add(1)
                     .min(self.max_scroll_back());
-                Vec::new()
             }
             Action::ScrollDown => {
                 self.scroll_back = self
                     .scroll_back
                     .min(self.max_scroll_back())
                     .saturating_sub(1);
-                Vec::new()
             }
             Action::ScrollPageUp => {
                 self.scroll_back = self
                     .scroll_back
                     .saturating_add(self.page_lines())
                     .min(self.max_scroll_back());
-                Vec::new()
             }
             Action::ScrollPageDown => {
                 self.scroll_back = self
                     .scroll_back
                     .min(self.max_scroll_back())
                     .saturating_sub(self.page_lines());
-                Vec::new()
             }
-            Action::ScrollTop => {
-                self.scroll_back = self.max_scroll_back();
-                Vec::new()
-            }
-            Action::ScrollBottom => {
-                self.scroll_back = 0;
-                Vec::new()
-            }
-            Action::FocusNext => {
-                self.focus = match self.focus {
-                    Focus::Sidebar => Focus::Conversation,
-                    Focus::Conversation => Focus::Prompt,
-                    Focus::Prompt => Focus::Sidebar,
-                };
-                Vec::new()
-            }
-            Action::NewChat => self.open_picker(PickerPurpose::NewChat),
-            Action::ChangeTarget => self.open_picker(PickerPurpose::ChangeTarget),
-            Action::RenameChat => {
-                self.open_rename();
-                Vec::new()
-            }
-            Action::TogglePin => {
-                self.toggle_pin();
-                Vec::new()
-            }
-            Action::DuplicateChat => {
-                self.duplicate_selected();
-                Vec::new()
-            }
-            Action::DeleteChat => {
-                self.confirm_delete();
-                Vec::new()
-            }
-            Action::ExportChat => match self.selected_chat_id() {
-                Some(chat_id) => vec![Effect::ExportChat { chat_id }],
-                None => {
-                    self.status = Some("No chat selected".to_string());
-                    Vec::new()
-                }
-            },
-            Action::Send => self.request_send(),
-            Action::PreviewRequest => self.preview_request(),
-            Action::InsertNewline => {
-                self.prompt.insert_newline();
-                self.needs_redraw = true;
-                Vec::new()
-            }
-            Action::StopSend => {
-                if let Some(conversation) = &self.conversation {
-                    self.generations.cancel(conversation.chat.id);
-                }
-                Vec::new()
-            }
-            Action::EditPrompt => vec![Effect::EditPrompt],
-            Action::EditParams => {
-                self.open_params_editor();
-                Vec::new()
-            }
-            Action::EditPromptFile => self.edit_prompt_file(),
-            Action::ChoosePromptFile => {
-                self.open_prompt_file_dialog();
-                Vec::new()
-            }
-            Action::ClearPromptFile => {
-                self.clear_prompt_file();
+            Action::ScrollTop => self.scroll_back = self.max_scroll_back(),
+            Action::ScrollBottom => self.scroll_back = 0,
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// Focus the sidebar's search box so typed characters filter the list.
+    fn focus_search(&mut self) -> Vec<Effect> {
+        self.focus = Focus::Sidebar;
+        self.search_focused = true;
+        Vec::new()
+    }
+
+    /// Start an export of the selected chat, or say why there is none.
+    fn export_selected(&mut self) -> Vec<Effect> {
+        match self.selected_chat_id() {
+            Some(chat_id) => vec![Effect::ExportChat { chat_id }],
+            None => {
+                self.set_status("No chat selected".to_string());
                 Vec::new()
             }
         }
+    }
+
+    /// Cancel the open chat's running reply.
+    fn stop_send(&mut self) -> Vec<Effect> {
+        if let Some(conversation) = &self.conversation {
+            self.generations.cancel(conversation.chat.id);
+        }
+        Vec::new()
     }
 
     /// The number of rows one page scroll moves: the visible conversation rows.

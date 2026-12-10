@@ -7,7 +7,7 @@ use crate::prompts;
 use crate::storage::{ChatId, NewChat};
 use crate::target::Target;
 
-use super::super::screens::model_picker::PickerPurpose;
+use super::super::screens::model_picker::{PickerPurpose, push_unique};
 use super::App;
 
 impl App {
@@ -141,13 +141,6 @@ pub(super) fn model_suggestions(config: &Config, configured: &BTreeSet<String>) 
         }
     }
     suggestions
-}
-
-/// Add `entry` when it is not present yet, keeping the first position.
-fn push_unique(entries: &mut Vec<String>, entry: String) {
-    if !entries.contains(&entry) {
-        entries.push(entry);
-    }
 }
 
 /// The first-run notice: the env vars a user can set to make a provider usable.

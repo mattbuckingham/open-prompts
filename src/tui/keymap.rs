@@ -14,13 +14,9 @@ pub(crate) fn action_for_key(key: KeyEvent, focus: Focus) -> Option<Action> {
     }
     match focus {
         Focus::Prompt => prompt_action(key),
-        Focus::Conversation => match key.code {
-            KeyCode::Delete => Some(Action::DeleteChat),
-            _ => scrolling_action(key),
-        },
-        // The sidebar handles arrows, Enter and typing before this module.
-        Focus::Sidebar if key.code == KeyCode::Delete => Some(Action::DeleteChat),
-        Focus::Sidebar => None,
+        Focus::Conversation => scrolling_action(key),
+        // The sidebar handles arrows, Enter, Esc and typing before this module.
+        Focus::Sidebar => sidebar_action(key),
     }
 }
 
@@ -45,21 +41,35 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('t' | 'T') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::EditParams)
         }
-        KeyCode::Char('p' | 'P') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            Some(Action::TogglePin)
-        }
-        KeyCode::Char('d' | 'D') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            Some(Action::DuplicateChat)
-        }
-        KeyCode::Char('x' | 'X') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            Some(Action::ExportChat)
+        KeyCode::Char('f' | 'F') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::FocusSearch)
         }
         KeyCode::Tab | KeyCode::BackTab => Some(Action::FocusNext),
         KeyCode::F(1) => Some(Action::ToggleHelp),
-        KeyCode::F(2) => Some(Action::RenameChat),
         KeyCode::F(4) => Some(Action::EditPrompt),
         KeyCode::F(5) => Some(Action::PreviewRequest),
         KeyCode::Esc => Some(Action::StopSend),
+        _ => None,
+    }
+}
+
+/// Single-letter chat-list commands (PRODUCT_SPEC F10).
+///
+/// The focused search box consumes typed letters before this module sees them,
+/// so these only act while the list itself has the keyboard.
+fn sidebar_action(key: KeyEvent) -> Option<Action> {
+    if key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+    {
+        return None;
+    }
+    match key.code {
+        KeyCode::Char('r' | 'R') => Some(Action::RenameChat),
+        KeyCode::Char('p' | 'P') => Some(Action::TogglePin),
+        KeyCode::Char('c' | 'C') => Some(Action::DuplicateChat),
+        KeyCode::Char('d' | 'D') => Some(Action::DeleteChat),
+        KeyCode::Char('x' | 'X') => Some(Action::ExportChat),
         _ => None,
     }
 }
@@ -202,38 +212,54 @@ mod tests {
             ),
             Some(Action::ChangeTarget)
         );
+    }
+
+    #[test]
+    fn ctrl_f_focuses_the_search_box() {
+        for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+            assert_eq!(
+                mapped(KeyCode::Char('f'), KeyModifiers::CONTROL, focus),
+                Some(Action::FocusSearch)
+            );
+        }
         assert_eq!(
             mapped(
-                KeyCode::Char('p'),
-                KeyModifiers::CONTROL,
-                Focus::Conversation
+                KeyCode::Char('F'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                Focus::Prompt
             ),
-            Some(Action::TogglePin)
+            Some(Action::FocusSearch)
         );
-        assert_eq!(
-            mapped(
-                KeyCode::Char('d'),
-                KeyModifiers::CONTROL,
-                Focus::Conversation
-            ),
-            Some(Action::DuplicateChat)
-        );
-        assert_eq!(
-            mapped(
-                KeyCode::Char('x'),
-                KeyModifiers::CONTROL,
-                Focus::Conversation
-            ),
-            Some(Action::ExportChat)
-        );
-        assert_eq!(
-            mapped(KeyCode::F(2), KeyModifiers::NONE, Focus::Conversation),
-            Some(Action::RenameChat)
-        );
-        assert_eq!(
-            mapped(KeyCode::Delete, KeyModifiers::NONE, Focus::Sidebar),
-            Some(Action::DeleteChat)
-        );
+    }
+
+    #[test]
+    fn chat_list_letters_are_mapped_only_in_the_sidebar() {
+        let cases = [
+            ('r', Action::RenameChat),
+            ('p', Action::TogglePin),
+            ('c', Action::DuplicateChat),
+            ('d', Action::DeleteChat),
+            ('x', Action::ExportChat),
+        ];
+        for (character, action) in cases {
+            assert_eq!(
+                mapped(KeyCode::Char(character), KeyModifiers::NONE, Focus::Sidebar),
+                Some(action)
+            );
+            // The conversation and prompt own their letters (T20 and typing).
+            assert_eq!(
+                mapped(
+                    KeyCode::Char(character),
+                    KeyModifiers::NONE,
+                    Focus::Conversation
+                ),
+                None
+            );
+            assert_eq!(
+                mapped(KeyCode::Char(character), KeyModifiers::NONE, Focus::Prompt),
+                None
+            );
+        }
     }
 
     #[test]
@@ -281,15 +307,22 @@ mod tests {
     }
 
     #[test]
-    fn delete_is_a_chat_command_only_outside_the_prompt() {
-        assert_eq!(
-            mapped(KeyCode::Delete, KeyModifiers::NONE, Focus::Prompt),
-            None
-        );
-        assert_eq!(
-            mapped(KeyCode::Delete, KeyModifiers::NONE, Focus::Conversation),
-            Some(Action::DeleteChat)
-        );
+    fn removed_chat_shortcuts_have_no_action() {
+        for (code, modifiers) in [
+            (KeyCode::F(2), KeyModifiers::NONE),
+            (KeyCode::Delete, KeyModifiers::NONE),
+            (KeyCode::Char('p'), KeyModifiers::CONTROL),
+            (KeyCode::Char('d'), KeyModifiers::CONTROL),
+            (KeyCode::Char('x'), KeyModifiers::CONTROL),
+        ] {
+            for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+                assert_eq!(
+                    mapped(code, modifiers, focus),
+                    None,
+                    "{code:?} in {focus:?}"
+                );
+            }
+        }
     }
 
     #[test]

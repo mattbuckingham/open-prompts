@@ -5,6 +5,7 @@
 
 use crate::storage::ChatId;
 
+use super::super::effects::Effect;
 use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::text_input::{TextInput, TextPurpose};
 use super::prompt_file::prompt_state;
@@ -143,16 +144,17 @@ impl App {
     }
 
     /// Open the rename dialog for the selected chat.
-    pub(super) fn open_rename(&mut self) {
+    pub(super) fn open_rename(&mut self) -> Vec<Effect> {
         let Some(chat) = self.chats.get(self.selected) else {
             self.status = Some("No chat selected".to_string());
-            return;
+            return Vec::new();
         };
         self.screen = Some(Screen::Text(TextInput::new(
             "Rename chat",
             &chat.title,
             TextPurpose::RenameChat,
         )));
+        Vec::new()
     }
 
     /// Apply text submitted by a dialog.
@@ -190,10 +192,10 @@ impl App {
     }
 
     /// Pin or unpin the selected chat.
-    pub(super) fn toggle_pin(&mut self) {
+    pub(super) fn toggle_pin(&mut self) -> Vec<Effect> {
         let Some(chat) = self.chats.get(self.selected) else {
             self.status = Some("No chat selected".to_string());
-            return;
+            return Vec::new();
         };
         let chat_id = chat.id;
         let pinned = !chat.pinned;
@@ -209,13 +211,14 @@ impl App {
             }
             Err(error) => self.status = Some(format!("Cannot pin the chat: {error}")),
         }
+        Vec::new()
     }
 
     /// Copy the selected chat's settings, without its history.
-    pub(super) fn duplicate_selected(&mut self) {
+    pub(super) fn duplicate_selected(&mut self) -> Vec<Effect> {
         let Some(chat_id) = self.selected_chat_id() else {
             self.status = Some("No chat selected".to_string());
-            return;
+            return Vec::new();
         };
         match self.store.duplicate_chat(chat_id, false) {
             Ok(Some(copy)) => {
@@ -227,13 +230,14 @@ impl App {
             Ok(None) => self.status = Some("That chat is gone".to_string()),
             Err(error) => self.status = Some(format!("Cannot duplicate the chat: {error}")),
         }
+        Vec::new()
     }
 
     /// Ask for confirmation before deleting the selected chat.
-    pub(super) fn confirm_delete(&mut self) {
+    pub(super) fn confirm_delete(&mut self) -> Vec<Effect> {
         let Some(chat) = self.chats.get(self.selected) else {
             self.status = Some("No chat selected".to_string());
-            return;
+            return Vec::new();
         };
         let chat_id = chat.id;
         let title = chat.title.clone();
@@ -241,14 +245,14 @@ impl App {
             Ok(messages) => messages.len(),
             Err(error) => {
                 self.status = Some(format!("Cannot read the chat: {error}"));
-                return;
+                return Vec::new();
             }
         };
         let exchanges = match self.store.list_exchanges(chat_id) {
             Ok(exchanges) => exchanges.len(),
             Err(error) => {
                 self.status = Some(format!("Cannot read the chat's exchanges: {error}"));
-                return;
+                return Vec::new();
             }
         };
         self.screen = Some(Screen::Confirm(Confirm::new(
@@ -258,6 +262,7 @@ impl App {
             ),
             ConfirmKind::DeleteChat(chat_id),
         )));
+        Vec::new()
     }
 
     /// Perform a confirmed destructive action.

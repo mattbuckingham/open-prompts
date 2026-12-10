@@ -61,16 +61,23 @@ fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line
 
     if message.status == MessageStatus::Error {
         for raw in message.content.trim_end_matches('\n').split('\n') {
-            for line in wrap_line(
-                Line::styled(raw.to_string(), Style::new().fg(Color::Red)),
+            for line in markdown::wrap_text(
+                Text::from(vec![Line::styled(
+                    raw.to_string(),
+                    Style::new().fg(Color::Red),
+                )]),
                 width,
-            ) {
+            )
+            .lines
+            {
                 lines.push(line);
             }
         }
     } else if app.raw_view() {
         for raw in message.content.trim_end_matches('\n').split('\n') {
-            for line in wrap_line(Line::raw(raw.to_string()), width) {
+            for line in
+                markdown::wrap_text(Text::from(vec![Line::raw(raw.to_string())]), width).lines
+            {
                 lines.push(line);
             }
         }
@@ -110,7 +117,9 @@ fn append_live(
         lines.push(Line::styled("…", dim()));
     } else if app.raw_view() {
         for raw in generation.text.trim_end_matches('\n').split('\n') {
-            for line in wrap_line(Line::raw(raw.to_string()), width) {
+            for line in
+                markdown::wrap_text(Text::from(vec![Line::raw(raw.to_string())]), width).lines
+            {
                 lines.push(line);
             }
         }
@@ -248,13 +257,6 @@ fn status_line(message: &Message) -> Option<Line<'static>> {
 fn max_scroll_back(total: usize, height: u16) -> u16 {
     let offset = total.saturating_sub(usize::from(height));
     u16::try_from(offset).unwrap_or(u16::MAX)
-}
-
-/// Split one styled line at `width` characters.
-fn wrap_line(line: Line<'static>, width: u16) -> Vec<Line<'static>> {
-    let width = usize::from(width.max(1));
-    let text = Text::from(vec![line]);
-    markdown::wrap_text(text, width as u16).lines
 }
 
 /// The dim style used for labels, chips and status lines.

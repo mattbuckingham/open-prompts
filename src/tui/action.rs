@@ -26,6 +26,8 @@ pub(crate) enum Action {
     ScrollBottom,
     /// Move focus between the chat list and the conversation.
     FocusNext,
+    /// Focus the sidebar's search box so typing filters the list.
+    FocusSearch,
     /// Create a chat with a target chosen in the picker.
     NewChat,
     /// Change the open chat's target.

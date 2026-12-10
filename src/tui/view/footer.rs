@@ -14,14 +14,19 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(format!(" {status}")).style(Style::new().fg(Color::Yellow)),
             area,
         ),
-        None => frame.render_widget(Paragraph::new(hints(app.focus())), area),
+        None => frame.render_widget(Paragraph::new(hints(app)), area),
     }
 }
 
 /// The hint line for the focused pane.
-fn hints(focus: Focus) -> &'static str {
-    match focus {
-        Focus::Sidebar => " Tab focus · Ctrl+N new · Ctrl+O target · Ctrl+Q quit · F1 help",
+fn hints(app: &App) -> &'static str {
+    match app.focus() {
+        Focus::Sidebar if app.search_focused() => {
+            " type to filter · ↑/↓ select · Enter open · Esc clear/leave · F1 help"
+        }
+        Focus::Sidebar => {
+            " Enter open · r rename · p pin · d delete · x export · Ctrl+F search · F1 help"
+        }
         Focus::Conversation => " ↑/↓ scroll · Tab to prompt · Ctrl+N new · Ctrl+Q quit · F1 help",
         Focus::Prompt => " Enter send · Shift+Enter newline · Tab focus · Ctrl+N new · F1 help",
     }
