@@ -3,8 +3,10 @@
 //! This module owns the terminal and drives `App::update` and `view::draw`. It
 //! must not build requests or touch SQLite outside the event loop.
 
+use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Stdout, Write};
 use std::panic;
+use std::path::Path;
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -207,26 +209,70 @@ fn enable_terminal_modes() -> io::Result<()> {
 /// Undo every terminal change made by [`enable_terminal_modes`].
 ///
 /// Only modes recorded as enabled are undone, so this is safe to call from both
-/// the normal exit path and the panic hook. Writes go to stderr because a panic
-/// can happen while the draw path holds the stdout lock.
+/// the normal exit path and the panic hook.
 fn restore_terminal() {
+    let mut writer = restore_writer(Path::new(terminal_device_path()));
+    restore_modes(&mut writer);
+}
+
+/// Where restore sequences are written.
+enum RestoreWriter {
+    /// The controlling terminal, independent of stdout and stderr redirection.
+    Terminal(File),
+    /// Fallback when the controlling terminal cannot be opened. `run` has
+    /// already checked that stdout is a terminal.
+    Stdout(Stdout),
+}
+
+impl Write for RestoreWriter {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        match self {
+            RestoreWriter::Terminal(file) => file.write(buffer),
+            RestoreWriter::Stdout(stdout) => stdout.write(buffer),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            RestoreWriter::Terminal(file) => file.flush(),
+            RestoreWriter::Stdout(stdout) => stdout.flush(),
+        }
+    }
+}
+
+/// The path of the controlling terminal on this platform.
+fn terminal_device_path() -> &'static str {
+    if cfg!(windows) { "CONOUT$" } else { "/dev/tty" }
+}
+
+/// Open `path` for restore writes, falling back to stdout.
+fn restore_writer(path: &Path) -> RestoreWriter {
+    match OpenOptions::new().write(true).open(path) {
+        Ok(file) => RestoreWriter::Terminal(file),
+        Err(_) => RestoreWriter::Stdout(io::stdout()),
+    }
+}
+
+/// Write the pending restore commands to `writer`.
+///
+/// The separate writer keeps the panic path from waiting on the stdout lock
+/// held by a draw, and keeps cleanup working when stderr is redirected.
+fn restore_modes<W: Write>(writer: &mut W) {
     if KEYBOARD_FLAGS_PUSHED.swap(false, Ordering::SeqCst) {
-        let _ = execute!(io::stderr(), PopKeyboardEnhancementFlags);
+        let _ = execute!(writer, PopKeyboardEnhancementFlags);
     }
     if BRACKETED_PASTE.swap(false, Ordering::SeqCst) {
-        let _ = execute!(io::stderr(), DisableBracketedPaste);
+        let _ = execute!(writer, DisableBracketedPaste);
     }
     if ALTERNATE_SCREEN.swap(false, Ordering::SeqCst) {
-        let _ = execute!(io::stderr(), LeaveAlternateScreen);
+        let _ = execute!(writer, LeaveAlternateScreen);
     }
     // Leave raw mode last: the exit sequences above should be written while the
     // terminal is still not line-processing them.
     if RAW_MODE.swap(false, Ordering::SeqCst) {
         let _ = disable_raw_mode();
     }
-    // Stderr is unbuffered in practice, but flush explicitly so a shutdown or
-    // panic path cannot drop the restore bytes.
-    let _ = io::stderr().flush();
+    let _ = writer.flush();
 }
 
 /// Restore the terminal before the previous panic hook prints the message.
@@ -279,6 +325,18 @@ mod tests {
             }
         }
         assert!(require_interactive(true, false).is_err());
+    }
+
+    #[test]
+    fn the_terminal_device_path_matches_the_platform() {
+        let expected = if cfg!(windows) { "CONOUT$" } else { "/dev/tty" };
+        assert_eq!(terminal_device_path(), expected);
+    }
+
+    #[test]
+    fn a_missing_terminal_device_falls_back_to_stdout() {
+        let writer = restore_writer(std::path::Path::new("/definitely/not/a/tty"));
+        assert!(matches!(writer, RestoreWriter::Stdout(_)));
     }
 
     #[test]
