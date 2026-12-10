@@ -55,11 +55,7 @@ panic = "unwind"      # keep unwind so the panic hook can restore the terminal
 unsafe_code = "forbid"
 
 [lints.clippy]
+# ARCHITECTURE §11 sets both to "warn"; CI promotes warnings to errors with
+# `-D warnings`, and test code deliberately avoids unwrap/expect.
 unwrap_used = "warn"
 expect_used = "warn"
-
-[lints.cargo]
-# `cargo::unused_dependencies` is Cargo's manifest lint (Cargo 1.100). Without
-# this line `cargo clippy` reports all 12 crates the skeleton does not use yet;
-# with it the report is empty. Later tasks start using the stack.
-unused_dependencies = "allow"

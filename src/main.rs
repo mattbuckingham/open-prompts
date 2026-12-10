@@ -21,6 +21,7 @@ mod wire;
 
 use clap::Parser;
 
-fn main() {
-    let _args = cli::Cli::parse();
+#[tokio::main]
+async fn main() {
+    let _ = cli::Cli::parse();
 }

@@ -15,7 +15,11 @@ fn version_flag_prints_the_package_version() {
         Err(error) => panic!("failed to run open-prompts: {error}"),
     };
 
-    assert!(output.status.success());
+    assert!(
+        output.status.success(),
+        "open-prompts --version failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
         format!("open-prompts {}", env!("CARGO_PKG_VERSION"))
