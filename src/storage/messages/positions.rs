@@ -1,0 +1,230 @@
+//! Message positions: counting, truncating and renumbering.
+//!
+//! A chat's positions must stay the contiguous 0, 1, 2, … sequence. This module
+//! owns the checks and the renumbering that keep that true.
+
+use rusqlite::{OptionalExtension, named_params, params};
+
+use super::MessageId;
+use crate::storage::{ChatId, Result, StorageError, Store, now_millis};
+
+impl Store {
+    /// Count the messages after `position`, used by the rewind confirmation.
+    pub fn count_after(&self, chat_id: ChatId, position: i64) -> Result<usize> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM messages WHERE chat_id = ?1 AND position > ?2",
+            params![chat_id, position],
+            |row| row.get(0),
+        )?;
+        usize::try_from(count).map_err(|_| StorageError::InvalidValue {
+            column: "count",
+            value: count.to_string(),
+        })
+    }
+
+    /// Delete every message after `position` and return how many were removed.
+    pub fn truncate_after(&mut self, chat_id: ChatId, position: i64) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let removed = tx.execute(
+            "DELETE FROM messages WHERE chat_id = ?1 AND position > ?2",
+            params![chat_id, position],
+        )?;
+        if removed > 0 {
+            tx.execute(
+                "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
+                params![chat_id, now_millis()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    /// The next free position in `chat_id`, after checking that its positions
+    /// are the contiguous 0, 1, 2, … sequence. `None` means the chat is empty.
+    fn contiguous_offset(&self, chat_id: ChatId) -> Result<Option<i64>> {
+        let stats: (i64, Option<i64>) = self.conn.query_row(
+            "SELECT COUNT(*), MAX(position) FROM messages WHERE chat_id = ?1",
+            [chat_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let Some(maximum) = stats.1 else {
+            return Ok(None);
+        };
+        let expected = match maximum.checked_add(1) {
+            Some(expected) => expected,
+            None => return Err(StorageError::NonContiguousPositions { chat_id }),
+        };
+        if maximum < 0 || stats.0 != expected {
+            return Err(StorageError::NonContiguousPositions { chat_id });
+        }
+        Ok(Some(expected))
+    }
+
+    /// Delete one message and renumber the messages after it.
+    ///
+    /// A chat whose stored positions are negative returns
+    /// [`StorageError::NonContiguousPositions`] before the transaction opens, so
+    /// nothing changes in the UI's live history.
+    pub fn delete_message(&mut self, id: MessageId) -> Result<bool> {
+        let found: Option<(ChatId, i64)> = self
+            .conn
+            .query_row(
+                "SELECT chat_id, position FROM messages WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((chat_id, position)) = found else {
+            return Ok(false);
+        };
+        let Some(offset) = self.contiguous_offset(chat_id)? else {
+            return Ok(false);
+        };
+        let maximum = offset - 1;
+
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
+        // Move the following rows above the old maximum first, then shift them
+        // back. A plain `position - 1` can collide with a row that has not
+        // moved yet under `UNIQUE (chat_id, position)`.
+        tx.execute(
+            "UPDATE messages SET position = position + :offset
+             WHERE chat_id = :chat_id AND position > :position",
+            named_params! {
+                ":chat_id": chat_id,
+                ":position": position,
+                ":offset": offset,
+            },
+        )?;
+        tx.execute(
+            "UPDATE messages SET position = position - :offset - 1
+             WHERE chat_id = :chat_id AND position > :maximum",
+            named_params! {
+                ":chat_id": chat_id,
+                ":maximum": maximum,
+                ":offset": offset,
+            },
+        )?;
+        tx.execute(
+            "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
+            params![chat_id, now_millis()],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::storage::NewMessage;
+    use crate::storage::messages::test_support::new_chat;
+
+    use super::*;
+
+    #[test]
+    fn positions_stay_contiguous_after_truncate_and_delete() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Positions")?;
+        for text in ["one", "two", "three"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        let messages = store.messages(chat)?;
+        assert_eq!(
+            messages.iter().map(|m| m.position).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+
+        assert_eq!(store.count_after(chat, 0)?, 2);
+        assert_eq!(store.truncate_after(chat, 0)?, 2);
+        assert_eq!(store.truncate_after(chat, 0)?, 0);
+        store.append_message(chat, &NewMessage::user("new".to_string()))?;
+        let messages = store.messages(chat)?;
+        assert_eq!(
+            messages.iter().map(|m| m.position).collect::<Vec<_>>(),
+            vec![0, 1]
+        );
+
+        assert!(store.delete_message(messages[0].id)?);
+        assert!(!store.delete_message(messages[0].id)?);
+        let messages = store.messages(chat)?;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].position, 0);
+        assert_eq!(messages[0].content, "new");
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_a_middle_message_renumbers_without_collisions() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Middle")?;
+        for text in ["a", "b", "c", "d"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        let messages = store.messages(chat)?;
+        assert!(store.delete_message(messages[1].id)?);
+
+        let messages = store.messages(chat)?;
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a", "c", "d"]
+        );
+        assert_eq!(
+            messages.iter().map(|m| m.position).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_from_negative_positions_is_refused() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Negative")?;
+        for text in ["a", "b", "c"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        store.conn.execute(
+            "UPDATE messages SET position = position - 3 WHERE chat_id = ?1",
+            [chat],
+        )?;
+
+        let messages = store.messages(chat)?;
+        let error = match store.delete_message(messages[1].id) {
+            Ok(_) => panic!("negative positions should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::NonContiguousPositions { chat_id } if chat_id == chat),
+            "unexpected error: {error}"
+        );
+        assert_eq!(store.messages(chat)?.len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_from_gapped_history_is_refused() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Gapped")?;
+        for text in ["a", "b", "c"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        store.conn.execute(
+            "UPDATE messages SET position = 5 WHERE chat_id = ?1 AND position = 1",
+            [chat],
+        )?;
+
+        let messages = store.messages(chat)?;
+        let error = match store.delete_message(messages[0].id) {
+            Ok(_) => panic!("a gapped history should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::NonContiguousPositions { chat_id } if chat_id == chat),
+            "unexpected error: {error}"
+        );
+        assert_eq!(store.messages(chat)?.len(), 3);
+        Ok(())
+    }
+}

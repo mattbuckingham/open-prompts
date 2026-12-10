@@ -15,11 +15,11 @@ pub struct Paths {
     /// Configuration directory; `config.toml` lives here unless overridden.
     pub config_dir: PathBuf,
     /// Data directory holding `chats.db` and the attachment store.
-    #[allow(dead_code)] // Read by storage (T3); remove the allow then.
+    #[allow(dead_code)] // Read when the engine opens the store (T9); remove then.
     pub data_dir: PathBuf,
     /// State directory for data that is useful between runs but never precious.
     /// On Windows this is `<data_dir>/state`.
-    #[allow(dead_code)] // Read by the TUI (T12); remove the allow then.
+    #[allow(dead_code)] // Read by the TUI's session state (T13); remove then.
     pub state_dir: PathBuf,
     /// `OPEN_PROMPTS_CONFIG` when it is set and non-empty.
     config_file_override: Option<PathBuf>,
