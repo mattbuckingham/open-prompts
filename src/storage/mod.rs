@@ -9,6 +9,7 @@
 //! owns the store, never inside an async task. Consumers that are already in a
 //! tokio task must move the call behind `spawn_blocking`.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -207,35 +208,48 @@ impl Store {
 
     /// Delete attachment rows and files that no message references.
     ///
-    /// Files that another message still uses are kept. Rows are committed
-    /// before files are removed, so a crash cannot leave a row pointing at a
-    /// missing file. A file that cannot be deleted afterwards is counted in
-    /// [`VacuumReport::failed_files`] and stays on disk as an orphan: its row is
-    /// already gone, so a later vacuum has nothing to find it by. A file that is
-    /// already missing is not an error.
+    /// Unreferenced rows are deleted first, then the attachments directory is
+    /// reconciled: any `<64 hex>.<ext>` file that no remaining row names is
+    /// removed. Reconcile-by-scan means a crash between the two steps leaves
+    /// files that the next vacuum still finds, not unrecoverable garbage.
+    /// Files that another message uses are kept. A file that cannot be removed
+    /// is counted in [`VacuumReport::failed_files`]; a file that is already
+    /// missing is not an error.
     ///
     /// This method does blocking file I/O on top of SQLite work, so callers must
     /// run it outside the async runtime (or behind `spawn_blocking`).
     pub fn vacuum_attachments(&mut self) -> Result<VacuumReport> {
         let orphans = self.unreferenced_attachments()?;
-        if orphans.is_empty() {
-            return Ok(VacuumReport::default());
+        let mut report = VacuumReport::default();
+        if !orphans.is_empty() {
+            let tx = self.conn.transaction()?;
+            for (sha256, _) in &orphans {
+                tx.execute("DELETE FROM attachments WHERE sha256 = ?1", [sha256])?;
+            }
+            tx.commit()?;
+            report.removed_rows = orphans.len();
         }
 
-        let tx = self.conn.transaction()?;
-        for (sha256, _) in &orphans {
-            tx.execute("DELETE FROM attachments WHERE sha256 = ?1", [sha256])?;
-        }
-        tx.commit()?;
-
-        let mut report = VacuumReport {
-            removed_rows: orphans.len(),
-            ..VacuumReport::default()
-        };
         if let Some(dir) = &self.attachments_dir {
-            for (sha256, ext) in &orphans {
-                let path = dir.join(format!("{sha256}.{ext}"));
-                match std::fs::remove_file(path) {
+            let known = self.attachment_file_names()?;
+            let entries = match std::fs::read_dir(dir) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(report),
+                Err(error) => return Err(StorageError::Io(error)),
+            };
+            for entry in entries {
+                let entry = entry?;
+                if !entry.file_type()?.is_file() {
+                    continue;
+                }
+                let name = match entry.file_name().to_str() {
+                    Some(name) => name.to_string(),
+                    None => continue,
+                };
+                if !is_attachment_file(&name) || known.contains(&name) {
+                    continue;
+                }
+                match std::fs::remove_file(entry.path()) {
                     Ok(()) => report.removed_files += 1,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(_) => report.failed_files += 1,
@@ -243,6 +257,23 @@ impl Store {
             }
         }
         Ok(report)
+    }
+
+    /// The `<sha256>.<ext>` names that attachment rows still reference.
+    fn attachment_file_names(&self) -> Result<HashSet<String>> {
+        let mut statement = self.conn.prepare("SELECT sha256, ext FROM attachments")?;
+        let rows = statement.query_map([], |row| {
+            Ok(format!(
+                "{}.{}",
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?
+            ))
+        })?;
+        let mut names = HashSet::new();
+        for row in rows {
+            names.insert(row?);
+        }
+        Ok(names)
     }
 
     /// Attachment `(sha256, ext)` pairs that no message references.
@@ -261,10 +292,26 @@ impl Store {
     }
 }
 
+/// Whether a filename is an app-owned `<64 lowercase hex>.<ext>` attachment.
+fn is_attachment_file(name: &str) -> bool {
+    match name.split_once('.') {
+        Some((sha256, ext)) => {
+            sha256.len() == 64
+                && !ext.is_empty()
+                && sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        }
+        None => false,
+    }
+}
+
 /// The current time in unix milliseconds.
 pub(crate) fn now_millis() -> i64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(elapsed) => elapsed.as_millis() as i64,
+        // The clock is far enough in the future that ordering by this value no
+        // longer matters; saturate instead of wrapping negative.
+        Ok(elapsed) => i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX),
         // The clock is before 1970; ordering still works, so use the epoch.
         Err(_) => 0,
     }
@@ -442,6 +489,7 @@ mod tests {
         fs::create_dir(&attachments)?;
         fs::write(attachments.join(format!("{}.png", "a".repeat(64))), b"one")?;
         fs::write(attachments.join(format!("{}.png", "b".repeat(64))), b"two")?;
+        fs::write(attachments.join(format!("{}.png", "d".repeat(64))), b"lost")?;
         store.link_attachment(message, 0, &"a".repeat(64), "kept.png")?;
 
         let report = store.vacuum_attachments()?;
@@ -449,12 +497,13 @@ mod tests {
             report,
             VacuumReport {
                 removed_rows: 2,
-                removed_files: 1,
+                removed_files: 2,
                 failed_files: 0
             }
         );
         assert!(attachments.join(format!("{}.png", "a".repeat(64))).exists());
         assert!(!attachments.join(format!("{}.png", "b".repeat(64))).exists());
+        assert!(!attachments.join(format!("{}.png", "d".repeat(64))).exists());
         let rows: i64 = store
             .conn
             .query_row("SELECT COUNT(*) FROM attachments", [], |row| row.get(0))?;
