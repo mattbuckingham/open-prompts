@@ -109,13 +109,20 @@ async fn run_live(name: &str, image: bool) -> Result<(), Box<dyn Error>> {
     };
     let wire = assemble_request(&config, &store, &chat, Some(&draft))?;
     let body = wire.body_for_sending(&attachments)?;
+    let secret = provider.resolved_api_key();
 
     println!("\n=== {name} {} request ===", kind(image));
     println!("{} {}", wire.method, wire.url);
     for (header, value) in &wire.masked().headers {
         println!("{header}: {value}");
     }
-    println!("{}", serde_json::to_string_pretty(&wire.body)?);
+    println!(
+        "{}",
+        redact(
+            &serde_json::to_string_pretty(&wire.body)?,
+            secret.as_deref()
+        )
+    );
 
     let (events, mut receiver) = mpsc::unbounded_channel();
     let outcome = send(
@@ -135,13 +142,24 @@ async fn run_live(name: &str, image: bool) -> Result<(), Box<dyn Error>> {
 
     println!("=== {name} {} response ===", kind(image));
     println!("status: {:?}", outcome.status_code);
-    println!("result: {:?}", outcome.result);
+    println!(
+        "result: {}",
+        redact(&format!("{:?}", outcome.result), secret.as_deref())
+    );
     println!("stop reason: {:?}", outcome.finished.stop_reason);
     println!("usage: {:?}", outcome.finished.usage);
     println!("stream events: {events_received}");
-    println!("reply:\n{}", outcome.finished.text);
-    println!("=== {name} raw response ===");
-    println!("{}", outcome.response_raw);
+    println!(
+        "reply:\n{}",
+        redact(&outcome.finished.text, secret.as_deref())
+    );
+    if matches!(outcome.result, SendResult::Completed) {
+        println!("=== {name} raw response ===");
+        println!("{}", redact(&outcome.response_raw, secret.as_deref()));
+    } else {
+        // An error body is provider-authored; do not dump it unasked.
+        println!("raw response omitted: the request did not complete");
+    }
 
     if !matches!(outcome.result, SendResult::Completed) {
         return Err(format!("{name} {} request did not complete", kind(image)).into());
@@ -199,6 +217,14 @@ fn hex_sha256(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// Replace a known credential so a provider that echoes it cannot print it.
+fn redact(text: &str, secret: Option<&str>) -> String {
+    match secret {
+        Some(secret) if !secret.is_empty() => text.replace(secret, "$API_KEY"),
+        _ => text.to_string(),
+    }
 }
 
 /// `text` or `image`, for output labels.

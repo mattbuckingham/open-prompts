@@ -7,19 +7,31 @@
 
 #![forbid(unsafe_code)]
 
+/// Image import, signature sniffing and byte loading.
 pub mod attachments;
+/// Command-line parsing and subcommands.
 pub mod cli;
+/// Configuration types, built-in defaults and loading.
 pub mod config;
+/// Request assembly and HTTP sending.
 pub mod engine;
+/// Per-chat streaming tasks and their registry.
 pub mod generation;
+/// Config, data and state directories.
 pub mod paths;
+/// System prompt files.
 pub mod prompts;
+/// Provider adapters and neutral stream types.
 pub mod providers;
+/// Server-sent event parsing.
 pub mod sse;
+/// SQLite storage.
 pub mod storage;
+/// `provider:model` target parsing.
 pub mod target;
 // The TUI keeps its internals crate-private; only the entry point is public.
 mod tui;
+/// Request masking, attachment expansion and curl export.
 pub mod wire;
 
 /// Run the terminal interface until the user quits.
