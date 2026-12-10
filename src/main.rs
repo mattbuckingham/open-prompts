@@ -19,10 +19,13 @@ mod generation;
 mod paths;
 #[allow(dead_code)]
 mod prompts;
+// The adapters are used by the engine (T9) and the provider tasks (T6–T8);
+// until then nothing in the binary calls them.
+#[allow(dead_code)]
 mod providers;
 // The SSE parser is used by the engine (T9) and by the provider accumulators
-// (T6–T8); nothing in the binary calls it yet. Keep the allow scoped to this
-// module even if a follow-up task slips.
+// (T6–T8), but the parser itself has no caller in the binary until the engine
+// lands. Keep the allow scoped to this module even if a follow-up task slips.
 #[allow(dead_code)]
 mod sse;
 // The storage API is used by the engine (T9), generations (T10) and the TUI
