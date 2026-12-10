@@ -16,7 +16,7 @@ pub(crate) fn action_for_key(key: KeyEvent, focus: Focus) -> Option<Action> {
         Focus::Prompt => prompt_action(key),
         Focus::Conversation => scrolling_action(key),
         // The chip row handles its arrows, Delete and Esc before this module.
-        Focus::Attachments => None,
+        Focus::Attachments => attachment_action(key),
         // The sidebar handles arrows, Enter, Esc and typing before this module.
         Focus::Sidebar => sidebar_action(key),
     }
@@ -113,6 +113,20 @@ fn prompt_action(key: KeyEvent) -> Option<Action> {
     None
 }
 
+/// Keys the chip row owns beyond its arrows, Delete and Esc.
+fn attachment_action(key: KeyEvent) -> Option<Action> {
+    if key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+    {
+        return None;
+    }
+    match key.code {
+        KeyCode::Char('o' | 'O') => Some(Action::OpenImage),
+        _ => None,
+    }
+}
+
 /// Keys that scroll or select when the conversation has focus.
 ///
 /// Up and Down select messages (PRODUCT_SPEC F8); paging and Home/End still
@@ -129,6 +143,7 @@ fn scrolling_action(key: KeyEvent) -> Option<Action> {
             KeyCode::Char('r' | 'R') => return Some(Action::RegenerateMessage),
             KeyCode::Char('d' | 'D') => return Some(Action::DeleteMessage),
             KeyCode::Char('y' | 'Y') => return Some(Action::CopyMessage),
+            KeyCode::Char('o' | 'O') => return Some(Action::OpenImage),
             KeyCode::Char('l' | 'L') => return Some(Action::ShowMessageExchange),
             _ => {}
         }
@@ -215,6 +230,7 @@ mod tests {
             (KeyCode::Char('r'), Action::RegenerateMessage),
             (KeyCode::Char('d'), Action::DeleteMessage),
             (KeyCode::Char('y'), Action::CopyMessage),
+            (KeyCode::Char('o'), Action::OpenImage),
             (KeyCode::Char('l'), Action::ShowMessageExchange),
         ];
         for (code, action) in cases {
@@ -239,6 +255,29 @@ mod tests {
                 Some(Action::SelectNextMessage)
             );
         }
+    }
+
+    #[test]
+    fn o_opens_an_image_in_the_conversation_or_the_chip_row() {
+        for focus in [Focus::Conversation, Focus::Attachments] {
+            assert_eq!(
+                mapped(KeyCode::Char('o'), KeyModifiers::NONE, focus),
+                Some(Action::OpenImage)
+            );
+        }
+        // The prompt needs `o` for typing, and Ctrl+O still changes the model.
+        assert_eq!(
+            mapped(KeyCode::Char('o'), KeyModifiers::NONE, Focus::Prompt),
+            None
+        );
+        assert_eq!(
+            mapped(
+                KeyCode::Char('o'),
+                KeyModifiers::CONTROL,
+                Focus::Conversation
+            ),
+            Some(Action::ChangeTarget)
+        );
     }
 
     #[test]

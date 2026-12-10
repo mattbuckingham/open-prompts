@@ -453,6 +453,7 @@ impl App {
             Action::RegenerateMessage => self.regenerate_selected_message(),
             Action::DeleteMessage => self.delete_selected_message(),
             Action::CopyMessage => self.copy_selected_message(),
+            Action::OpenImage => self.open_selected_image(),
             Action::ShowMessageExchange => self.show_selected_exchange(),
             Action::NewChat => self.open_picker(PickerPurpose::NewChat),
             Action::ChangeTarget => self.open_picker(PickerPurpose::ChangeTarget),

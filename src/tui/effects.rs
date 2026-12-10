@@ -53,6 +53,11 @@ pub(crate) enum Effect {
         /// The text to put on the clipboard.
         text: String,
     },
+    /// Show an image with the system viewer.
+    OpenImage {
+        /// The stored attachment file to open.
+        path: PathBuf,
+    },
     /// Suspend the terminal and edit the prompt in `$VISUAL`/`$EDITOR`.
     EditPrompt,
     /// Suspend the terminal and edit this system prompt file in the editor.
@@ -81,6 +86,7 @@ pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
             Effect::ListModels { provider } => start_model_list(app, context, provider),
             Effect::Send => start_send(app, context),
             Effect::CopyToClipboard { text } => copy_to_clipboard(app, &text),
+            Effect::OpenImage { path } => open_image(app, &path),
             Effect::EditPrompt => edit_prompt(app),
             Effect::EditPromptFile { path } => edit_prompt_file(app, &path),
         }
@@ -118,6 +124,14 @@ fn copy_to_clipboard(app: &mut App, text: &str) {
     match super::clipboard::copy(text) {
         Ok(()) => app.set_status("Copied to the clipboard".to_string()),
         Err(error) => app.set_status(format!("Cannot copy: {error}")),
+    }
+}
+
+/// Hand an image to the system viewer without waiting for the viewer.
+fn open_image(app: &mut App, path: &Path) {
+    match open::that_detached(path) {
+        Ok(()) => app.set_status(format!("Opened {}", path.display())),
+        Err(error) => app.set_status(format!("Cannot open the image: {error}")),
     }
 }
 

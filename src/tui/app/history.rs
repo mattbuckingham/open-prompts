@@ -90,9 +90,13 @@ impl App {
             position: message.position,
             role: message.role,
         });
-        // Restoring a message's own images is deferred; until then, never let
-        // chips from the previous prompt attach to an edit.
-        self.clear_pending_images();
+        // A user message comes back with its own images; an assistant reply
+        // never carries chips. Chips from the previous prompt are dropped.
+        if message.role == Role::User {
+            self.restore_images(&message.attachments);
+        } else {
+            self.clear_pending_images();
+        }
         self.set_prompt(&message.content);
         let title = match message.role {
             Role::User => " Editing message ",
