@@ -288,12 +288,13 @@ fn sha256_hex(data: &[u8]) -> String {
     text
 }
 
-/// Write the file only if it does not exist yet, atomically.
+/// Write the file only if it does not exist yet.
 ///
-/// `rename` replaces an existing target on Unix. On Windows it fails when the
-/// target exists, so a concurrent import of the same bytes is accepted through
-/// the recovery branch below rather than treated as an error. An existing entry
-/// is only accepted when it is a regular file holding exactly the expected bytes.
+/// The bytes go to a temporary sibling first and are then hard-linked into the
+/// content-addressed name. A hard link never replaces an existing entry, so the
+/// store cannot silently overwrite a file that appears after the check. An
+/// existing entry is accepted only when it is a regular file holding exactly the
+/// expected bytes.
 fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
     match compare_entry(path, data) {
         Ok(ExistingEntry::SameBytes) => return Ok(()),
@@ -316,25 +317,19 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
         }
     }
     let temporary = temporary_sibling(path)?;
-    let result = fs::write(&temporary, data).and_then(|()| fs::rename(&temporary, path));
+    let result = fs::write(&temporary, data).and_then(|()| fs::hard_link(&temporary, path));
+    let _ = fs::remove_file(&temporary);
     match result {
         Ok(()) => Ok(()),
-        Err(source) => {
-            let _ = fs::remove_file(&temporary);
-            recovery_after_rename(path, data, source)
-        }
+        Err(source) => recovery_after_link(path, data, source),
     }
 }
 
-/// Decide what a failed rename means.
+/// Decide what a failed link means.
 ///
-/// Windows refuses to replace an existing target, so a concurrent import of the
-/// same bytes is recoverable. Every other failure is a real write error.
-fn recovery_after_rename(
-    path: &Path,
-    data: &[u8],
-    source: io::Error,
-) -> Result<(), AttachmentError> {
+/// Another process may have won the race with the same bytes. Every other
+/// failure is a real write error.
+fn recovery_after_link(path: &Path, data: &[u8], source: io::Error) -> Result<(), AttachmentError> {
     let recoverable = matches!(
         source.kind(),
         io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
@@ -639,7 +634,7 @@ mod tests {
         let stored = directory.path().join("stored.png");
         fs::write(&stored, &data)?;
 
-        recovery_after_rename(
+        recovery_after_link(
             &stored,
             &data,
             io::Error::from(io::ErrorKind::AlreadyExists),
@@ -648,13 +643,13 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_error_with_different_bytes_is_not_masked() -> Result<(), Box<dyn Error>> {
+    fn a_link_error_with_different_bytes_is_not_masked() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
         let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
         fs::write(&stored, b"other")?;
 
-        let error = match recovery_after_rename(
+        let error = match recovery_after_link(
             &stored,
             &data,
             io::Error::from(io::ErrorKind::AlreadyExists),
@@ -671,17 +666,17 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_error_with_unrelated_kind_is_not_masked() -> Result<(), Box<dyn Error>> {
+    fn a_link_error_with_unrelated_kind_is_not_masked() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
         let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
         fs::write(&stored, &data)?;
 
-        let error =
-            match recovery_after_rename(&stored, &data, io::Error::from(io::ErrorKind::Other)) {
-                Ok(()) => panic!("an unrelated rename error should surface"),
-                Err(error) => error,
-            };
+        let error = match recovery_after_link(&stored, &data, io::Error::from(io::ErrorKind::Other))
+        {
+            Ok(()) => panic!("an unrelated link error should surface"),
+            Err(error) => error,
+        };
         assert!(
             matches!(error, AttachmentError::Write { .. }),
             "unexpected error: {error}"
