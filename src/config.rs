@@ -1,3 +1,1214 @@
 //! Configuration types, built-in provider defaults and TOML loading/merging.
 //!
 //! This module must not perform HTTP, touch SQLite or render anything.
+
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+use thiserror::Error;
+
+use crate::target::{Target, TargetError};
+
+/// Built-in defaults live in `docs/PROVIDERS.md`; keep this module in step with it.
+const SUGGESTED_ANTHROPIC_MODELS: &[&str] = &[
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+    "claude-fable-5-2",
+];
+const SUGGESTED_OPENAI_MODELS: &[&str] = &["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"];
+const SUGGESTED_GEMINI_MODELS: &[&str] = &[
+    "gemini-4-argon",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-pro-preview",
+];
+
+/// Provider wire dialects the app knows how to speak.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderType {
+    /// Anthropic Messages API.
+    Anthropic,
+    /// OpenAI Chat Completions and every compatible server.
+    OpenAi,
+    /// Google Gemini API.
+    Gemini,
+}
+
+impl ProviderType {
+    /// Parse the TOML `type` value. `None` means no adapter exists for it.
+    pub fn parse(name: &str) -> Option<ProviderType> {
+        match name {
+            "anthropic" => Some(ProviderType::Anthropic),
+            "openai" => Some(ProviderType::OpenAi),
+            "gemini" => Some(ProviderType::Gemini),
+            _ => None,
+        }
+    }
+}
+
+/// One configured provider endpoint.
+#[allow(dead_code)] // Most fields are read by the engine (T9), CLI (T11) and TUI (T12).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderConfig {
+    /// Name used in targets and in the `[providers.<name>]` table.
+    pub name: String,
+    /// Which adapter speaks to this endpoint.
+    pub provider_type: ProviderType,
+    /// Key written in the config file; prefer [`Self::api_key_env`].
+    pub api_key: Option<String>,
+    /// Environment variable holding the key; wins over `api_key`.
+    pub api_key_env: Option<String>,
+    /// Endpoint base; each adapter appends its API path.
+    pub base_url: String,
+    /// Model used for new chats on this provider.
+    pub default_model: Option<String>,
+    /// Model suggestions for the picker; live lists are added to them.
+    pub models: Vec<String>,
+    /// Params copied into a new chat on this provider.
+    pub default_params: Map<String, Value>,
+    /// Headers sent on every request to this provider.
+    pub headers: BTreeMap<String, String>,
+    /// Role of the system message for OpenAI-compatible providers.
+    pub system_role: String,
+    /// A local endpoint counts as configured without a key.
+    pub local: bool,
+    /// Disabled providers are hidden from the picker and never ready.
+    pub enabled: bool,
+}
+
+#[allow(dead_code)] // Consumed by the engine (T9) and the TUI (T11, T12).
+impl ProviderConfig {
+    /// The API key: the env var named in `api_key_env` wins over `api_key`;
+    /// Gemini also accepts `GOOGLE_API_KEY` when neither is set.
+    pub fn resolved_api_key(&self) -> Option<String> {
+        self.resolved_api_key_from(&|name| std::env::var(name).ok())
+    }
+
+    /// Whether requests can be made: enabled, and either local or keyed.
+    pub fn is_configured(&self) -> bool {
+        self.is_configured_from(&|name| std::env::var(name).ok())
+    }
+
+    fn resolved_api_key_from(&self, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+        let from_env = self.api_key_env.as_deref().and_then(env);
+        if let Some(key) = non_empty(from_env) {
+            return Some(key);
+        }
+        if let Some(key) = non_empty(self.api_key.clone()) {
+            return Some(key);
+        }
+        if self.provider_type == ProviderType::Gemini
+            && let Some(key) = non_empty(env("GOOGLE_API_KEY"))
+        {
+            return Some(key);
+        }
+        None
+    }
+
+    fn is_configured_from(&self, env: &dyn Fn(&str) -> Option<String>) -> bool {
+        self.enabled && (self.local || self.resolved_api_key_from(env).is_some())
+    }
+}
+
+/// Global settings, with path defaults derived from the config directory.
+#[allow(dead_code)] // Most fields are read by the TUI (T11, T12, T22).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    /// Target given to new chats when the model picker opens.
+    pub default_target: String,
+    /// Directory holding system prompt files.
+    pub prompts_dir: PathBuf,
+    /// File copied when a chat gets a new prompt file.
+    pub default_prompt_file: PathBuf,
+    /// Show the request preview before sending.
+    pub preview_before_send: bool,
+    /// Keep raw response text in the exchange log.
+    pub log_bodies: bool,
+    /// Warn before attaching an image larger than this.
+    pub image_warn_bytes: u64,
+    /// `dark` or `light`.
+    pub theme: String,
+}
+
+impl Settings {
+    /// Defaults for a configuration living in `config_dir`.
+    pub fn with_defaults(config_dir: &Path) -> Settings {
+        let prompts_dir = config_dir.join("prompts");
+        Settings {
+            default_target: "anthropic:claude-opus-5-5".to_string(),
+            default_prompt_file: prompts_dir.join("default.md"),
+            prompts_dir,
+            preview_before_send: false,
+            log_bodies: true,
+            image_warn_bytes: 5_000_000,
+            theme: "dark".to_string(),
+        }
+    }
+}
+
+/// The whole loaded configuration: providers by name plus global settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    /// Providers keyed by the name used in targets.
+    pub providers: BTreeMap<String, ProviderConfig>,
+    /// Global settings.
+    pub settings: Settings,
+}
+
+impl Config {
+    /// Built-in defaults: the four providers from PRODUCT_SPEC §F1 and no user file.
+    pub fn with_defaults(config_dir: &Path) -> Config {
+        Config {
+            providers: builtin_providers(),
+            settings: Settings::with_defaults(config_dir),
+        }
+    }
+
+    /// Read `path`. A missing file means built-in defaults, never an error.
+    pub fn load(path: &Path) -> Result<Config, ConfigError> {
+        let config_dir = config_dir_of(path);
+        match fs::read_to_string(path) {
+            Ok(text) => Config::from_toml(&text, &config_dir),
+            Err(source) if source.kind() == io::ErrorKind::NotFound => {
+                Ok(Config::with_defaults(&config_dir))
+            }
+            Err(source) => Err(ConfigError::Read {
+                path: path.to_path_buf(),
+                source,
+            }),
+        }
+    }
+
+    /// Merge a TOML document over the built-in defaults.
+    ///
+    /// Built-in providers keep every field the document omits; providers the
+    /// document adds need `type` and `base_url`. `default_params` and `headers`
+    /// merge one level deep; every other field replaces its default.
+    pub fn from_toml(text: &str, config_dir: &Path) -> Result<Config, ConfigError> {
+        let document = text.parse::<toml::Table>().map_err(ConfigError::Toml)?;
+        let mut config = Config::with_defaults(config_dir);
+
+        if let Some(settings) = document.get("settings") {
+            let table = settings.as_table().ok_or(ConfigError::SettingsNotTable)?;
+            config.settings = settings_with(&config.settings, table)?;
+        }
+
+        if let Some(providers) = document.get("providers") {
+            let table = providers.as_table().ok_or(ConfigError::ProvidersNotTable)?;
+            for (name, value) in table {
+                let fields = value
+                    .as_table()
+                    .ok_or_else(|| ConfigError::ProviderNotTable {
+                        provider: name.clone(),
+                    })?;
+                let provider = provider_from(name, fields, config.providers.get(name))?;
+                config.providers.insert(name.clone(), provider);
+            }
+        }
+
+        Target::parse(&config.settings.default_target)
+            .map_err(ConfigError::InvalidDefaultTarget)?;
+
+        Ok(config)
+    }
+}
+
+/// Why a configuration file could not be loaded or written.
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    /// A provider names a `type` the app has no adapter for.
+    #[error("provider `{provider}` has unknown type `{type_name}`")]
+    UnknownType {
+        /// The provider being configured.
+        provider: String,
+        /// The unsupported type value.
+        type_name: String,
+    },
+    /// A provider the document adds does not say which adapter to use.
+    #[error("provider `{provider}` has no `type`")]
+    MissingType {
+        /// The provider being configured.
+        provider: String,
+    },
+    /// A provider the document adds has no endpoint.
+    #[error("provider `{provider}` has no `base_url`")]
+    MissingBaseUrl {
+        /// The provider being configured.
+        provider: String,
+    },
+    /// A field holds a value of the wrong TOML type.
+    #[error("{context}: {problem}")]
+    InvalidField {
+        /// Where the field lives, e.g. ``provider `anthropic`, field `models` ``.
+        context: String,
+        /// What the value should have been.
+        problem: String,
+    },
+    /// The `settings` key is not a table.
+    #[error("`settings` must be a table")]
+    SettingsNotTable,
+    /// The `providers` key is not a table.
+    #[error("`providers` must be a table")]
+    ProvidersNotTable,
+    /// One entry under `providers` is not a table.
+    #[error("provider `{provider}` must be a table")]
+    ProviderNotTable {
+        /// The provider whose entry is malformed.
+        provider: String,
+    },
+    /// `settings.default_target` is not `provider:model`.
+    #[error("`default_target` is not a valid target: {0}")]
+    InvalidDefaultTarget(TargetError),
+    /// The document is not valid TOML.
+    #[error("invalid TOML: {0}")]
+    Toml(toml::de::Error),
+    /// The file could not be read.
+    #[error("failed to read {path}: {source}")]
+    Read {
+        /// The file being read.
+        path: PathBuf,
+        /// The underlying I/O error.
+        source: io::Error,
+    },
+    /// `init` found an existing config file and was not forced to replace it.
+    #[error("{path} already exists (use --force to overwrite)")]
+    Exists {
+        /// The config file that was left alone.
+        path: PathBuf,
+    },
+    /// A file could not be written.
+    #[error("failed to write {path}: {source}")]
+    Write {
+        /// The file being written.
+        path: PathBuf,
+        /// The underlying I/O error.
+        source: io::Error,
+    },
+}
+
+/// The built-in providers from `docs/PROVIDERS.md`.
+fn builtin_providers() -> BTreeMap<String, ProviderConfig> {
+    let mut providers = BTreeMap::new();
+
+    providers.insert(
+        "anthropic".to_string(),
+        ProviderConfig {
+            name: "anthropic".to_string(),
+            provider_type: ProviderType::Anthropic,
+            api_key: None,
+            api_key_env: Some("ANTHROPIC_API_KEY".to_string()),
+            base_url: "https://api.anthropic.com".to_string(),
+            default_model: Some("claude-opus-5-5".to_string()),
+            models: strings(SUGGESTED_ANTHROPIC_MODELS),
+            default_params: params(&[("max_tokens", Value::from(16000))]),
+            headers: header_map(&[("anthropic-version", "2026-10-21")]),
+            system_role: "system".to_string(),
+            local: false,
+            enabled: true,
+        },
+    );
+
+    providers.insert(
+        "openai".to_string(),
+        ProviderConfig {
+            name: "openai".to_string(),
+            provider_type: ProviderType::OpenAi,
+            api_key: None,
+            api_key_env: Some("OPENAI_API_KEY".to_string()),
+            base_url: "https://api.openai.com/v1".to_string(),
+            default_model: Some("gpt-6.2-sol".to_string()),
+            models: strings(SUGGESTED_OPENAI_MODELS),
+            default_params: usage_params(),
+            headers: BTreeMap::new(),
+            system_role: "developer".to_string(),
+            local: false,
+            enabled: true,
+        },
+    );
+
+    providers.insert(
+        "gemini".to_string(),
+        ProviderConfig {
+            name: "gemini".to_string(),
+            provider_type: ProviderType::Gemini,
+            api_key: None,
+            api_key_env: Some("GEMINI_API_KEY".to_string()),
+            base_url: "https://generativelanguage.googleapis.com".to_string(),
+            default_model: Some("gemini-3.8-flash".to_string()),
+            models: strings(SUGGESTED_GEMINI_MODELS),
+            default_params: Map::new(),
+            headers: BTreeMap::new(),
+            system_role: "system".to_string(),
+            local: false,
+            enabled: true,
+        },
+    );
+
+    providers.insert(
+        "ollama".to_string(),
+        ProviderConfig {
+            name: "ollama".to_string(),
+            provider_type: ProviderType::OpenAi,
+            api_key: None,
+            api_key_env: None,
+            base_url: "http://localhost:11434/v1".to_string(),
+            default_model: Some("llama3.3".to_string()),
+            models: Vec::new(),
+            default_params: usage_params(),
+            headers: BTreeMap::new(),
+            system_role: "system".to_string(),
+            local: true,
+            enabled: true,
+        },
+    );
+
+    providers
+}
+
+/// A provider with no built-in defaults, before the document is merged in.
+fn blank_provider(name: &str) -> ProviderConfig {
+    ProviderConfig {
+        name: name.to_string(),
+        // Replaced by the document's `type`, or rejected as missing.
+        provider_type: ProviderType::OpenAi,
+        api_key: None,
+        api_key_env: None,
+        base_url: String::new(),
+        default_model: None,
+        models: Vec::new(),
+        default_params: Map::new(),
+        headers: BTreeMap::new(),
+        system_role: "system".to_string(),
+        local: false,
+        enabled: true,
+    }
+}
+
+/// Merge one `[providers.<name>]` table over its built-in default.
+fn provider_from(
+    name: &str,
+    fields: &toml::Table,
+    builtin: Option<&ProviderConfig>,
+) -> Result<ProviderConfig, ConfigError> {
+    let mut provider = match builtin {
+        Some(builtin) => builtin.clone(),
+        None => blank_provider(name),
+    };
+    let context = format!("provider `{name}`");
+    let mut type_seen = builtin.is_some();
+    let mut system_role_seen = builtin.is_some();
+
+    for (field, value) in fields {
+        match field.as_str() {
+            "type" => {
+                let type_name = value
+                    .as_str()
+                    .ok_or_else(|| invalid(&context, field, "must be a string"))?;
+                provider.provider_type =
+                    ProviderType::parse(type_name).ok_or_else(|| ConfigError::UnknownType {
+                        provider: name.to_string(),
+                        type_name: type_name.to_string(),
+                    })?;
+                type_seen = true;
+            }
+            "api_key" => provider.api_key = Some(string_field(&context, field, value)?),
+            "api_key_env" => provider.api_key_env = Some(string_field(&context, field, value)?),
+            "base_url" => provider.base_url = string_field(&context, field, value)?,
+            "default_model" => {
+                provider.default_model = Some(string_field(&context, field, value)?);
+            }
+            "models" => provider.models = models_field(&context, field, value)?,
+            "default_params" => merge_params(&mut provider, &context, field, value)?,
+            "headers" => merge_headers(&mut provider, &context, field, value)?,
+            "system_role" => {
+                provider.system_role = string_field(&context, field, value)?;
+                system_role_seen = true;
+            }
+            "local" => provider.local = bool_field(&context, field, value)?,
+            "enabled" => provider.enabled = bool_field(&context, field, value)?,
+            // Unknown fields are ignored so a file written for a later version
+            // still loads instead of failing at startup.
+            _ => {}
+        }
+    }
+
+    finish_provider(name, &mut provider, type_seen, system_role_seen)?;
+    Ok(provider)
+}
+
+/// Reject a provider with no adapter or endpoint, and fill the OpenAI role default.
+fn finish_provider(
+    name: &str,
+    provider: &mut ProviderConfig,
+    type_seen: bool,
+    system_role_seen: bool,
+) -> Result<(), ConfigError> {
+    if !type_seen {
+        return Err(ConfigError::MissingType {
+            provider: name.to_string(),
+        });
+    }
+    if provider.base_url.is_empty() {
+        return Err(ConfigError::MissingBaseUrl {
+            provider: name.to_string(),
+        });
+    }
+    if !system_role_seen
+        && provider.provider_type == ProviderType::OpenAi
+        && provider.base_url.starts_with("https://api.openai.com")
+    {
+        provider.system_role = "developer".to_string();
+    }
+    Ok(())
+}
+
+/// Merge the `[settings]` table over the defaults. Paths are taken literally;
+/// the app does not expand `~` or environment variables.
+fn settings_with(defaults: &Settings, table: &toml::Table) -> Result<Settings, ConfigError> {
+    let context = "settings";
+    let mut settings = defaults.clone();
+
+    if let Some(value) = table.get("prompts_dir") {
+        settings.prompts_dir = PathBuf::from(string_field(context, "prompts_dir", value)?);
+    }
+    settings.default_prompt_file = match table.get("default_prompt_file") {
+        Some(value) => PathBuf::from(string_field(context, "default_prompt_file", value)?),
+        None => settings.prompts_dir.join("default.md"),
+    };
+    if let Some(value) = table.get("default_target") {
+        settings.default_target = string_field(context, "default_target", value)?;
+    }
+    if let Some(value) = table.get("preview_before_send") {
+        settings.preview_before_send = bool_field(context, "preview_before_send", value)?;
+    }
+    if let Some(value) = table.get("log_bodies") {
+        settings.log_bodies = bool_field(context, "log_bodies", value)?;
+    }
+    if let Some(value) = table.get("image_warn_bytes") {
+        settings.image_warn_bytes = u64_field(context, "image_warn_bytes", value)?;
+    }
+    if let Some(value) = table.get("theme") {
+        settings.theme = string_field(context, "theme", value)?;
+    }
+    Ok(settings)
+}
+
+/// The directory whose `prompts/` holds default prompt files.
+fn config_dir_of(config_file: &Path) -> PathBuf {
+    match config_file.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    }
+}
+
+/// Build the error for a field with the wrong TOML type.
+fn invalid(context: &str, field: &str, problem: &str) -> ConfigError {
+    ConfigError::InvalidField {
+        context: format!("{context}, field `{field}`"),
+        problem: problem.to_string(),
+    }
+}
+
+fn string_field(context: &str, field: &str, value: &toml::Value) -> Result<String, ConfigError> {
+    value
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| invalid(context, field, "must be a string"))
+}
+
+fn bool_field(context: &str, field: &str, value: &toml::Value) -> Result<bool, ConfigError> {
+    value
+        .as_bool()
+        .ok_or_else(|| invalid(context, field, "must be a boolean"))
+}
+
+fn u64_field(context: &str, field: &str, value: &toml::Value) -> Result<u64, ConfigError> {
+    let number = value
+        .as_integer()
+        .ok_or_else(|| invalid(context, field, "must be a non-negative integer"))?;
+    u64::try_from(number).map_err(|_| invalid(context, field, "must be a non-negative integer"))
+}
+
+fn models_field(
+    context: &str,
+    field: &str,
+    value: &toml::Value,
+) -> Result<Vec<String>, ConfigError> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| invalid(context, field, "must be an array of strings"))?;
+    let mut models = Vec::with_capacity(items.len());
+    for item in items {
+        let model = item
+            .as_str()
+            .ok_or_else(|| invalid(context, field, "must be an array of strings"))?;
+        models.push(model.to_string());
+    }
+    Ok(models)
+}
+
+/// Merge `default_params` one level deep: user keys replace defaults, the rest remain.
+fn merge_params(
+    provider: &mut ProviderConfig,
+    context: &str,
+    field: &str,
+    value: &toml::Value,
+) -> Result<(), ConfigError> {
+    let table = value
+        .as_table()
+        .ok_or_else(|| invalid(context, field, "must be a table"))?;
+    for (name, item) in table {
+        let json = toml_to_json(item)
+            .ok_or_else(|| invalid(context, field, "must contain plain TOML values"))?;
+        provider.default_params.insert(name.clone(), json);
+    }
+    Ok(())
+}
+
+/// Merge `headers` one level deep: user keys replace defaults, the rest remain.
+fn merge_headers(
+    provider: &mut ProviderConfig,
+    context: &str,
+    field: &str,
+    value: &toml::Value,
+) -> Result<(), ConfigError> {
+    let table = value
+        .as_table()
+        .ok_or_else(|| invalid(context, field, "must be a table of strings"))?;
+    for (name, header) in table {
+        let text = header
+            .as_str()
+            .ok_or_else(|| invalid(context, field, "must be a table of strings"))?;
+        provider.headers.insert(name.clone(), text.to_string());
+    }
+    Ok(())
+}
+
+/// Convert a TOML value to JSON. TOML dates have no JSON form, so they fail.
+fn toml_to_json(value: &toml::Value) -> Option<Value> {
+    match value {
+        toml::Value::String(text) => Some(Value::String(text.clone())),
+        toml::Value::Integer(number) => Some(Value::from(*number)),
+        toml::Value::Float(number) => serde_json::Number::from_f64(*number).map(Value::Number),
+        toml::Value::Boolean(flag) => Some(Value::Bool(*flag)),
+        toml::Value::Array(items) => items
+            .iter()
+            .map(toml_to_json)
+            .collect::<Option<Vec<Value>>>()
+            .map(Value::Array),
+        toml::Value::Table(table) => {
+            let mut object = Map::new();
+            for (key, item) in table {
+                object.insert(key.clone(), toml_to_json(item)?);
+            }
+            Some(Value::Object(object))
+        }
+        toml::Value::Datetime(_) => None,
+    }
+}
+
+fn non_empty(key: Option<String>) -> Option<String> {
+    key.filter(|key| !key.is_empty())
+}
+
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+fn params(entries: &[(&str, Value)]) -> Map<String, Value> {
+    entries
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.clone()))
+        .collect()
+}
+
+fn usage_params() -> Map<String, Value> {
+    params(&[(
+        "stream_options",
+        Value::Object(params(&[("include_usage", Value::Bool(true))])),
+    )])
+}
+
+fn header_map(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
+    entries
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
+}
+
+/// The `open-prompts init` starter file. Keys come from environment variables,
+/// so the file never contains a secret.
+const SAMPLE_CONFIG: &str = r#"# open-prompts configuration.
+#
+# Every field you leave out keeps its built-in default (see docs/PROVIDERS.md),
+# so this file only needs the values you want to change. Prefer api_key_env:
+# a plain `api_key` here is stored unencrypted.
+
+[settings]
+default_target = "anthropic:claude-opus-5-5"
+# preview_before_send = false
+# log_bodies = true
+# image_warn_bytes = 5000000
+# theme = "dark"
+
+[providers.anthropic]
+type = "anthropic"
+api_key_env = "ANTHROPIC_API_KEY"
+default_params = { max_tokens = 16000 }
+
+[providers.openai]
+type = "openai"
+api_key_env = "OPENAI_API_KEY"
+system_role = "developer"
+
+[providers.gemini]
+type = "gemini"
+api_key_env = "GEMINI_API_KEY"
+
+[providers.ollama]
+type = "openai"
+base_url = "http://localhost:11434/v1"
+local = true
+default_model = "llama3.3"
+
+# Any other OpenAI-compatible endpoint only needs type, base_url, a key and a model:
+# [providers.openrouter]
+# type = "openai"
+# base_url = "https://openrouter.ai/api/v1"
+# api_key_env = "OPENROUTER_API_KEY"
+# default_model = "openrouter/auto"
+"#;
+
+/// The starter system prompt copied next to the sample config.
+const DEFAULT_PROMPT: &str = "You are a helpful assistant.\n";
+
+/// Write the commented starter config and a `default.md` system prompt.
+///
+/// The config file is created with mode 0600 on Unix and is never replaced
+/// unless `force` is set. `default.md` is created only when missing, so `init`
+/// cannot throw away a prompt the user has edited.
+#[allow(dead_code)] // Wired to `open-prompts init` in T11.
+pub fn write_sample_config(
+    config_file: &Path,
+    prompts_dir: &Path,
+    force: bool,
+) -> Result<(), ConfigError> {
+    write_config_file(config_file, force)?;
+    write_default_prompt(prompts_dir)
+}
+
+/// Create the config file (mode 0600 on Unix), refusing to replace it unless forced.
+fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError> {
+    create_parent(config_file)?;
+    let mut options = OpenOptions::new();
+    options.write(true);
+    if force {
+        options.create(true).truncate(true);
+    } else {
+        options.create_new(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = match options.open(config_file) {
+        Ok(file) => file,
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(ConfigError::Exists {
+                path: config_file.to_path_buf(),
+            });
+        }
+        Err(source) => {
+            return Err(ConfigError::Write {
+                path: config_file.to_path_buf(),
+                source,
+            });
+        }
+    };
+    file.write_all(SAMPLE_CONFIG.as_bytes())
+        .map_err(|source| ConfigError::Write {
+            path: config_file.to_path_buf(),
+            source,
+        })?;
+    drop(file);
+    // `create_new` sets the mode, but `--force` may replace a file created with
+    // looser permissions, so enforce 0600 for both paths.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(config_file, fs::Permissions::from_mode(0o600)).map_err(|source| {
+            ConfigError::Write {
+                path: config_file.to_path_buf(),
+                source,
+            }
+        })?;
+    }
+    Ok(())
+}
+
+/// Create `prompts_dir/default.md`, leaving an existing file untouched.
+fn write_default_prompt(prompts_dir: &Path) -> Result<(), ConfigError> {
+    let prompt_file = prompts_dir.join("default.md");
+    create_parent(&prompt_file)?;
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&prompt_file)
+    {
+        Ok(mut file) => {
+            file.write_all(DEFAULT_PROMPT.as_bytes())
+                .map_err(|source| ConfigError::Write {
+                    path: prompt_file,
+                    source,
+                })
+        }
+        Err(source) if source.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(source) => Err(ConfigError::Write {
+            path: prompt_file,
+            source,
+        }),
+    }
+}
+
+fn create_parent(path: &Path) -> Result<(), ConfigError> {
+    let Some(parent) = path.parent() else {
+        return Ok(());
+    };
+    if parent.as_os_str().is_empty() {
+        return Ok(());
+    }
+    fs::create_dir_all(parent).map_err(|source| ConfigError::Write {
+        path: parent.to_path_buf(),
+        source,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use super::*;
+
+    fn config_dir() -> PathBuf {
+        PathBuf::from("/home/matt/.config/open-prompts")
+    }
+
+    fn provider<'a>(config: &'a Config, name: &str) -> &'a ProviderConfig {
+        config
+            .providers
+            .get(name)
+            .unwrap_or_else(|| panic!("missing provider `{name}`"))
+    }
+
+    /// Parse a document that must fail, returning its error.
+    fn from_toml_error(text: &str) -> ConfigError {
+        match Config::from_toml(text, &config_dir()) {
+            Ok(_) => panic!("expected `{text}` to fail"),
+            Err(error) => error,
+        }
+    }
+
+    fn fake_env(pairs: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+        }
+    }
+
+    #[test]
+    fn builtin_providers_match_the_providers_doc() {
+        let config = Config::with_defaults(&config_dir());
+        assert_eq!(config.providers.len(), 4);
+
+        let anthropic = provider(&config, "anthropic");
+        assert_eq!(anthropic.provider_type, ProviderType::Anthropic);
+        assert_eq!(anthropic.base_url, "https://api.anthropic.com");
+        assert_eq!(anthropic.api_key_env.as_deref(), Some("ANTHROPIC_API_KEY"));
+        assert_eq!(anthropic.default_model.as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(anthropic.models, strings(SUGGESTED_ANTHROPIC_MODELS));
+        assert_eq!(
+            anthropic.default_params.get("max_tokens"),
+            Some(&Value::from(16000))
+        );
+        assert_eq!(
+            anthropic
+                .headers
+                .get("anthropic-version")
+                .map(String::as_str),
+            Some("2026-10-21")
+        );
+        assert!(anthropic.enabled);
+        assert!(!anthropic.local);
+
+        let openai = provider(&config, "openai");
+        assert_eq!(openai.base_url, "https://api.openai.com/v1");
+        assert_eq!(openai.api_key_env.as_deref(), Some("OPENAI_API_KEY"));
+        assert_eq!(openai.default_model.as_deref(), Some("gpt-6.2-sol"));
+        assert_eq!(openai.system_role, "developer");
+        assert_eq!(openai.default_params, usage_params());
+
+        let gemini = provider(&config, "gemini");
+        assert_eq!(gemini.base_url, "https://generativelanguage.googleapis.com");
+        assert_eq!(gemini.api_key_env.as_deref(), Some("GEMINI_API_KEY"));
+        assert_eq!(gemini.default_model.as_deref(), Some("gemini-3.8-flash"));
+
+        let ollama = provider(&config, "ollama");
+        assert_eq!(ollama.provider_type, ProviderType::OpenAi);
+        assert_eq!(ollama.base_url, "http://localhost:11434/v1");
+        assert_eq!(ollama.default_model.as_deref(), Some("llama3.3"));
+        assert!(ollama.local);
+        assert_eq!(ollama.api_key_env, None);
+    }
+
+    #[test]
+    fn a_key_from_the_environment_makes_a_provider_ready() -> Result<(), Box<dyn Error>> {
+        let directory = tempfile::tempdir()?;
+        let config = Config::load(&directory.path().join("config.toml"))?;
+
+        let env = fake_env(&[("ANTHROPIC_API_KEY", "test-anthropic-key")]);
+        assert!(provider(&config, "anthropic").is_configured_from(&env));
+        assert!(!provider(&config, "gemini").is_configured_from(&env));
+        assert!(!provider(&config, "openai").is_configured_from(&env));
+
+        assert_eq!(
+            config.settings.prompts_dir,
+            directory.path().join("prompts")
+        );
+        assert_eq!(
+            config.settings.default_prompt_file,
+            directory.path().join("prompts").join("default.md")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_user_file_overrides_single_fields() -> Result<(), Box<dyn Error>> {
+        let text = "[providers.anthropic]\ndefault_model = \"claude-sonnet-5-5\"\n";
+        let config = Config::from_toml(text, &config_dir())?;
+        let anthropic = provider(&config, "anthropic");
+
+        assert_eq!(
+            anthropic.default_model.as_deref(),
+            Some("claude-sonnet-5-5")
+        );
+        assert_eq!(anthropic.base_url, "https://api.anthropic.com");
+        assert_eq!(
+            anthropic.default_params.get("max_tokens"),
+            Some(&Value::from(16000))
+        );
+        assert_eq!(anthropic.headers.len(), 1);
+        assert_eq!(anthropic.models, strings(SUGGESTED_ANTHROPIC_MODELS));
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_openai_compatible_provider_needs_only_the_basics() -> Result<(), Box<dyn Error>> {
+        let text = r#"
+[providers.work]
+type = "openai"
+base_url = "https://llm.example.test/v1"
+api_key = "test-work-key"
+default_model = "work-model"
+"#;
+        let config = Config::from_toml(text, &config_dir())?;
+        let work = provider(&config, "work");
+
+        assert_eq!(work.provider_type, ProviderType::OpenAi);
+        assert_eq!(work.base_url, "https://llm.example.test/v1");
+        assert_eq!(work.default_model.as_deref(), Some("work-model"));
+        assert_eq!(work.system_role, "system");
+        assert!(work.enabled);
+        assert!(!work.local);
+        assert!(work.models.is_empty());
+        assert!(work.default_params.is_empty());
+        assert!(work.is_configured_from(&fake_env(&[])));
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_provider_for_the_openai_api_defaults_to_the_developer_role()
+    -> Result<(), Box<dyn Error>> {
+        let text = r#"
+[providers.openai_work]
+type = "openai"
+base_url = "https://api.openai.com/v1"
+default_model = "gpt-6.2-sol"
+"#;
+        let config = Config::from_toml(text, &config_dir())?;
+        assert_eq!(provider(&config, "openai_work").system_role, "developer");
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_provider_needs_a_type() {
+        let error = from_toml_error("[providers.work]\nbase_url = \"https://x\"\n");
+        match error {
+            ConfigError::MissingType { provider } => assert_eq!(provider, "work"),
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn a_new_provider_needs_a_base_url() {
+        let error = from_toml_error("[providers.work]\ntype = \"openai\"\n");
+        assert!(
+            matches!(error, ConfigError::MissingBaseUrl { .. }),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn the_named_environment_variable_beats_the_file_key() -> Result<(), Box<dyn Error>> {
+        let text = r#"
+[providers.anthropic]
+api_key = "test-file-key"
+api_key_env = "MY_ANTHROPIC_KEY"
+"#;
+        let config = Config::from_toml(text, &config_dir())?;
+        let anthropic = provider(&config, "anthropic");
+
+        let env = fake_env(&[("MY_ANTHROPIC_KEY", "test-environment-key")]);
+        assert_eq!(
+            anthropic.resolved_api_key_from(&env).as_deref(),
+            Some("test-environment-key")
+        );
+        assert_eq!(
+            anthropic.resolved_api_key_from(&fake_env(&[])).as_deref(),
+            Some("test-file-key")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gemini_falls_back_to_google_api_key() {
+        let config = Config::with_defaults(&config_dir());
+        let gemini = provider(&config, "gemini");
+
+        let google = fake_env(&[("GOOGLE_API_KEY", "test-google-key")]);
+        assert_eq!(
+            gemini.resolved_api_key_from(&google).as_deref(),
+            Some("test-google-key")
+        );
+
+        let both = fake_env(&[
+            ("GEMINI_API_KEY", "test-gemini-key"),
+            ("GOOGLE_API_KEY", "test-google-key"),
+        ]);
+        assert_eq!(
+            gemini.resolved_api_key_from(&both).as_deref(),
+            Some("test-gemini-key")
+        );
+    }
+
+    #[test]
+    fn an_unknown_type_names_the_provider() {
+        let error = from_toml_error("[providers.anthropic]\ntype = \"bogus\"\n");
+        match error {
+            ConfigError::UnknownType {
+                provider,
+                type_name,
+            } => {
+                assert_eq!(provider, "anthropic");
+                assert_eq!(type_name, "bogus");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn local_providers_are_configured_without_a_key() {
+        let config = Config::with_defaults(&config_dir());
+        let ollama = provider(&config, "ollama");
+
+        assert!(ollama.local);
+        assert_eq!(ollama.resolved_api_key_from(&fake_env(&[])), None);
+        assert!(ollama.is_configured_from(&fake_env(&[])));
+    }
+
+    #[test]
+    fn a_disabled_provider_is_not_configured() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml("[providers.anthropic]\nenabled = false\n", &config_dir())?;
+        let env = fake_env(&[("ANTHROPIC_API_KEY", "test-anthropic-key")]);
+
+        assert!(
+            provider(&config, "anthropic")
+                .resolved_api_key_from(&env)
+                .is_some()
+        );
+        assert!(!provider(&config, "anthropic").is_configured_from(&env));
+        Ok(())
+    }
+
+    #[test]
+    fn provider_dicts_merge_one_level_deep() -> Result<(), Box<dyn Error>> {
+        let text = r#"
+[providers.anthropic]
+default_params = { max_tokens = 4000, top_k = 5 }
+
+[providers.anthropic.headers]
+x-mode = "fast"
+"#;
+        let config = Config::from_toml(text, &config_dir())?;
+        let anthropic = provider(&config, "anthropic");
+
+        assert_eq!(
+            anthropic.default_params.get("max_tokens"),
+            Some(&Value::from(4000))
+        );
+        assert_eq!(anthropic.default_params.get("top_k"), Some(&Value::from(5)));
+        assert_eq!(
+            anthropic
+                .headers
+                .get("anthropic-version")
+                .map(String::as_str),
+            Some("2026-10-21")
+        );
+        assert_eq!(
+            anthropic.headers.get("x-mode").map(String::as_str),
+            Some("fast")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn settings_override_defaults_and_follow_a_new_prompts_dir() -> Result<(), Box<dyn Error>> {
+        let text = r#"
+[settings]
+default_target = "openai:gpt-6.2-sol"
+preview_before_send = true
+log_bodies = false
+image_warn_bytes = 1024
+theme = "light"
+prompts_dir = "/prompts"
+"#;
+        let config = Config::from_toml(text, Path::new("/cfg"))?;
+
+        assert_eq!(config.settings.default_target, "openai:gpt-6.2-sol");
+        assert!(config.settings.preview_before_send);
+        assert!(!config.settings.log_bodies);
+        assert_eq!(config.settings.image_warn_bytes, 1024);
+        assert_eq!(config.settings.theme, "light");
+        assert_eq!(config.settings.prompts_dir, PathBuf::from("/prompts"));
+        assert_eq!(
+            config.settings.default_prompt_file,
+            PathBuf::from("/prompts/default.md")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_malformed_default_target_is_an_error() {
+        let error = from_toml_error("[settings]\ndefault_target = \"nocolon\"\n");
+        assert!(
+            error.to_string().contains("default_target"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn invalid_toml_is_reported() {
+        let error = from_toml_error("this is not toml");
+        assert!(matches!(error, ConfigError::Toml(_)));
+    }
+
+    #[test]
+    fn sections_must_be_tables() {
+        let error = from_toml_error("providers = 1");
+        assert!(matches!(error, ConfigError::ProvidersNotTable));
+
+        let error = from_toml_error("[providers]\nanthropic = 1");
+        assert!(matches!(error, ConfigError::ProviderNotTable { .. }));
+
+        let error = from_toml_error("settings = 1");
+        assert!(matches!(error, ConfigError::SettingsNotTable));
+    }
+
+    #[test]
+    fn wrong_field_types_name_the_field() {
+        let error = from_toml_error("[providers.anthropic]\nmodels = \"x\"\n");
+        assert!(
+            error.to_string().contains("models"),
+            "unexpected error: {error}"
+        );
+
+        let error = from_toml_error("[settings]\nimage_warn_bytes = -1\n");
+        assert!(
+            error.to_string().contains("image_warn_bytes"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn init_refuses_to_overwrite_unless_forced() -> Result<(), Box<dyn Error>> {
+        let directory = tempfile::tempdir()?;
+        let config_file = directory.path().join("config.toml");
+        let prompts_dir = directory.path().join("prompts");
+
+        write_sample_config(&config_file, &prompts_dir, false)?;
+        assert!(config_file.exists());
+        assert!(prompts_dir.join("default.md").exists());
+
+        let error = match write_sample_config(&config_file, &prompts_dir, false) {
+            Ok(()) => panic!("a second init should refuse to overwrite"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, ConfigError::Exists { .. }),
+            "unexpected error: {error}"
+        );
+
+        write_sample_config(&config_file, &prompts_dir, true)?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_sample_config_parses_with_the_builtin_defaults() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml(SAMPLE_CONFIG, &config_dir())?;
+
+        assert_eq!(config.providers.len(), 4);
+        assert_eq!(
+            provider(&config, "anthropic")
+                .default_params
+                .get("max_tokens"),
+            Some(&Value::from(16000))
+        );
+        assert!(provider(&config, "ollama").local);
+        Ok(())
+    }
+
+    #[test]
+    fn init_never_overwrites_an_existing_default_prompt() -> Result<(), Box<dyn Error>> {
+        let directory = tempfile::tempdir()?;
+        let config_file = directory.path().join("config.toml");
+        let prompts_dir = directory.path().join("prompts");
+
+        write_sample_config(&config_file, &prompts_dir, false)?;
+        let prompt_file = prompts_dir.join("default.md");
+        fs::write(&prompt_file, "my own prompt")?;
+
+        write_sample_config(&config_file, &prompts_dir, true)?;
+        assert_eq!(fs::read_to_string(&prompt_file)?, "my own prompt");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_sample_config_is_private_on_unix() -> Result<(), Box<dyn Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir()?;
+        let config_file = directory.path().join("config.toml");
+        write_sample_config(&config_file, &directory.path().join("prompts"), false)?;
+
+        let mode = fs::metadata(&config_file)?.permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        Ok(())
+    }
+}

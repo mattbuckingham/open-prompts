@@ -23,9 +23,19 @@ mod target;
 mod tui;
 mod wire;
 
+use anyhow::Context;
 use clap::Parser;
 
 #[tokio::main]
-async fn main() {
+async fn main() -> anyhow::Result<()> {
     cli::Cli::parse();
+
+    // Load the configuration before anything else so an unknown provider `type`
+    // fails at startup with a message naming the provider (PRODUCT_SPEC F1.5).
+    let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
+    let config_file = paths.config_file();
+    config::Config::load(&config_file)
+        .with_context(|| format!("loading configuration from {}", config_file.display()))?;
+
+    Ok(())
 }
