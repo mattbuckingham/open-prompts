@@ -110,7 +110,9 @@ impl WireRequest {
     /// command is refused rather than silently rewritten. Secret headers are
     /// substituted or masked, so they never expose it. Keys shorter than eight
     /// bytes are ignored by this check, matching storage's redaction rule; real
-    /// provider keys are far longer.
+    /// provider keys are far longer. The check is conservative: for an image
+    /// request with an expanded body, a key that happens to occur inside the
+    /// base64 data is refused too.
     pub fn to_curl_with_body(
         &self,
         key_env: &str,
