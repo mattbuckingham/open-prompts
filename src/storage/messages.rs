@@ -426,8 +426,8 @@ impl Store {
 
     /// Replace an assistant message's text and mark it edited.
     ///
-    /// The native content is cleared so the edited text is sent from now on.
-    /// Returns `false` for a missing message or a user message.
+    /// The native content is cleared so the edited text is sent from now on
+    /// (F8.3). Returns `false` for a missing message or a user message.
     pub fn edit_assistant(&mut self, id: MessageId, text: &str) -> Result<bool> {
         let tx = self.conn.transaction()?;
         let changed = tx.execute(

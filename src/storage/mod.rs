@@ -123,6 +123,15 @@ pub struct VacuumReport {
     pub failed_files: usize,
 }
 
+/// Make a database path absolute so attachment paths never depend on CWD.
+fn absolute_database_path(database: &Path) -> Result<PathBuf> {
+    if database.is_absolute() {
+        Ok(database.to_path_buf())
+    } else {
+        Ok(std::env::current_dir()?.join(database))
+    }
+}
+
 /// An open SQLite database and the location of its attachment files.
 ///
 /// Every method here is synchronous. Call it from the thread that owns the
@@ -138,15 +147,15 @@ pub struct Store {
 impl Store {
     /// Open the database at `database`, creating it and applying migrations.
     ///
-    /// Attachment files live in an `attachments` directory next to the
-    /// database file; the directory is created here if it is missing.
+    /// A relative path is resolved against the current directory. Attachment
+    /// files live in an `attachments` directory next to the database file; both
+    /// directories are created here if missing.
     pub fn open(database: &Path) -> Result<Store> {
-        if let Some(parent) = database.parent()
-            && !parent.as_os_str().is_empty()
-        {
+        let database = absolute_database_path(database)?;
+        if let Some(parent) = database.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let conn = Connection::open(database)?;
+        let conn = Connection::open(&database)?;
         let attachments_dir = database.parent().map(|parent| parent.join("attachments"));
         if let Some(dir) = &attachments_dir {
             std::fs::create_dir_all(dir)?;
@@ -230,7 +239,9 @@ impl Store {
     /// This method does blocking file I/O on top of SQLite work, so callers must
     /// run it outside the async runtime (or behind `spawn_blocking`). The store
     /// is single-writer: finish recording and linking a new attachment before
-    /// vacuuming, or its unlinked row and file are treated as garbage.
+    /// vacuuming, or its unlinked row and file are treated as garbage. Only
+    /// regular files are reconciled; a directory with an attachment-like name
+    /// is left untouched.
     pub fn vacuum_attachments(&mut self) -> Result<VacuumReport> {
         let orphans = self.unreferenced_attachments()?;
         let mut report = VacuumReport::default();
@@ -481,6 +492,12 @@ mod tests {
             names.push(row?);
         }
         Ok(names)
+    }
+
+    #[test]
+    fn a_relative_database_path_becomes_absolute() -> Result<()> {
+        assert!(absolute_database_path(Path::new("chats.db"))?.is_absolute());
+        Ok(())
     }
 
     #[test]
