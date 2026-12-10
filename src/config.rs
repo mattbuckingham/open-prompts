@@ -7,6 +7,7 @@ use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Map, Value};
 use thiserror::Error;
@@ -116,6 +117,10 @@ fn masked_headers(headers: &BTreeMap<String, String>) -> BTreeMap<String, &'stat
 impl ProviderConfig {
     /// The API key: the env var named in `api_key_env` wins over `api_key`;
     /// Gemini also accepts `GOOGLE_API_KEY` when neither is set.
+    ///
+    /// The process environment cannot change while the app runs (the app never
+    /// calls `set_var`), and a wire request is assembled once per send, so the
+    /// preview and the request always see the same key.
     pub fn resolved_api_key(&self) -> Option<String> {
         self.resolved_api_key_from(&|name| std::env::var(name).ok())
     }
@@ -545,6 +550,8 @@ fn is_openai_cloud(base_url: &str) -> bool {
             None => return false,
         },
     };
+    // Take the authority (up to the first path, query or fragment), drop any
+    // userinfo, then drop the port.
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = authority.rsplit('@').next().unwrap_or_default();
     let host = host.split(':').next().unwrap_or_default();
@@ -870,8 +877,15 @@ fn create_private_file(path: &Path) -> Result<fs::File, io::Error> {
 
 /// A unique sibling path for the atomic replacement.
 fn temporary_sibling(path: &Path) -> PathBuf {
+    // The process id separates concurrent processes; the counter separates
+    // concurrent calls inside one process (and repeated tests).
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.tmp", std::process::id()));
+    name.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+    ));
     path.with_file_name(name)
 }
 
