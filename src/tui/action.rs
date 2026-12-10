@@ -9,4 +9,18 @@ pub(crate) enum Action {
     Quit,
     /// Show or hide the placeholder help overlay.
     ToggleHelp,
+    /// Show replies as stored text instead of rendered Markdown.
+    ToggleRawView,
+    /// Scroll the conversation up by one line.
+    ScrollUp,
+    /// Scroll the conversation down by one line.
+    ScrollDown,
+    /// Scroll the conversation up by one page.
+    ScrollPageUp,
+    /// Scroll the conversation down by one page.
+    ScrollPageDown,
+    /// Scroll to the oldest message.
+    ScrollTop,
+    /// Scroll to the newest message and follow new content.
+    ScrollBottom,
 }

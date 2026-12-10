@@ -146,6 +146,13 @@ fn apply_event(app: &mut App, event: Option<io::Result<Event>>) -> io::Result<bo
 /// marks the frame dirty again instead of being lost. A draw failure restores
 /// the flag so the next tick retries.
 fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<(), B::Error> {
+    // The one-time highlighting load finishes on its own thread; draw one more
+    // frame so code blocks switch from plain to coloured text.
+    if highlight::take_ready_notice() {
+        app.clear_render_cache();
+        app.needs_redraw = true;
+    }
+
     if !app.needs_redraw {
         return Ok(());
     }

@@ -1,11 +1,418 @@
 //! The conversation pane.
+//!
+//! Draws the open chat's stored messages. Message content is Markdown unless
+//! raw view is on; error replies are always shown as the provider sent them.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Paragraph};
 
-/// Draw the empty conversation; T14 renders messages here.
-pub(crate) fn draw(frame: &mut Frame, area: Rect) {
+use crate::storage::{Message, MessageStatus, Role};
+
+use super::super::app::{App, Conversation};
+use super::super::markdown;
+
+/// Draw the conversation, scrolled to `App::scroll_back` lines from the end.
+pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let block = Block::bordered().title(" Conversation ");
-    frame.render_widget(Paragraph::new("No chat open").block(block), area);
+    let inner = block.inner(area);
+    let Some(conversation) = app.conversation() else {
+        frame.render_widget(Paragraph::new("No chat open").block(block), area);
+        return;
+    };
+
+    let lines = conversation_lines(app, conversation, inner.width);
+    let total = lines.len();
+    let offset = scroll_offset(total, inner.height, app.scroll_back());
+    let paragraph = Paragraph::new(Text::from(lines)).block(block);
+
+    frame.render_widget(paragraph.scroll((offset, 0)), area);
+}
+
+/// Build every display line for the conversation.
+fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for message in &conversation.messages {
+        append_message(app, message, width, &mut lines);
+        lines.push(Line::raw(""));
+    }
+    while lines.last().is_some_and(|line| line.width() == 0) {
+        lines.pop();
+    }
+    lines
+}
+
+/// Append one message's role line, thinking, content, images and status.
+fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line<'static>>) {
+    lines.push(role_line(message));
+
+    if let Some(thinking) = &message.thinking
+        && !thinking.trim().is_empty()
+    {
+        lines.push(thinking_line(thinking));
+    }
+
+    if message.status == MessageStatus::Error {
+        for raw in message.content.trim_end_matches('\n').split('\n') {
+            for line in wrap_line(
+                Line::styled(raw.to_string(), Style::new().fg(Color::Red)),
+                width,
+            ) {
+                lines.push(line);
+            }
+        }
+    } else if app.raw_view() {
+        for raw in message.content.trim_end_matches('\n').split('\n') {
+            for line in wrap_line(Line::raw(raw.to_string()), width) {
+                lines.push(line);
+            }
+        }
+    } else {
+        lines.extend(markdown_lines(app, message, width));
+    }
+
+    for attachment in &message.attachments {
+        lines.push(attachment_line(
+            &attachment.filename,
+            attachment.width,
+            attachment.height,
+            attachment.bytes,
+        ));
+    }
+
+    if let Some(status) = status_line(message) {
+        lines.push(status);
+    }
+}
+
+/// Render a message's Markdown, using the cache when the width matches.
+fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>> {
+    if let Some(cached) = app.cached_markdown(message.id, width) {
+        return cached.lines;
+    }
+    let rendered = markdown::wrap_text(markdown::render(&message.content, width), width);
+    let lines = rendered.lines.clone();
+    app.cache_markdown(message.id, width, rendered);
+    lines
+}
+
+/// The "You" or "Assistant · provider:model" heading for a message.
+fn role_line(message: &Message) -> Line<'static> {
+    match message.role {
+        Role::User => Line::from(Span::styled(
+            "You",
+            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+        )),
+        Role::Assistant => {
+            let mut spans = vec![Span::styled(
+                "Assistant",
+                Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+            )];
+            if let Some(model) = &message.model {
+                let target = match &message.provider {
+                    Some(provider) => format!(" · {provider}:{model}"),
+                    None => format!(" · {model}"),
+                };
+                spans.push(Span::styled(target, dim()));
+            }
+            if message.edited {
+                spans.push(Span::styled(" · edited", dim()));
+            }
+            Line::from(spans)
+        }
+    }
+}
+
+/// The collapsed "Thinking" summary shown above a reply.
+fn thinking_line(thinking: &str) -> Line<'static> {
+    let line_count = thinking.lines().count().max(1);
+    Line::styled(
+        format!(
+            "Thinking · {line_count} line{} (collapsed)",
+            if line_count == 1 { "" } else { "s" }
+        ),
+        dim().add_modifier(Modifier::ITALIC),
+    )
+}
+
+/// The "[image] name · 1024×768 · 340 KB" chip for one attachment.
+fn attachment_line(
+    filename: &str,
+    width: Option<u32>,
+    height: Option<u32>,
+    bytes: u32,
+) -> Line<'static> {
+    let dimensions = match (width, height) {
+        (Some(width), Some(height)) => format!("{width}×{height}"),
+        _ => "size unknown".to_string(),
+    };
+    Line::styled(
+        format!("[image] {filename} · {dimensions} · {}", file_size(bytes)),
+        dim(),
+    )
+}
+
+/// Format a byte count as kilobytes or megabytes.
+fn file_size(bytes: u32) -> String {
+    if bytes >= 1_048_576 {
+        format!("{:.1} MB", f64::from(bytes) / 1_048_576.0)
+    } else {
+        format!("{} KB", bytes.div_ceil(1024))
+    }
+}
+
+/// The token and stop-reason line under a reply, when the provider reported one.
+fn status_line(message: &Message) -> Option<Line<'static>> {
+    if message.role != Role::Assistant {
+        return None;
+    }
+
+    let mut parts = Vec::new();
+    let mut style = dim();
+    match message.status {
+        MessageStatus::Ok => {}
+        MessageStatus::Stopped => parts.push("stopped".to_string()),
+        MessageStatus::Error => {
+            parts.push("error".to_string());
+            style = Style::new().fg(Color::Red);
+        }
+    }
+    if let Some(reason) = &message.stop_reason {
+        parts.push(format!("stop: {reason}"));
+    }
+    match (message.input_tokens, message.output_tokens) {
+        (Some(input), Some(output)) => {
+            parts.push(format!("{input} in / {output} out"));
+        }
+        (Some(input), None) => parts.push(format!("{input} in")),
+        (None, Some(output)) => parts.push(format!("{output} out")),
+        (None, None) => {}
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(Line::styled(parts.join(" · "), style))
+}
+
+/// The first line to draw for a pane `height` lines tall.
+fn scroll_offset(total: usize, height: u16, scroll_back: u16) -> u16 {
+    let height = usize::from(height);
+    let bottom = total.saturating_sub(height);
+    let offset = bottom.saturating_sub(usize::from(scroll_back));
+    u16::try_from(offset).unwrap_or(u16::MAX)
+}
+
+/// Split one styled line at `width` characters.
+fn wrap_line(line: Line<'static>, width: u16) -> Vec<Line<'static>> {
+    let width = usize::from(width.max(1));
+    let text = Text::from(vec![line]);
+    markdown::wrap_text(text, width as u16).lines
+}
+
+/// The dim style used for labels, chips and status lines.
+fn dim() -> Style {
+    Style::new().fg(Color::DarkGray)
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    use crate::storage::{MessageAttachment, MessageId};
+
+    use super::*;
+    use crate::tui::app::App;
+
+    /// A stored user message.
+    fn user(id: MessageId, content: &str) -> Message {
+        Message {
+            id,
+            chat_id: 1,
+            position: id,
+            role: Role::User,
+            content: content.to_string(),
+            provider: None,
+            model: None,
+            native: None,
+            thinking: None,
+            status: MessageStatus::Ok,
+            stop_reason: None,
+            input_tokens: None,
+            output_tokens: None,
+            edited: false,
+            created_at: 0,
+            attachments: Vec::new(),
+        }
+    }
+
+    /// A stored assistant message with a target and usage.
+    fn assistant(id: MessageId, content: &str) -> Message {
+        Message {
+            id,
+            chat_id: 1,
+            position: id,
+            role: Role::Assistant,
+            content: content.to_string(),
+            provider: Some("anthropic".to_string()),
+            model: Some("claude-opus-5-5".to_string()),
+            native: None,
+            thinking: None,
+            status: MessageStatus::Ok,
+            stop_reason: Some("end_turn".to_string()),
+            input_tokens: Some(12),
+            output_tokens: Some(34),
+            edited: false,
+            created_at: 0,
+            attachments: Vec::new(),
+        }
+    }
+
+    /// Render the pane and return the terminal's text view.
+    fn render(app: &App, width: u16, height: u16) -> String {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend)
+            .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
+        terminal
+            .draw(|frame| draw(frame, frame.area(), app))
+            .unwrap_or_else(|error| panic!("failed to draw the conversation: {error}"));
+        terminal.backend().to_string()
+    }
+
+    fn sample_app() -> App {
+        let mut answer = assistant(
+            3,
+            "# Answers\n\nRust is *fast* and **safe**.\n\n- no garbage collector\n- no data races",
+        );
+        answer.thinking = Some("Weigh the trade-offs.\nCheck the borrow checker.".to_string());
+        App::with_conversation(vec![user(1, "What is **Rust**?"), answer])
+    }
+
+    #[test]
+    fn renders_roles_markdown_thinking_and_usage() {
+        let app = sample_app();
+        let screen = render(&app, 80, 24);
+        assert!(screen.contains("You"));
+        assert!(screen.contains("What is Rust?"), "screen:\n{screen}");
+        assert!(screen.contains("Assistant · anthropic:claude-opus-5-5"));
+        assert!(screen.contains("Thinking · 2 lines (collapsed)"));
+        assert!(screen.contains("• no garbage collector"));
+        assert!(screen.contains("stop: end_turn · 12 in / 34 out"));
+        assert!(!screen.contains("**safe**"), "markdown should be rendered");
+    }
+
+    #[test]
+    fn ctrl_r_shows_the_stored_markdown() {
+        let mut app = sample_app();
+        app.update(ratatui::crossterm::event::Event::Key(
+            ratatui::crossterm::event::KeyEvent::new(
+                ratatui::crossterm::event::KeyCode::Char('r'),
+                ratatui::crossterm::event::KeyModifiers::CONTROL,
+            ),
+        ));
+        let screen = render(&app, 80, 24);
+        assert!(screen.contains("**safe**"), "screen:\n{screen}");
+        assert!(screen.contains("# Answers"), "screen:\n{screen}");
+        assert!(screen.contains("- no data races"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn error_replies_show_the_provider_text_in_red() {
+        let mut reply = assistant(3, "HTTP 400: {\"error\":\"bad request\"}\nTry again.");
+        reply.status = MessageStatus::Error;
+        reply.stop_reason = None;
+        reply.input_tokens = None;
+        reply.output_tokens = None;
+        let app = App::with_conversation(vec![user(1, "hello"), reply]);
+        let screen = render(&app, 80, 24);
+        assert!(screen.contains("HTTP 400: {\"error\":\"bad request\"}"));
+        assert!(screen.contains("Try again."));
+        assert!(screen.contains("error"));
+    }
+
+    #[test]
+    fn image_attachments_render_as_chips() {
+        let mut message = user(1, "look");
+        message.attachments.push(MessageAttachment {
+            sha256: "abc".to_string(),
+            filename: "photo.png".to_string(),
+            ordinal: 0,
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 340 * 1024,
+            width: Some(1024),
+            height: Some(768),
+        });
+        let app = App::with_conversation(vec![message]);
+        let screen = render(&app, 80, 24);
+        assert!(screen.contains("[image] photo.png · 1024×768 · 340 KB"));
+    }
+
+    #[test]
+    fn the_conversation_follows_the_bottom_and_scrolls_back() {
+        let messages = (0..30)
+            .map(|index| user(index, &format!("message {index}")))
+            .collect::<Vec<_>>();
+        let mut app = App::with_conversation(messages);
+
+        let bottom = render(&app, 60, 12);
+        assert!(bottom.contains("message 29"));
+        assert!(!bottom.contains("message 0"));
+
+        app.update(ratatui::crossterm::event::Event::Key(
+            ratatui::crossterm::event::KeyEvent::new(
+                ratatui::crossterm::event::KeyCode::Home,
+                ratatui::crossterm::event::KeyModifiers::NONE,
+            ),
+        ));
+        let top = render(&app, 60, 12);
+        assert!(top.contains("message 0"), "screen:\n{top}");
+        assert!(!top.contains("message 29"));
+    }
+
+    #[test]
+    fn renderings_are_cached_by_message_and_width() {
+        let app = sample_app();
+        let conversation = app
+            .conversation()
+            .unwrap_or_else(|| panic!("the sample app should have a conversation"));
+        assert_eq!(app.cached_entries(), 0);
+
+        let first = conversation_lines(&app, conversation, 40);
+        assert_eq!(app.cached_entries(), 2);
+        let second = conversation_lines(&app, conversation, 40);
+        assert_eq!(app.cached_entries(), 2);
+        assert_eq!(first.len(), second.len());
+
+        let other_width = conversation_lines(&app, conversation, 50);
+        assert_eq!(app.cached_entries(), 4);
+        assert!(other_width.len() <= first.len());
+    }
+
+    #[test]
+    fn scroll_offset_stops_at_both_ends() {
+        assert_eq!(scroll_offset(100, 10, 0), 90);
+        assert_eq!(scroll_offset(100, 10, 5), 85);
+        assert_eq!(scroll_offset(100, 10, u16::MAX), 0);
+        assert_eq!(scroll_offset(5, 10, 0), 0);
+    }
+
+    #[test]
+    fn conversation_snapshot_at_120x40() {
+        insta::assert_snapshot!("conversation_120x40", render(&sample_app(), 120, 40));
+    }
+
+    #[test]
+    fn conversation_snapshot_at_80x24() {
+        let mut app = sample_app();
+        app.update(ratatui::crossterm::event::Event::Key(
+            ratatui::crossterm::event::KeyEvent::new(
+                ratatui::crossterm::event::KeyCode::Char('r'),
+                ratatui::crossterm::event::KeyModifiers::CONTROL,
+            ),
+        ));
+        insta::assert_snapshot!("conversation_raw_80x24", render(&app, 80, 24));
+    }
 }

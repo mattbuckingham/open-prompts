@@ -31,7 +31,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
 
     let main = Layout::horizontal([Constraint::Length(26), Constraint::Min(1)]).split(rows[1]);
     sidebar::draw(frame, main[0]);
-    conversation::draw(frame, main[1]);
+    conversation::draw(frame, main[1], app);
 
     attachments::draw(frame, rows[2]);
     prompt::draw(frame, rows[3]);
