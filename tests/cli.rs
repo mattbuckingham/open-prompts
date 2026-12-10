@@ -10,6 +10,8 @@ fn version_flag_prints_the_package_version() {
     let output = Command::new(env!("CARGO_BIN_EXE_open-prompts"))
         .arg("--version")
         .output();
+    // A match rather than `.expect`: the crate enables clippy's `expect_used`
+    // and CI turns warnings into errors.
     let output = match output {
         Ok(output) => output,
         Err(error) => panic!("failed to run open-prompts: {error}"),

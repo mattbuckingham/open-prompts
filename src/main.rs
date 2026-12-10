@@ -23,5 +23,5 @@ use clap::Parser;
 
 #[tokio::main]
 async fn main() {
-    let _ = cli::Cli::parse();
+    cli::Cli::parse();
 }

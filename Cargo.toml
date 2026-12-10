@@ -12,8 +12,9 @@ name = "open-prompts"
 path = "src/main.rs"
 
 # Versions are the published stable releases on crates.io as of 2026-12-10 and
-# match the stack table in AGENTS.md. `Cargo.lock` pins the exact builds
-# (generated with `cargo generate-lockfile`); every entry below resolves.
+# match the stack table in AGENTS.md (whose date is 2026-12-09). `Cargo.lock`
+# pins the exact builds (generated with `cargo generate-lockfile`); every entry
+# below resolves under `cargo build --locked`.
 [dependencies]
 anyhow = "1"
 base64 = "0.23"
