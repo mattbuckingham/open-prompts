@@ -24,6 +24,8 @@ can run in parallel; each still starts from the latest `main`.
   T17 onwards needs T16b. T16a needs T16 and touches no `tui/` file, so it can run alongside
   T16b and T17–T20; T21 needs T16a (it calls `attachments::import`).
 - T24's tests are merged; its manual step is Bucky's and can happen at any time.
+- **Fix-ups (from the 2026-12-10 final review):** T25 and T26 need T23. Both touch
+  `tui/app/`, so run them in order: T25 first (it fixes a bug), then T26.
 
 ---
 
@@ -141,7 +143,7 @@ can run in parallel; each still starts from the latest `main`.
 No new features. Keep every acceptance test passing; a test may be deleted only when the code
 it covers is deliberately removed, and the PR lists each deleted test with the reason.
 
-### [ ] T16a. Simplify file handling and small leftovers (no `tui/` changes)
+### [x] T16a. Simplify file handling and small leftovers (no `tui/` changes)
 - `attachments.rs` (about 360 non-test lines, 14 error variants, `import` about 66 lines):
   rewrite `import` as one plain pass. Check the size from metadata, read the file into memory
   once (images are small; the size warning is F9.4), hash it, `sniff` the header, get the
@@ -163,7 +165,7 @@ it covers is deliberately removed, and the PR lists each deleted test with the r
   JPEG-named-PNG, non-images, re-import and conflicting bytes still pass. `wc -l` shows
   `attachments.rs` and `config/sample.rs` smaller. No behaviour visible in the TUI or CLI changes.
 
-### [ ] T16b. TUI tidy-up and chat-list keys from the spec
+### [x] T16b. TUI tidy-up and chat-list keys from the spec
 - **Keys (Bucky chose the spec on 2026-12-10):** bind the chat list as PRODUCT_SPEC §F10 says.
   **Ctrl+F** focuses the sidebar search box. In the list, when the search box is not focused,
   **r** renames, **p** pins, **c** duplicates, **d** deletes and **x** exports. Typing filters
@@ -199,37 +201,38 @@ it covers is deliberately removed, and the PR lists each deleted test with the r
 - **Tests:** file changed on disk between sends changes the request; missing file blocks send
   with a visible error and no HTTP request.
 
-### [ ] T17. Params and headers editor
+### [x] T17. Params and headers editor
 - `screens/params_editor.rs` (JSON in a textarea, validation, reserved keys), Ctrl+T;
   per-chat preview-before-send toggle.
 - **Tests:** F6.3, F6.4 through `update()`; invalid JSON refused with a message.
 
-### [ ] T18. Request preview and edit
+### [x] T18. Request preview and edit
 - `screens/request_preview.rs` (F5): read-only URL and headers, editable body, Ctrl+S send
   edited, Ctrl+K keep as params, copy as curl; opens automatically when preview-before-send is on.
 - **Tests:** F6.1, F6.2; exchange marked `edited`; Ctrl+K updates params.
 
-### [ ] T19. Exchange log viewer
+### [x] T19. Exchange log viewer
 - `screens/exchange_log.rs` (Ctrl+L, and `l` on a reply): list + detail with raw response.
 - **Tests:** lists exchanges in order with outcome; masked headers in detail; snapshot.
 
 ## Milestone 4 — History editing and images
 
-### [ ] T20. Rewind and edit
+### [x] T20. Rewind and edit
 - Message selection (Ctrl+Up/Down), `e` / `r` / `d` / `y` on user and assistant messages, edit
   mode in the prompt, confirmation dialog with counts.
 - Clear the open chat's render cache entry when a message's text changes (the cache is keyed
   by message id and width, so an edited reply would otherwise show its old rendering).
 - **Tests:** F8.1–F8.4.
 
-### [ ] T21. Images in the TUI
+### [x] T21. Images in the TUI
 - Ctrl+A path input with completion, bracketed-paste path detection, chips with remove, size
   warning, `o` opens an image, images restored when editing a user message.
+  (`o` and the restore were deferred in PR #32 and moved to T25.)
 - **Tests:** attach → send → native image block in the request; remove chip; F9.4.
 
 ## Milestone 5 — Polish and release
 
-### [ ] T22. Palette, help, themes
+### [x] T22. Palette, help, themes
 - `screens/palette.rs` listing every `Action` (F10.1, test iterates `Action::all()`), full help
   screen, dark/light theme from config, chat export from the UI. Palette key: **Ctrl+P**
   (freed by T16b).
@@ -240,7 +243,7 @@ it covers is deliberately removed, and the PR lists each deleted test with the r
   it and F2 says "optionally history".
 - **Tests:** every action has a palette entry and a help line; theme switch snapshot.
 
-### [ ] T23. Startup speed and release config
+### [x] T23. Startup speed and release config
 - Add `--bench-startup` (time from process start to first frame, printed to stderr), make the
   startup path load only the chat list, confirm syntect loads lazily. Run `dist init` and commit
   `dist-workspace.toml` and Cargo metadata. **The generated `.github/workflows/release.yml` must
@@ -253,6 +256,56 @@ it covers is deliberately removed, and the PR lists each deleted test with the r
 - `tests/live.rs` with `#[ignore]` tests: one text and one image request per provider.
 - **Manual:** Bucky runs `OPEN_PROMPTS_LIVE=1 cargo test -- --ignored` with real keys, checks
   F10.2 at 100×30 and 80×24, and compares a preview with its logged exchange.
+
+## Fix-ups (from the 2026-12-10 final review)
+
+### [ ] T25. Finish the deferred image work (F8, F9)
+PR #32 (T21) deferred three things the spec asks for. Today, editing a user message that had
+images clears the chips (`tui/app/history.rs`, `clear_pending_images` in the edit setup), so
+the rewound replacement is saved **without** its images and nothing tells the user.
+- **Restore images on edit:** when `e` loads a user message, load its attachments
+  (`Store` already links them) back as `PendingImage` chips, so the replacement keeps them
+  unless the user removes a chip. Editing an assistant reply still shows no chips.
+- **`o` opens an image** (F9): on a selected message with images, `o` opens the first image
+  (or the highlighted chip) with the system viewer through `Effect::OpenImage` (named in ARCHITECTURE §9), using the
+  `open` crate already in `Cargo.toml` (it is unused today, and cargo warns about it). A
+  failure shows in the status line; the app never blocks on the viewer.
+- **Large-image warning on rewind sends:** the F9.4 size confirmation covers plain sends
+  only; apply the same check when a rewind/edit send carries a large image.
+- **Tests:** edit a user message with one image → the chip is shown → send → the replacement
+  row links the same sha256 and the request has the native image block; removing the chip
+  before sending drops it; `o` returns `Effect::OpenImage` with the stored path (and nothing on
+  a message without images); F9.4 on a rewind send. `cargo build` prints no unused-dependency
+  warning.
+
+### [ ] T26. Tidy `App`, modal routing and storage pairs (no behaviour change)
+- **Group `App`'s fields** (`tui/app.rs`, 32 fields, 17 of them `Option`) into small structs,
+  for example `Composer { prompt, pending_images, selected_image, edit, pending_rewind }`,
+  `ChatList { chats, selected, list_top, search, search_due, search_focused }` and
+  `ConversationView { conversation, selected_message, raw_view, scroll_back, max_scroll_back,
+  render_cache }`. Methods that only touch one group move onto it, so rules such as "leaving
+  edit mode clears the chips" live in one place. Plain structs, no traits or generics.
+- **One step for modal keys** (`tui/app/input.rs`, `handle_screen_key` + `apply_outcome`):
+  each screen's event is translated into a `ScreenOutcome` and matched again. Drop the
+  intermediate layer: either each screen's `handle_key` returns `ScreenOutcome` directly, or
+  `handle_screen_key` calls the `App` handler from each arm. Adding a screen should then touch
+  one match, not two. `input.rs` should end under ~450 lines.
+- **Merge the storage pairs:** `rewind_from` / `rewind_from_with_attachments`
+  (`storage/messages/positions.rs`) and `append_message` / `append_message_with_attachments`
+  (`storage/messages/writes.rs`) each become one function taking `&[(Attachment, String)]`
+  (callers without images pass `&[]`).
+- **Long functions:** re-run `clippy::too_many_lines` (threshold 50) after T25, since this
+  list will drift. At review time it named: `tui/screens/attach_path.rs:164` (71),
+  `tui/app/input.rs` `handle_screen_key` (58) and `apply_outcome` (51),
+  `tui/app/send.rs:37` (56), `tui/screens/model_picker.rs:178` (56),
+  `tui/markdown/render.rs:117` (55), `tui/screens/palette.rs:95` (54),
+  `storage/export.rs:50` (54), `tui/mod.rs:143` (53), `prompts.rs:99` (53),
+  `tui/screens/exchange_log.rs:220` (52).
+- **Checks:** CI checks pass with no test deleted (tests may move or change only where a
+  function they call was renamed or merged). No snapshot changes. `clippy::too_many_lines`
+  with threshold 50 reports nothing in `src/` outside tests. If a file is added, list it in the
+  PR description; the ARCHITECTURE module map is updated afterwards on a `docs/` branch
+  (agent/ PRs can't change docs).
 
 ---
 
@@ -277,3 +330,12 @@ it covers is deliberately removed, and the PR lists each deleted test with the r
 - T13 — 2026-12-10 — PR #22 — Chat list, search, header, target picker, list actions (keys differ from the spec; fixed by T16b).
 - T15 — 2026-12-10 — PR #23 — Prompt box, sending, live streaming, Esc stops, F4 editor.
 - T16 — 2026-12-10 — PR #24 — Ctrl+E prompt file editing, choose/clear prompt file actions.
+- T17 — 2026-12-10 — PR #25 — Params and headers editor (Ctrl+T), reserved keys, per-chat preview-before-send toggle.
+- T18 — 2026-12-10 — PR #27 — Request preview: editable body, send edited, keep as params, copy as curl.
+- T16a — 2026-12-10 — PR #28 — One-pass attachment import (6 error variants), in-place `init --force`, removed `state_dir`, shared provider test helpers.
+- T16b — 2026-12-10 — PR #29 — Spec chat-list keys (Ctrl+F, r/p/c/d/x), split `App::apply` and the TUI tests, removed duplicates, more coverage.
+- T19 — 2026-12-10 — PR #30 — Exchange log viewer (Ctrl+L) with masked headers and raw response.
+- T20 — 2026-12-10 — PR #31 — Message selection, edit, rewind, regenerate, delete and copy; `l` on a reply.
+- T21 — 2026-12-10 — PR #32 — Ctrl+A attach with completion, paste detection, chips, size warning. Deferred: `o` to open, images restored on edit (→ T25).
+- T22 — 2026-12-10 — PR #33 — Palette (Ctrl+P), full help, dark/light themes, Ctrl+B sidebar, display-width wrapping, duplicate with history.
+- T23 — 2026-12-10 — PR #34 — `--bench-startup` (1.9 ms first frame with 1,000 chats), `dist init`, `dist-workspace.toml`. `release.yml` is in the PR description, still to add on a `human/` branch.

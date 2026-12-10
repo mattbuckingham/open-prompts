@@ -9,9 +9,10 @@ exchange, and rewind to any message to edit it and get a new reply.
 > Stack: **Rust** · ratatui · tokio · reqwest (rustls) · SQLite (bundled) · released with cargo-dist.
 > (An earlier Python + Textual plan is superseded.)
 >
-> Status: in development. The core library, CLI and the first TUI tasks (T1–T16) are merged;
-> request control, history editing, images and the release follow. The app is built task by
-> task by AI coding agents (OpenCode) following the docs below.
+> Status: in development. Tasks T1–T23 are merged: the core library, CLI and the full TUI
+> (request control, history editing, images, palette, themes and release config). Open:
+> T24's manual live run, the release workflow, and fix-up tasks T25–T26. The app is built task
+> by task by AI coding agents (OpenCode) following the docs below.
 
 ## Docs for agents
 

@@ -69,7 +69,10 @@ src/
     mod.rs             run(): terminal setup/restore, panic hook, event loop
     app.rs             App state; update(AppEvent | key) -> Vec<Effect>
     app/               input.rs (key → Action → state), chat_list.rs, target.rs, send.rs,
-                       prompt_file.rs, export.rs, tests.rs
+                       prompt_file.rs, export.rs, params.rs, preview.rs, exchange_log.rs,
+                       history.rs (message selection, edit mode), rewind.rs (rewind and
+                       regenerate), images.rs (pending image chips), tests/ (one file per
+                       submodule, shared helpers in tests/mod.rs)
     action.rs          Action enum (every user command), used by keymap and palette
     keymap.rs          key → Action per focus/screen
     effects.rs         Effect enum and perform(): send, list models, export, editor
@@ -77,19 +80,21 @@ src/
     clipboard.rs       OSC 52 copy
     markdown/          mod.rs, render.rs (pulldown-cmark → ratatui Text), wrap.rs
     highlight.rs       lazy syntect (OnceLock) for fenced code blocks
+    theme.rs           dark and light colour themes, chosen from `Settings::theme`
     view/
       mod.rs           draw(): layout
       sidebar.rs  header.rs  conversation.rs  prompt.rs  attachments.rs  footer.rs
     screens/           modal screens, each: state struct + handle_key + draw
       model_picker.rs  text_input.rs  confirm.rs  help.rs
       params_editor.rs  request_preview.rs  exchange_log.rs  attach_path.rs  palette.rs
-                       (the last five are empty until T17–T22)
+                       (request_preview/ and exchange_log/ hold their tests.rs)
 tests/
   fixtures/sse/        anthropic_text.txt, anthropic_thinking.txt, anthropic_error.txt,
                        openai_text.txt, openai_usage.txt, gemini_text.txt
   fixtures/images/     tiny.png, tiny.jpg, jpeg_named.png
   cli.rs               runs the built binary against wiremock (F11)
   live.rs              #[ignore] live provider tests (T24)
+  startup.rs           `--bench-startup` and the first-frame budget (T23)
 ```
 
 Unit tests live next to the code: in `#[cfg(test)] mod tests` for a small file, or in a
@@ -395,7 +400,7 @@ modal screen stack, the prompt `TextArea`, pending attachments, `Generations`, s
 messages. `App::update` maps keys through `keymap` to an `Action`, then each `Action` to
 state changes and `Effect`s. Today they are `Send`, `ListModels { provider }`,
 `ExportChat { chat_id }`, `EditPrompt`, `EditPromptFile { path }` and `Quit`; later tasks add
-`CopyToClipboard(text)` (T20) and `OpenImage(path)` (T21). Stopping a stream needs no effect:
+`CopyToClipboard(text)` (T20) and `OpenImage(path)` (T25). Stopping a stream needs no effect:
 `update` cancels the chat's `Generation` token directly. This keeps every
 behaviour testable without a terminal.
 
