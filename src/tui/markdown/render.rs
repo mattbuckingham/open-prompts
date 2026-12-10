@@ -1,21 +1,16 @@
-//! Renders Markdown to ratatui `Text`.
-//!
-//! Rendering is display-only; the stored message text is never modified. The
-//! renderer keeps enough structure for a terminal (headings, lists, quotes,
-//! rules, links, inline code and fenced code) and delegates fenced blocks to
-//! `highlight` for optional syntax colours.
+//! The Markdown event renderer: parser events to styled lines.
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 
-use super::highlight;
+use super::super::highlight;
+use super::wrap::wrap_text;
 
 /// Render `markdown` as styled lines.
 ///
 /// `width` is the width available to the conversation pane. It is used for
-/// rules and to hard-wrap fenced code so those blocks stay readable when the
-/// terminal is narrow.
+/// rules and to wrap the finished document.
 pub(crate) fn render(markdown: &str, width: u16) -> Text<'static> {
     let mut renderer = Renderer::new(width);
     for event in Parser::new_ext(markdown, Options::empty()) {
@@ -60,7 +55,7 @@ struct Renderer {
     code: Option<CodeBlock>,
     /// The destinations of open links and images, innermost last.
     link_destinations: Vec<String>,
-    /// The width available for rules and code wrapping.
+    /// The width available for rules.
     width: usize,
 }
 
@@ -334,16 +329,6 @@ impl Renderer {
     }
 }
 
-/// Wrap every line in `text` so no piece is wider than `width` characters.
-pub(crate) fn wrap_text(text: Text<'static>, width: u16) -> Text<'static> {
-    let width = usize::from(width.max(1));
-    let mut wrapped = Vec::new();
-    for line in text.lines {
-        wrapped.extend(wrap_line(line, width));
-    }
-    Text::from(wrapped)
-}
-
 /// The style for a heading level.
 fn heading_style(level: HeadingLevel) -> Style {
     let colour = match level {
@@ -355,165 +340,4 @@ fn heading_style(level: HeadingLevel) -> Style {
     Style::new()
         .fg(colour)
         .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
-}
-
-/// Split one styled line so no piece is wider than `width` characters.
-fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
-    let mut wrapped = Vec::new();
-    let mut current: Vec<Span<'static>> = Vec::new();
-    let mut used = 0;
-
-    for span in line.spans {
-        let style = span.style;
-        let mut rest = span.content.into_owned();
-        while !rest.is_empty() {
-            let available = width.saturating_sub(used);
-            if available == 0 {
-                wrapped.push(Line::from(std::mem::take(&mut current)));
-                used = 0;
-                continue;
-            }
-            if rest.chars().count() <= available {
-                used += rest.chars().count();
-                current.push(Span::styled(rest, style));
-                break;
-            }
-            let split = rest
-                .char_indices()
-                .nth(available)
-                .map(|(index, _)| index)
-                .unwrap_or(rest.len());
-            current.push(Span::styled(rest[..split].to_string(), style));
-            wrapped.push(Line::from(std::mem::take(&mut current)));
-            rest = rest[split..].to_string();
-            used = 0;
-        }
-    }
-
-    if !current.is_empty() {
-        wrapped.push(Line::from(current));
-    }
-    if wrapped.is_empty() {
-        wrapped.push(Line::raw(""));
-    }
-    wrapped
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Render and join each line's spans into its visible text.
-    fn lines(markdown: &str) -> Vec<String> {
-        render(markdown, 80)
-            .lines
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn renders_headings_without_markers() {
-        let rendered = render("# Title\n\n## Subtitle", 40);
-        assert_eq!(rendered.lines[0].spans[0].content.as_ref(), "Title");
-        assert!(
-            rendered.lines[0]
-                .spans
-                .iter()
-                .any(|span| span.style.add_modifier.contains(Modifier::BOLD))
-        );
-        assert_eq!(
-            lines("# Title\n\n## Subtitle"),
-            vec!["Title", "", "Subtitle"]
-        );
-    }
-
-    #[test]
-    fn renders_bullet_and_ordered_lists() {
-        assert_eq!(lines("- one\n- two"), vec!["• one", "• two"]);
-        assert_eq!(lines("3. three\n4. four"), vec!["3. three", "4. four"]);
-    }
-
-    #[test]
-    fn renders_nested_lists_with_indentation() {
-        assert_eq!(lines("- outer\n  - inner"), vec!["• outer", "  • inner"]);
-    }
-
-    #[test]
-    fn renders_inline_code_and_emphasis() {
-        let rendered = render("Use `cargo test` for **bold** and *soft* text.", 80);
-        let text = rendered.lines[0]
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<String>();
-        assert_eq!(text, "Use cargo test for bold and soft text.");
-
-        let code = rendered.lines[0]
-            .spans
-            .iter()
-            .find(|span| span.content.as_ref() == "cargo test");
-        let code = code.unwrap_or_else(|| panic!("inline code span missing"));
-        assert_eq!(code.style.fg, Some(Color::Yellow));
-
-        let bold = rendered.lines[0]
-            .spans
-            .iter()
-            .find(|span| span.content.as_ref() == "bold");
-        let bold = bold.unwrap_or_else(|| panic!("bold span missing"));
-        assert!(bold.style.add_modifier.contains(Modifier::BOLD));
-    }
-
-    #[test]
-    fn renders_links_as_text_and_destination() {
-        assert_eq!(
-            lines("Read [the docs](https://example.com/docs)."),
-            vec!["Read the docs (https://example.com/docs)."]
-        );
-    }
-
-    #[test]
-    fn renders_fenced_code_as_its_text() {
-        let rendered = lines("```rust\nfn main() {}\n```");
-        assert_eq!(rendered, vec!["fn main() {}"]);
-    }
-
-    #[test]
-    fn wraps_long_code_lines_at_the_pane_width() {
-        let rendered = render("```\nabcdef\n```", 3);
-        let text: Vec<String> = rendered
-            .lines
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect()
-            })
-            .collect();
-        assert_eq!(text, vec!["abc", "def"]);
-    }
-
-    #[test]
-    fn renders_quotes_and_rules() {
-        assert_eq!(lines("> quoted"), vec!["> quoted"]);
-
-        let rule = render("---", 5);
-        assert_eq!(rule.lines[0].spans[0].content.as_ref(), "─────");
-    }
-
-    #[test]
-    fn blank_markdown_renders_no_lines() {
-        assert!(render("   \n\n", 40).lines.is_empty());
-    }
-
-    #[test]
-    fn repeated_blank_lines_collapse_to_one() {
-        assert_eq!(lines("a\n\n\n\nb"), vec!["a", "", "b"]);
-    }
 }

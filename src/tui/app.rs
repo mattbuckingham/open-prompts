@@ -3,7 +3,7 @@
 //! `update` is pure: it changes state and returns effects. All I/O happens in
 //! `effects.rs`. Derived render data is cached here so `view/` stays read-only.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use ratatui::crossterm::event::{Event, KeyEvent, KeyEventKind};
@@ -40,6 +40,12 @@ pub(crate) struct App {
     raw_view: bool,
     /// How many lines the conversation is scrolled back from the bottom.
     scroll_back: u16,
+    /// The largest useful `scroll_back`, reported by the conversation view.
+    ///
+    /// The view knows how many lines the content produced at the current size;
+    /// `update` clamps against this so Home and repeated paging cannot store a
+    /// hidden overshoot.
+    max_scroll_back: Cell<u16>,
     /// The terminal height, used to size a scroll page.
     screen_height: u16,
     /// Rendered Markdown keyed by message and pane width.
@@ -60,6 +66,7 @@ impl App {
             conversation: None,
             raw_view: false,
             scroll_back: 0,
+            max_scroll_back: Cell::new(0),
             screen_height: 24,
             render_cache: RefCell::new(HashMap::new()),
         }
@@ -90,6 +97,18 @@ impl App {
         self.screen_height
             .saturating_sub(NON_CONVERSATION_ROWS)
             .max(1)
+    }
+
+    /// Record the furthest the conversation can be scrolled back.
+    ///
+    /// The view calls this after measuring the content at the current size.
+    pub(crate) fn set_max_scroll_back(&self, max: u16) {
+        self.max_scroll_back.set(max);
+    }
+
+    /// The furthest the conversation can be scrolled back.
+    fn max_scroll_back(&self) -> u16 {
+        self.max_scroll_back.get()
     }
 
     /// Return a cached rendering of `id` at `width`, if present.
@@ -151,23 +170,35 @@ impl App {
                 Vec::new()
             }
             Action::ScrollUp => {
-                self.scroll_back = self.scroll_back.saturating_add(1);
+                self.scroll_back = self
+                    .scroll_back
+                    .saturating_add(1)
+                    .min(self.max_scroll_back());
                 Vec::new()
             }
             Action::ScrollDown => {
-                self.scroll_back = self.scroll_back.saturating_sub(1);
+                self.scroll_back = self
+                    .scroll_back
+                    .min(self.max_scroll_back())
+                    .saturating_sub(1);
                 Vec::new()
             }
             Action::ScrollPageUp => {
-                self.scroll_back = self.scroll_back.saturating_add(self.page_lines());
+                self.scroll_back = self
+                    .scroll_back
+                    .saturating_add(self.page_lines())
+                    .min(self.max_scroll_back());
                 Vec::new()
             }
             Action::ScrollPageDown => {
-                self.scroll_back = self.scroll_back.saturating_sub(self.page_lines());
+                self.scroll_back = self
+                    .scroll_back
+                    .min(self.max_scroll_back())
+                    .saturating_sub(self.page_lines());
                 Vec::new()
             }
             Action::ScrollTop => {
-                self.scroll_back = u16::MAX;
+                self.scroll_back = self.max_scroll_back();
                 Vec::new()
             }
             Action::ScrollBottom => {
@@ -252,8 +283,10 @@ mod tests {
     }
 
     #[test]
-    fn scrolling_stops_at_the_bottom() {
+    fn scrolling_clamps_to_the_content() {
         let mut app = App::new();
+        app.set_max_scroll_back(50);
+
         app.update(key(KeyCode::Down, KeyModifiers::NONE));
         assert_eq!(app.scroll_back(), 0);
 
@@ -266,6 +299,7 @@ mod tests {
         app.update(key(KeyCode::PageDown, KeyModifiers::NONE));
         assert_eq!(app.scroll_back(), 1);
 
+        // A page is the visible conversation height, not a fixed count.
         app.update(Event::Resize(80, 40));
         app.update(key(KeyCode::PageUp, KeyModifiers::NONE));
         assert_eq!(app.scroll_back(), 33);
@@ -275,10 +309,24 @@ mod tests {
         assert_eq!(app.scroll_back(), 34);
 
         app.update(key(KeyCode::Home, KeyModifiers::NONE));
-        assert_eq!(app.scroll_back(), u16::MAX);
+        assert_eq!(app.scroll_back(), 50);
+
+        // Home must not leave a hidden overshoot that makes Down look stuck.
+        app.update(key(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!(app.scroll_back(), 49);
+
+        app.update(key(KeyCode::Up, KeyModifiers::NONE));
+        assert_eq!(app.scroll_back(), 50);
 
         app.update(key(KeyCode::End, KeyModifiers::NONE));
         assert_eq!(app.scroll_back(), 0);
+
+        app.set_max_scroll_back(20);
+        app.update(key(KeyCode::Home, KeyModifiers::NONE));
+        assert_eq!(app.scroll_back(), 20);
+
+        app.update(key(KeyCode::PageUp, KeyModifiers::NONE));
+        assert_eq!(app.scroll_back(), 20);
     }
 
     #[test]

@@ -24,8 +24,9 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     };
 
     let lines = conversation_lines(app, conversation, inner.width);
-    let total = lines.len();
-    let offset = scroll_offset(total, inner.height, app.scroll_back());
+    let max_back = max_scroll_back(lines.len(), inner.height);
+    app.set_max_scroll_back(max_back);
+    let offset = max_back.saturating_sub(app.scroll_back());
     let paragraph = Paragraph::new(Text::from(lines)).block(block);
 
     frame.render_widget(paragraph.scroll((offset, 0)), area);
@@ -196,11 +197,9 @@ fn status_line(message: &Message) -> Option<Line<'static>> {
     Some(Line::styled(parts.join(" · "), style))
 }
 
-/// The first line to draw for a pane `height` lines tall.
-fn scroll_offset(total: usize, height: u16, scroll_back: u16) -> u16 {
-    let height = usize::from(height);
-    let bottom = total.saturating_sub(height);
-    let offset = bottom.saturating_sub(usize::from(scroll_back));
+/// The furthest a pane `height` lines tall can scroll back in `total` lines.
+fn max_scroll_back(total: usize, height: u16) -> u16 {
+    let offset = total.saturating_sub(usize::from(height));
     u16::try_from(offset).unwrap_or(u16::MAX)
 }
 
@@ -392,11 +391,9 @@ mod tests {
     }
 
     #[test]
-    fn scroll_offset_stops_at_both_ends() {
-        assert_eq!(scroll_offset(100, 10, 0), 90);
-        assert_eq!(scroll_offset(100, 10, 5), 85);
-        assert_eq!(scroll_offset(100, 10, u16::MAX), 0);
-        assert_eq!(scroll_offset(5, 10, 0), 0);
+    fn max_scroll_back_stops_at_the_start() {
+        assert_eq!(max_scroll_back(100, 10), 90);
+        assert_eq!(max_scroll_back(5, 10), 0);
     }
 
     #[test]
