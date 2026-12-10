@@ -3,7 +3,7 @@
 //! This module owns the terminal and drives `App::update` and `view::draw`. It
 //! must not build requests or touch SQLite outside the event loop.
 
-use std::io::{self, IsTerminal, Stdout};
+use std::io::{self, IsTerminal, Stdout, Write};
 use std::panic;
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -224,6 +224,9 @@ fn restore_terminal() {
     if RAW_MODE.swap(false, Ordering::SeqCst) {
         let _ = disable_raw_mode();
     }
+    // Stderr is unbuffered in practice, but flush explicitly so a shutdown or
+    // panic path cannot drop the restore bytes.
+    let _ = io::stderr().flush();
 }
 
 /// Restore the terminal before the previous panic hook prints the message.

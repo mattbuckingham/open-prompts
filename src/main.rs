@@ -41,8 +41,6 @@ mod tui;
 #[allow(dead_code)]
 mod wire;
 
-use std::io::IsTerminal;
-
 use anyhow::Context;
 use clap::Parser;
 
@@ -56,13 +54,8 @@ async fn main() -> anyhow::Result<()> {
         .context("waiting for the configuration to load")??;
 
     // F11: launching with no subcommand opens the TUI. T11 adds the other
-    // subcommands, which return before this point. Until then there is no
-    // non-interactive action to take, so say why instead of failing inside the
-    // terminal setup.
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        anyhow::bail!("the TUI needs an interactive terminal on stdin and stdout");
-    }
-
+    // subcommands, which return before this point. `tui::run` refuses a
+    // non-interactive stdin/stdout with a clear error.
     tui::run().await.context("running the terminal interface")?;
 
     Ok(())
