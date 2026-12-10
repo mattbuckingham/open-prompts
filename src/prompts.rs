@@ -108,8 +108,8 @@ pub fn create_for_chat(
     let contents = match fs::read(default_file) {
         Ok(contents) => contents,
         Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            // The user may never have run `init`; a blank prompt is still
-            // usable and the chat can run without a system field (F4).
+            // PRODUCT_SPEC F4: "If `default_prompt_file` is missing, the new
+            // file is created empty." A blank prompt means no system field.
             Vec::new()
         }
         Err(source) => {

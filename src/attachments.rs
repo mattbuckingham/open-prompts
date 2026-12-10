@@ -520,6 +520,28 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_file_larger_than_the_store_can_record() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let source = directory.path().join("huge.png");
+        let attachments = directory.path().join("attachments");
+        let file = fs::File::create(&source)?;
+        file.set_len(u64::from(u32::MAX) + 1)?;
+
+        let error = match import(&source, &attachments) {
+            Ok(_) => panic!("an oversized file should be refused"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::TooLarge { ref path } if path == &source),
+            "unexpected error: {error}"
+        );
+        assert!(!attachments.exists());
+        Ok(())
+    }
+
     #[test]
     fn refuses_to_replace_an_existing_file_with_other_bytes() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
