@@ -16,7 +16,8 @@ use crate::wire::WireRequest;
 use super::super::action::Action;
 use super::super::effects::Effect;
 use super::super::keymap;
-use super::super::screens::confirm::{ConfirmEvent, ConfirmKind};
+use super::super::screens::attach_path::{self, AttachPathEvent};
+use super::super::screens::confirm::{Confirm, ConfirmEvent, ConfirmKind};
 use super::super::screens::exchange_log::ExchangeLogEvent;
 use super::super::screens::model_picker::{ModelPicker, PickerEvent, PickerPurpose};
 use super::super::screens::palette::{Palette, PaletteEvent};
@@ -53,6 +54,8 @@ enum ScreenOutcome {
         /// The user turn that produced it, if any.
         draft: Option<UserDraft>,
     },
+    /// Attach the path typed into the attach dialog.
+    AttachPath(String),
     /// Keep the preview's non-reserved body fields as the chat params.
     PreviewParams(Map<String, Value>),
     /// Copy the preview's curl command.
@@ -78,13 +81,41 @@ impl App {
                 self.needs_redraw = true;
                 Vec::new()
             }
-            Event::Paste(text) if self.focus == Focus::Prompt => {
-                self.prompt.insert_str(text);
-                self.needs_redraw = true;
+            Event::Paste(text) => {
+                self.paste(text);
                 Vec::new()
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Put pasted text in the path dialog, offer to attach one image path, or
+    /// insert it in the prompt.
+    fn paste(&mut self, text: String) {
+        if let Some(Screen::AttachPath(path)) = &mut self.screen {
+            path.paste(&text);
+            self.needs_redraw = true;
+            return;
+        }
+        if self.screen.is_some() || self.focus != Focus::Prompt {
+            return;
+        }
+        if let Some(path) = attach_path::pasted_image(&text) {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            self.screen = Some(Screen::Confirm(Confirm::with_verb(
+                "Attach image",
+                format!("Attach \"{name}\"?\nEnter/y attach · Esc/n paste the path."),
+                "attach",
+                ConfirmKind::AttachPastedImage(path),
+            )));
+            self.needs_redraw = true;
+            return;
+        }
+        self.prompt.insert_str(text);
+        self.needs_redraw = true;
     }
 
     /// Apply a live model list to the open picker, if any.
@@ -139,6 +170,9 @@ impl App {
         if self.focus == Focus::Prompt {
             return self.handle_prompt_key(key);
         }
+        if self.focus == Focus::Attachments {
+            return self.handle_attachment_key(key);
+        }
         match keymap::action_for_key(key, self.focus) {
             Some(action) => self.apply(action),
             None => Vec::new(),
@@ -184,6 +218,33 @@ impl App {
                 self.needs_redraw = true;
                 Vec::new()
             }
+        }
+    }
+
+    /// Route one key press to the attachment chip row.
+    fn handle_attachment_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        match key.code {
+            KeyCode::Esc => {
+                self.focus = Focus::Prompt;
+                self.needs_redraw = true;
+                Vec::new()
+            }
+            KeyCode::Left => {
+                self.select_image(-1);
+                Vec::new()
+            }
+            KeyCode::Right => {
+                self.select_image(1);
+                Vec::new()
+            }
+            KeyCode::Delete => {
+                self.remove_selected_image();
+                Vec::new()
+            }
+            _ => match keymap::action_for_key(key, Focus::Attachments) {
+                Some(action) => self.apply(action),
+                None => Vec::new(),
+            },
         }
     }
 
@@ -260,6 +321,11 @@ impl App {
                     None => ScreenOutcome::CancelConfirm(confirm.kind()),
                 },
             },
+            Screen::AttachPath(path) => match path.handle_key(key) {
+                None => ScreenOutcome::Keep,
+                Some(AttachPathEvent::Cancel) => ScreenOutcome::Close,
+                Some(AttachPathEvent::Submit(value)) => ScreenOutcome::AttachPath(value),
+            },
             Screen::Params(editor) => match editor.handle_key(key) {
                 None => ScreenOutcome::Keep,
                 Some(ParamsEvent::Cancel) => ScreenOutcome::Close,
@@ -322,6 +388,10 @@ impl App {
                 self.cancel_confirm(kind);
                 Vec::new()
             }
+            ScreenOutcome::AttachPath(value) => {
+                self.submit_attach_path(&value);
+                Vec::new()
+            }
             ScreenOutcome::Params(edits) => {
                 self.save_params(edits);
                 Vec::new()
@@ -347,6 +417,18 @@ impl App {
                 self.screen = None;
                 self.apply(action)
             }
+        }
+    }
+
+    /// Undo whatever a cancelled confirmation was carrying.
+    fn cancel_confirm(&mut self, kind: ConfirmKind) {
+        match kind {
+            ConfirmKind::Rewind(_) => self.pending_rewind = None,
+            ConfirmKind::AttachPastedImage(path) => {
+                self.prompt.insert_str(path.display().to_string());
+                self.needs_redraw = true;
+            }
+            _ => {}
         }
     }
 
@@ -380,6 +462,7 @@ impl App {
             Action::DeleteChat => self.confirm_delete(),
             Action::ExportChat => self.export_selected(),
             Action::Send => self.request_send(),
+            Action::AttachImage => self.open_attach_path(),
             Action::PreviewRequest => self.preview_request(),
             Action::ShowExchangeLog => self.open_exchange_log(),
             Action::InsertNewline => self.insert_newline(),
@@ -420,8 +503,10 @@ impl App {
     /// Move to the next pane in the Tab cycle.
     fn focus_next(&mut self) -> Vec<Effect> {
         let mut next = self.focus.next();
-        // A hidden sidebar is not part of the cycle.
-        if next == Focus::Sidebar && !self.sidebar_visible {
+        // A hidden sidebar and an empty chip row are not part of the cycle.
+        while (next == Focus::Sidebar && !self.sidebar_visible)
+            || (next == Focus::Attachments && self.pending_images.is_empty())
+        {
             next = next.next();
         }
         self.focus = next;

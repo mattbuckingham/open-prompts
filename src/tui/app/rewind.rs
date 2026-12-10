@@ -172,13 +172,6 @@ impl App {
             None => Vec::new(),
         }
     }
-
-    /// Clear a pending rewind when its confirmation is cancelled.
-    pub(super) fn cancel_confirm(&mut self, kind: ConfirmKind) {
-        if matches!(kind, ConfirmKind::Rewind(_)) {
-            self.pending_rewind = None;
-        }
-    }
 }
 
 /// "1 message" or "3 messages", with the noun singularized when needed.

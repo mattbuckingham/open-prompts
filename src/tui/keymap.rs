@@ -15,6 +15,8 @@ pub(crate) fn action_for_key(key: KeyEvent, focus: Focus) -> Option<Action> {
     match focus {
         Focus::Prompt => prompt_action(key),
         Focus::Conversation => scrolling_action(key),
+        // The chip row handles its arrows, Delete and Esc before this module.
+        Focus::Attachments => None,
         // The sidebar handles arrows, Enter, Esc and typing before this module.
         Focus::Sidebar => sidebar_action(key),
     }
@@ -43,6 +45,9 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         }
         KeyCode::Char('f' | 'F') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::FocusSearch)
+        }
+        KeyCode::Char('a' | 'A') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::AttachImage)
         }
         KeyCode::Char('l' | 'L') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::ShowExchangeLog)
@@ -498,6 +503,29 @@ mod tests {
                 Some(Action::PreviewRequest)
             );
         }
+    }
+
+    #[test]
+    fn ctrl_a_attaches_an_image() {
+        for focus in [
+            Focus::Sidebar,
+            Focus::Conversation,
+            Focus::Prompt,
+            Focus::Attachments,
+        ] {
+            assert_eq!(
+                mapped(KeyCode::Char('a'), KeyModifiers::CONTROL, focus),
+                Some(Action::AttachImage)
+            );
+        }
+        assert_eq!(
+            mapped(
+                KeyCode::Char('A'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                Focus::Prompt
+            ),
+            Some(Action::AttachImage)
+        );
     }
 
     #[test]

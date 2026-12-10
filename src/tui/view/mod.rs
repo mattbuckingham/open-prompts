@@ -25,7 +25,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     let rows = Layout::vertical([
         Constraint::Length(1), // header
         Constraint::Min(1),    // sidebar and conversation
-        Constraint::Length(1), // attachment chips, empty until T21
+        Constraint::Length(1), // attachment chips
         Constraint::Length(3), // prompt
         Constraint::Length(1), // footer
     ])
@@ -41,7 +41,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
         conversation::draw(frame, rows[1], app);
     }
 
-    attachments::draw(frame, rows[2]);
+    attachments::draw(frame, rows[2], app);
     prompt::draw(frame, rows[3], app);
     footer::draw(frame, rows[4], app);
 
@@ -54,6 +54,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
             Screen::Preview(preview) => preview.draw(frame, area, theme),
             Screen::ExchangeLog(log) => log.draw(frame, area, theme),
             Screen::Palette(palette) => palette.draw(frame, area, theme),
+            Screen::AttachPath(path) => path.draw(frame, area, theme),
         }
     }
 
@@ -158,6 +159,21 @@ mod tests {
         assert!(screen.contains("Request preview"), "screen:\n{screen}");
         assert!(screen.contains("POST"), "screen:\n{screen}");
         assert!(screen.contains("Ctrl+S send"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn attach_path_draws_over_the_layout() {
+        use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+        let mut app = App::with_conversation(Vec::new());
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char('a'),
+            KeyModifiers::CONTROL,
+        )));
+
+        let screen = render_app(&app, 80, 24);
+        assert!(screen.contains("Attach image"), "screen:\n{screen}");
+        assert!(screen.contains("Tab complete"), "screen:\n{screen}");
     }
 
     #[test]

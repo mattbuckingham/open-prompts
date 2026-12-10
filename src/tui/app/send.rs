@@ -6,17 +6,15 @@
 //! `edited = true` in its exchange. `effects.rs` spawns the HTTP task; this
 //! module never performs it.
 
-use std::collections::HashMap;
-
 use crate::engine::{self, AppEvent, UserDraft};
 use crate::providers::Accumulator;
 use crate::storage::{Chat, ChatId, ExchangeId, NewExchange, NewMessage, Role};
 use crate::wire::WireRequest;
 
 use super::super::effects::Effect;
-use super::super::screens::confirm::RewindAction;
-use super::App;
+use super::super::screens::confirm::{Confirm, ConfirmKind, RewindAction};
 use super::rewind::PendingRewind;
+use super::{App, Screen};
 
 /// Everything an effect needs to spawn one send.
 pub(crate) struct PreparedSend {
@@ -49,6 +47,16 @@ impl App {
             .map(|edit| edit.position);
         let preview = self.preview_enabled(&chat);
         if rewind.is_none() && !preview {
+            if let Some(message) = self.large_image_warning() {
+                self.screen = Some(Screen::Confirm(Confirm::with_verb(
+                    "Large images",
+                    message,
+                    "send",
+                    ConfirmKind::SendLargeImages,
+                )));
+                self.needs_redraw = true;
+                return Vec::new();
+            }
             return vec![Effect::Send];
         }
 
@@ -122,14 +130,12 @@ impl App {
             return None;
         }
         let text = self.prompt_text();
-        if text.trim().is_empty() {
-            self.set_status("Type a message before sending".to_string());
+        let images = self.draft_images();
+        if text.trim().is_empty() && images.is_empty() {
+            self.set_status("Type a message or attach an image before sending".to_string());
             return None;
         }
-        let draft = UserDraft {
-            text,
-            images: Vec::new(),
-        };
+        let draft = UserDraft { text, images };
         Some((chat, draft))
     }
 
@@ -180,6 +186,15 @@ impl App {
         edited: bool,
         rewind: Option<i64>,
     ) -> Option<PreparedSend> {
+        // Load the image bytes before saving anything, so a missing stored
+        // file blocks the send instead of leaving a message without its images.
+        let images = match self.attachment_bytes() {
+            Ok(images) => images,
+            Err(error) => {
+                self.set_status(format!("Cannot load the images: {error}"));
+                return None;
+            }
+        };
         if !self.write_turn(chat, draft, rewind) {
             return None;
         }
@@ -187,7 +202,7 @@ impl App {
         self.reload_open_messages();
 
         let exchange_id = self.start_exchange(chat, &wire, edited)?;
-        let body = match wire.body_for_sending(&HashMap::new()) {
+        let body = match wire.body_for_sending(&images) {
             Ok(body) => body,
             Err(error) => {
                 self.set_status(format!("Cannot render the body: {error}"));
@@ -208,30 +223,46 @@ impl App {
     }
 
     /// Save the new turn, or replace the tail from `rewind`, before sending.
+    ///
+    /// The attachment rows and links are written in the same transaction as
+    /// the message, so a chip is never lost from a stored turn.
     fn write_turn(&mut self, chat: &Chat, draft: Option<&UserDraft>, rewind: Option<i64>) -> bool {
+        let links: Vec<_> = if draft.is_some() {
+            self.pending_images
+                .iter()
+                .map(|image| (image.attachment(), image.filename.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
         if let Some(position) = rewind {
             let replacement = draft.map(|draft| NewMessage::user(draft.text.clone()));
-            if let Err(error) = self
-                .store
-                .rewind_from(chat.id, position, replacement.as_ref())
-            {
+            if let Err(error) = self.store.rewind_from_with_attachments(
+                chat.id,
+                position,
+                replacement.as_ref(),
+                &links,
+            ) {
                 self.set_status(format!("Cannot rewrite the history: {error}"));
                 return false;
             }
             self.prompt = super::new_prompt();
+            self.clear_pending_images();
             self.edit = None;
             self.pending_rewind = None;
             self.selected_message = None;
             // The deleted turns may have cached renderings of their own.
             self.clear_render_cache();
         } else if let Some(draft) = draft {
-            if let Err(error) = self
-                .store
-                .append_message(chat.id, &NewMessage::user(draft.text.clone()))
-            {
+            if let Err(error) = self.store.append_message_with_attachments(
+                chat.id,
+                &NewMessage::user(draft.text.clone()),
+                &links,
+            ) {
                 self.set_status(format!("Cannot save the message: {error}"));
                 return false;
             }
+            self.clear_pending_images();
             self.prompt = super::new_prompt();
         }
         true

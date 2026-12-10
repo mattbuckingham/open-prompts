@@ -36,13 +36,11 @@ impl App {
             return Vec::new();
         }
         let text = self.prompt_text();
-        let draft = if text.trim().is_empty() {
+        let images = self.draft_images();
+        let draft = if text.trim().is_empty() && images.is_empty() {
             None
         } else {
-            Some(UserDraft {
-                text,
-                images: Vec::new(),
-            })
+            Some(UserDraft { text, images })
         };
         let rewind = self
             .edit

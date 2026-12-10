@@ -90,6 +90,9 @@ impl App {
             position: message.position,
             role: message.role,
         });
+        // Restoring a message's own images is deferred; until then, never let
+        // chips from the previous prompt attach to an edit.
+        self.clear_pending_images();
         self.set_prompt(&message.content);
         let title = match message.role {
             Role::User => " Editing message ",
@@ -146,6 +149,7 @@ impl App {
     fn clear_edit_state(&mut self) {
         self.edit = None;
         self.pending_rewind = None;
+        self.clear_pending_images();
         self.prompt = super::new_prompt();
         self.needs_redraw = true;
     }

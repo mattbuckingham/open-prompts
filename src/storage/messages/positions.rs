@@ -5,8 +5,8 @@
 
 use rusqlite::{OptionalExtension, named_params, params};
 
-use super::MessageId;
-use super::writes::insert_message;
+use super::writes::{insert_message, link_attachments};
+use super::{Attachment, MessageId};
 use crate::storage::{ChatId, NewMessage, Result, StorageError, Store, now_millis};
 
 impl Store {
@@ -51,13 +51,42 @@ impl Store {
         position: i64,
         replacement: Option<&NewMessage>,
     ) -> Result<usize> {
+        self.rewrite_from(chat_id, position, replacement, &[])
+    }
+
+    /// Like [`Self::rewind_from`], but the replacement carries images.
+    ///
+    /// The attachment rows and links are inserted in the same transaction as
+    /// the replacement message. A missing file is refused before anything is
+    /// deleted, so a failed rewind leaves the history untouched.
+    pub fn rewind_from_with_attachments(
+        &mut self,
+        chat_id: ChatId,
+        position: i64,
+        replacement: Option<&NewMessage>,
+        attachments: &[(Attachment, String)],
+    ) -> Result<usize> {
+        self.rewrite_from(chat_id, position, replacement, attachments)
+    }
+
+    /// The transaction shared by the two `rewind_from` forms.
+    fn rewrite_from(
+        &mut self,
+        chat_id: ChatId,
+        position: i64,
+        replacement: Option<&NewMessage>,
+        attachments: &[(Attachment, String)],
+    ) -> Result<usize> {
+        self.ensure_attachment_files(attachments)?;
+
         let tx = self.conn.transaction()?;
         let removed = tx.execute(
             "DELETE FROM messages WHERE chat_id = ?1 AND position >= ?2",
             params![chat_id, position],
         )?;
         if let Some(new) = replacement {
-            insert_message(&tx, chat_id, new)?;
+            let id = insert_message(&tx, chat_id, new)?;
+            link_attachments(&tx, id, attachments)?;
         } else if removed > 0 {
             tx.execute(
                 "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
@@ -285,6 +314,44 @@ mod tests {
             "unexpected error: {error}"
         );
         assert_eq!(store.messages(chat)?.len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn a_rewound_replacement_links_its_image() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut store = Store::open(&temp.path().join("chats.db"))?;
+        let chat = new_chat(&mut store, "Rewind image")?;
+        for text in ["one", "two", "three"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        let sha256 = "b".repeat(64);
+        let Some(attachments) = store.attachments_dir() else {
+            panic!("the file store should have an attachment directory");
+        };
+        std::fs::write(attachments.join(format!("{sha256}.png")), b"image")?;
+        let attachment = Attachment {
+            sha256: sha256.clone(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 5,
+            width: Some(1),
+            height: Some(1),
+        };
+
+        let removed = store.rewind_from_with_attachments(
+            chat,
+            1,
+            Some(&NewMessage::user("replacement".to_string())),
+            &[(attachment, "image.png".to_string())],
+        )?;
+
+        assert_eq!(removed, 2);
+        let messages = store.messages(chat)?;
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1].content, "replacement");
+        assert_eq!(messages[1].attachments.len(), 1);
+        assert_eq!(messages[1].attachments[0].filename, "image.png");
         Ok(())
     }
 }
