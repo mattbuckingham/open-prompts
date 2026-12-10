@@ -4,8 +4,8 @@
 //! events. They must not perform I/O, read config files or depend on the UI.
 
 pub mod anthropic;
-// These empty modules exist from the skeleton (T1). Their adapters and
-// accumulator variants arrive with T7 and T8.
+// The Gemini module is still an empty skeleton from T1; its adapter and
+// accumulator variant arrive with T8.
 pub mod gemini;
 pub mod openai;
 
@@ -148,13 +148,14 @@ pub trait Adapter {
 
 /// Collects one response stream into events and a [`Finished`] value.
 ///
-/// There is one variant per provider type. The OpenAI and Gemini variants
-/// arrive with their adapters in T7 and T8, and the `adapter_for` factory is
-/// added then too so it never has an arm without an adapter.
+/// There is one variant per provider type. The Gemini variant arrives with its
+/// adapter in T8, and the `adapter_for` factory is added then too.
 #[derive(Debug)]
 pub enum Accumulator {
     /// Anthropic Messages API.
     Anthropic(anthropic::AnthropicAccumulator),
+    /// OpenAI Chat Completions and compatible servers.
+    OpenAi(openai::OpenAiAccumulator),
 }
 
 impl Accumulator {
@@ -162,6 +163,7 @@ impl Accumulator {
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
         match self {
             Accumulator::Anthropic(accumulator) => accumulator.on_sse(event),
+            Accumulator::OpenAi(accumulator) => accumulator.on_sse(event),
         }
     }
 
@@ -169,6 +171,7 @@ impl Accumulator {
     pub fn finish(self) -> Finished {
         match self {
             Accumulator::Anthropic(accumulator) => accumulator.finish(),
+            Accumulator::OpenAi(accumulator) => accumulator.finish(),
         }
     }
 }
@@ -190,6 +193,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::anthropic::AnthropicAdapter;
+    use super::openai::OpenAiAdapter;
     use super::{Adapter, StreamEvent, join_url};
     use crate::sse::SseEvent;
 
@@ -249,5 +253,26 @@ mod tests {
             finished.native,
             Some(json!([{"type": "text", "text": "hi"}]))
         );
+    }
+
+    #[test]
+    fn the_accumulator_delegates_to_the_openai_accumulator() {
+        let mut accumulator = OpenAiAdapter.new_accumulator();
+        let delta = SseEvent {
+            event: None,
+            data: json!({
+                "choices": [{"index": 0, "delta": {"content": "hi"}, "finish_reason": null}],
+            })
+            .to_string(),
+            id: None,
+        };
+        assert_eq!(
+            accumulator.on_sse(&delta),
+            vec![StreamEvent::TextDelta("hi".to_string())]
+        );
+
+        let finished = accumulator.finish();
+        assert_eq!(finished.text, "hi");
+        assert_eq!(finished.native, None);
     }
 }
