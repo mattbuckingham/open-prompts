@@ -183,6 +183,7 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
         path: source.to_path_buf(),
     })?;
     let bytes = u32::try_from(data.len()).map_err(|_| AttachmentError::TooLarge {
+        // Defence in depth for a file that grew after the metadata check.
         path: source.to_path_buf(),
     })?;
     let sha256 = sha256_hex(&data);
@@ -273,6 +274,10 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 /// Write the file only if it does not exist yet, atomically.
+///
+/// `rename` replaces an existing target on Unix. On Windows it fails when the
+/// target exists, so a concurrent import of the same bytes is accepted through
+/// the recovery branch below rather than treated as an error.
 fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
     if path.exists() {
         return Ok(());
@@ -429,6 +434,35 @@ mod tests {
             !attachments.exists(),
             "a rejected import created the attachment directory"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_imports_share_one_stored_file() -> Result<(), Box<dyn Error>> {
+        let directory = store()?;
+        let attachments = directory.path().join("attachments");
+        let source = fixture("tiny.png");
+        let expected = fs::read(&source)?;
+
+        let mut threads = Vec::new();
+        for _ in 0..4 {
+            let source = source.clone();
+            let attachments = attachments.clone();
+            threads.push(std::thread::spawn(move || import(&source, &attachments)));
+        }
+        for thread in threads {
+            let result = thread
+                .join()
+                .map_err(|_| std::io::Error::other("an import thread panicked"))?;
+            result?;
+        }
+
+        assert_eq!(fs::read_dir(&attachments)?.count(), 1);
+        let stored = fs::read_dir(&attachments)?.next().transpose()?;
+        let Some(stored) = stored else {
+            panic!("the concurrent imports stored nothing");
+        };
+        assert_eq!(fs::read(stored.path())?, expected);
         Ok(())
     }
 
