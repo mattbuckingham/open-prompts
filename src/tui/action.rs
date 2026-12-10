@@ -42,6 +42,9 @@ pub(crate) enum Action {
     DeleteMessage,
     /// Copy the selected message's text.
     CopyMessage,
+    /// Open the selected message's image, or the highlighted chip, in the
+    /// system viewer.
+    OpenImage,
     /// Open the exchange that produced the selected reply.
     ShowMessageExchange,
     /// Show the open chat's raw request/response log.
@@ -135,6 +138,7 @@ const ALL: &[Action] = &[
     Action::RegenerateMessage,
     Action::DeleteMessage,
     Action::CopyMessage,
+    Action::OpenImage,
     Action::ShowMessageExchange,
     Action::ShowExchangeLog,
     Action::NewChat,
@@ -182,6 +186,7 @@ impl Action {
             Action::RegenerateMessage => "Regenerate reply",
             Action::DeleteMessage => "Delete message",
             Action::CopyMessage => "Copy message",
+            Action::OpenImage => "Open image",
             Action::ShowMessageExchange => "Open message exchange",
             Action::ShowExchangeLog => "Open exchange log",
             Action::NewChat => "New chat",
@@ -224,6 +229,7 @@ impl Action {
             Action::RegenerateMessage => "r",
             Action::DeleteMessage => "d",
             Action::CopyMessage => "y",
+            Action::OpenImage => "o",
             Action::ShowMessageExchange => "l",
             Action::ShowExchangeLog => "Ctrl+L",
             Action::NewChat => "Ctrl+N",
@@ -266,6 +272,7 @@ impl Action {
             | Action::RegenerateMessage
             | Action::DeleteMessage
             | Action::CopyMessage
+            | Action::OpenImage
             | Action::ShowMessageExchange
             | Action::ShowExchangeLog => HelpSection::Conversation,
             Action::NewChat

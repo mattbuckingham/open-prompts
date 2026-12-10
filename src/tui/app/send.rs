@@ -35,6 +35,12 @@ impl App {
     /// it immediately. Editing a user message always replaces it through a
     /// confirmation, so its request is assembled from the history before it.
     pub(super) fn request_send(&mut self) -> Vec<Effect> {
+        self.send_prompt(true)
+    }
+
+    /// The send path, with the large-image confirmation skipped once the user
+    /// has accepted it.
+    pub(super) fn send_prompt(&mut self, check_large: bool) -> Vec<Effect> {
         if self.editing_role() == Some(Role::Assistant) {
             return self.save_assistant_edit();
         }
@@ -46,17 +52,21 @@ impl App {
             .filter(|edit| edit.chat_id == chat.id && edit.role == Role::User)
             .map(|edit| edit.position);
         let preview = self.preview_enabled(&chat);
+        // A preview is the user's own review, so it needs no second warning.
+        if check_large
+            && !preview
+            && let Some(message) = self.large_image_warning()
+        {
+            self.screen = Some(Screen::Confirm(Confirm::with_verb(
+                "Large images",
+                message,
+                "send",
+                ConfirmKind::SendLargeImages,
+            )));
+            self.needs_redraw = true;
+            return Vec::new();
+        }
         if rewind.is_none() && !preview {
-            if let Some(message) = self.large_image_warning() {
-                self.screen = Some(Screen::Confirm(Confirm::with_verb(
-                    "Large images",
-                    message,
-                    "send",
-                    ConfirmKind::SendLargeImages,
-                )));
-                self.needs_redraw = true;
-                return Vec::new();
-            }
             return vec![Effect::Send];
         }
 

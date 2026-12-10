@@ -316,7 +316,7 @@ impl App {
                 self.add_image(&path);
                 Vec::new()
             }
-            ConfirmKind::SendLargeImages => vec![Effect::Send],
+            ConfirmKind::SendLargeImages => self.send_prompt(false),
         }
     }
 

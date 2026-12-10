@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::attachments::{self, ImportedImage};
 use crate::engine::DraftImage;
-use crate::storage::Attachment;
+use crate::storage::{Attachment, MessageAttachment};
 
 use super::super::effects::Effect;
 use super::super::screens::attach_path::AttachPath;
@@ -61,6 +61,22 @@ impl PendingImage {
             bytes: self.bytes,
             width: Some(self.width),
             height: Some(self.height),
+        }
+    }
+
+    /// Rebuild a chip from an image already linked to a stored message.
+    ///
+    /// Stored dimensions are always present because our importer records them;
+    /// `unwrap_or(0)` only covers a row written before that was true.
+    fn from_stored(attachment: &MessageAttachment) -> PendingImage {
+        PendingImage {
+            sha256: attachment.sha256.clone(),
+            mime: attachment.mime.clone(),
+            ext: attachment.ext.clone(),
+            filename: attachment.filename.clone(),
+            bytes: attachment.bytes,
+            width: attachment.width.unwrap_or(0),
+            height: attachment.height.unwrap_or(0),
         }
     }
 
@@ -240,6 +256,53 @@ impl App {
     pub(super) fn clear_pending_images(&mut self) {
         self.pending_images.clear();
         self.selected_image = 0;
+    }
+
+    /// Replace the chips with the images stored on one message.
+    ///
+    /// Editing a user message restores its own attachments, so the replacement
+    /// keeps them unless the user removes a chip. An assistant reply has none.
+    pub(super) fn restore_images(&mut self, attachments: &[MessageAttachment]) {
+        self.clear_pending_images();
+        for attachment in attachments {
+            self.pending_images
+                .push(PendingImage::from_stored(attachment));
+        }
+        self.selected_image = 0;
+    }
+
+    /// Open the highlighted chip or the selected message's first image.
+    pub(super) fn open_selected_image(&mut self) -> Vec<Effect> {
+        let Some((sha256, ext)) = self.image_to_open() else {
+            return Vec::new();
+        };
+        let Some(path) = self.store.attachment_path(&sha256, &ext) else {
+            self.set_status("This store has no attachment directory".to_string());
+            return Vec::new();
+        };
+        vec![Effect::OpenImage { path }]
+    }
+
+    /// The stored file name of the image `o` would open.
+    fn image_to_open(&mut self) -> Option<(String, String)> {
+        if self.focus == Focus::Attachments {
+            return match self.pending_images.get(self.selected_image) {
+                Some(image) => Some((image.sha256.clone(), image.ext.clone())),
+                None => {
+                    self.set_status("No image is selected".to_string());
+                    None
+                }
+            };
+        }
+        let Some(message) = self.selected_message() else {
+            self.set_status("Select a message first".to_string());
+            return None;
+        };
+        let Some(attachment) = message.attachments.first() else {
+            self.set_status("That message has no images".to_string());
+            return None;
+        };
+        Some((attachment.sha256.clone(), attachment.ext.clone()))
     }
 }
 
