@@ -129,6 +129,8 @@ impl App {
         self.clear_render_cache();
         self.scroll_back = 0;
         self.focus = Focus::Conversation;
+        // A draft belongs to the chat that was open; never carry it across.
+        self.prompt = super::new_prompt();
         self.select_chat_id(chat_id);
         self.status = None;
         self.needs_redraw = true;

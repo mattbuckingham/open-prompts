@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 
 use crate::attachments::{self, ImportedImage};
 use crate::config::Config;
-use crate::engine::{DraftImage, UserDraft, assemble_request};
+use crate::engine::{DraftImage, UserDraft, assemble_request, secrets_for};
 use crate::storage::{Attachment, Chat, NewChat, NewExchange, NewMessage, Store};
 use crate::target::Target;
 use crate::wire::WireRequest;
@@ -282,28 +282,4 @@ fn attachment_bytes(
         bytes.insert(imported.sha256.clone(), data);
     }
     Ok(bytes)
-}
-
-/// Every credential the storage layer must redact from a saved reply.
-fn secrets_for(config: &Config, chat: &Chat) -> Vec<String> {
-    let mut secrets = Vec::new();
-    if let Some(provider) = config.providers.get(&chat.provider)
-        && let Some(key) = provider.resolved_api_key()
-    {
-        secrets.push(key);
-    }
-    if let Some(provider) = config.providers.get(&chat.provider) {
-        collect_secret_headers(&provider.headers, &mut secrets);
-    }
-    collect_secret_headers(&chat.headers, &mut secrets);
-    secrets
-}
-
-/// Add credential-looking header values to the redaction list.
-fn collect_secret_headers(headers: &BTreeMap<String, String>, secrets: &mut Vec<String>) {
-    for (name, value) in headers {
-        if crate::wire::is_secret_header(name) && !value.is_empty() {
-            secrets.push(value.clone());
-        }
-    }
 }

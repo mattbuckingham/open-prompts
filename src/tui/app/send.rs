@@ -1,0 +1,191 @@
+//! Turning the prompt into a stored user message and a running generation.
+//!
+//! The request is assembled before the user message is saved, so a blocked send
+//! (missing prompt file, reserved param) leaves no half-written exchange.
+//! `effects.rs` spawns the HTTP task; this module never performs it.
+
+use std::collections::HashMap;
+
+use crate::engine::{self, AppEvent, UserDraft};
+use crate::providers::Accumulator;
+use crate::storage::{Chat, ChatId, ExchangeId, NewExchange, NewMessage};
+use crate::wire::WireRequest;
+
+use super::App;
+
+/// Everything an effect needs to spawn one send.
+pub(crate) struct PreparedSend {
+    /// The chat expecting the reply.
+    pub(crate) chat_id: ChatId,
+    /// The assembled request, with attachment placeholders.
+    pub(crate) wire: WireRequest,
+    /// The body with placeholders expanded.
+    pub(crate) body: String,
+    /// Collects this provider's stream.
+    pub(crate) accumulator: Accumulator,
+    /// The exchange row this send updates.
+    pub(crate) exchange_id: ExchangeId,
+}
+
+impl App {
+    /// Assemble, validate and save the prompt, ready for `effects` to send.
+    pub(crate) fn prepare_send(&mut self) -> Option<PreparedSend> {
+        let Some(conversation) = self.conversation.as_ref() else {
+            self.set_status("No chat open".to_string());
+            return None;
+        };
+        let chat = conversation.chat.clone();
+        if self.generations.is_streaming(chat.id) {
+            self.set_status("This chat is already replying; Esc stops it".to_string());
+            return None;
+        }
+        let text = self.prompt_text();
+        if text.trim().is_empty() {
+            self.set_status("Type a message before sending".to_string());
+            return None;
+        }
+
+        // The draft is included by the assembler, so the request and the saved
+        // history are the same turn. Nothing is written if this is blocked.
+        let draft = UserDraft {
+            text: text.clone(),
+            images: Vec::new(),
+        };
+        let wire = match engine::assemble_request(&self.config, &self.store, &chat, Some(&draft)) {
+            Ok(wire) => wire,
+            Err(error) => {
+                self.set_status(error.to_string());
+                return None;
+            }
+        };
+        if let Err(error) = self.store.append_message(chat.id, &NewMessage::user(text)) {
+            self.set_status(format!("Cannot save the message: {error}"));
+            return None;
+        }
+        self.status = None;
+        self.prompt = super::new_prompt();
+        self.reload_open_messages();
+
+        let exchange_id = self.start_exchange(&chat, &wire)?;
+        let body = match wire.body_for_sending(&HashMap::new()) {
+            Ok(body) => body,
+            Err(error) => {
+                self.set_status(format!("Cannot render the body: {error}"));
+                return None;
+            }
+        };
+        let Some(provider) = self.config.providers.get(&chat.provider) else {
+            self.set_status(format!("Provider `{}` is not configured", chat.provider));
+            return None;
+        };
+        Some(PreparedSend {
+            chat_id: chat.id,
+            wire,
+            body,
+            accumulator: crate::providers::adapter_for(provider.provider_type).new_accumulator(),
+            exchange_id,
+        })
+    }
+
+    /// Record the exchange row before the send starts.
+    fn start_exchange(&mut self, chat: &Chat, wire: &WireRequest) -> Option<ExchangeId> {
+        let request = match wire.to_log_json() {
+            Ok(request) => request,
+            Err(error) => {
+                self.set_status(format!("Cannot log the request: {error}"));
+                return None;
+            }
+        };
+        match self.store.start_exchange(&NewExchange {
+            chat_id: chat.id,
+            message_id: None,
+            request,
+            edited: false,
+        }) {
+            Ok(id) => Some(id),
+            Err(error) => {
+                self.set_status(format!("Cannot start the exchange: {error}"));
+                None
+            }
+        }
+    }
+
+    /// Apply one report from a running generation.
+    pub(crate) fn handle_stream_event(&mut self, event: AppEvent) {
+        match event {
+            AppEvent::Stream { chat_id, event } => {
+                self.generations.apply(chat_id, &event);
+                self.needs_redraw = true;
+            }
+            AppEvent::Finished {
+                chat_id,
+                exchange_id,
+                outcome,
+            } => self.finish_generation(chat_id, exchange_id, outcome),
+        }
+    }
+
+    /// Save a finished generation and refresh the open chat.
+    fn finish_generation(
+        &mut self,
+        chat_id: ChatId,
+        exchange_id: ExchangeId,
+        outcome: engine::SendOutcome,
+    ) {
+        let chat = match self
+            .conversation
+            .as_ref()
+            .filter(|conversation| conversation.chat.id == chat_id)
+        {
+            Some(conversation) => conversation.chat.clone(),
+            None => match self.store.chat(chat_id) {
+                Ok(Some(chat)) => chat,
+                Ok(None) => {
+                    // The chat was deleted mid-stream; drop the entry so it
+                    // cannot keep sounding like a running generation.
+                    self.generations.remove(chat_id);
+                    self.set_status(format!("Chat {chat_id} disappeared"));
+                    return;
+                }
+                Err(error) => {
+                    self.generations.remove(chat_id);
+                    self.set_status(format!("Cannot load chat {chat_id}: {error}"));
+                    return;
+                }
+            },
+        };
+        let secrets = engine::secrets_for(&self.config, &chat);
+        if let Err(error) =
+            self.generations
+                .finish(&mut self.store, &chat, exchange_id, outcome, &secrets)
+        {
+            self.set_status(format!("Cannot save the reply: {error}"));
+            return;
+        }
+        if self
+            .conversation
+            .as_ref()
+            .is_some_and(|conversation| conversation.chat.id == chat_id)
+        {
+            self.reload_open_messages();
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Re-read the open chat's messages after the store changed.
+    fn reload_open_messages(&mut self) {
+        let Some(chat_id) = self.conversation.as_ref().map(|c| c.chat.id) else {
+            return;
+        };
+        match self.store.messages(chat_id) {
+            Ok(messages) => {
+                if let Some(conversation) = &mut self.conversation {
+                    conversation.messages = messages;
+                }
+                self.clear_render_cache();
+                self.needs_redraw = true;
+            }
+            Err(error) => self.set_status(format!("Cannot load the messages: {error}")),
+        }
+    }
+}

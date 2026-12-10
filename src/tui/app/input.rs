@@ -50,6 +50,11 @@ impl App {
                 self.needs_redraw = true;
                 Vec::new()
             }
+            Event::Paste(text) if self.focus == Focus::Prompt => {
+                self.prompt.insert_str(text);
+                self.needs_redraw = true;
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
@@ -132,7 +137,17 @@ impl App {
                 }
             }
         }
-        match keymap::action_for_key(key) {
+        if self.focus == Focus::Prompt {
+            return match keymap::action_for_key(key, self.focus) {
+                Some(action) => self.apply(action),
+                None => {
+                    self.prompt.input(ratatui_textarea::Input::from(key));
+                    self.needs_redraw = true;
+                    Vec::new()
+                }
+            };
+        }
+        match keymap::action_for_key(key, self.focus) {
             Some(action) => self.apply(action),
             None => Vec::new(),
         }
@@ -257,7 +272,8 @@ impl App {
             Action::FocusNext => {
                 self.focus = match self.focus {
                     Focus::Sidebar => Focus::Conversation,
-                    Focus::Conversation => Focus::Sidebar,
+                    Focus::Conversation => Focus::Prompt,
+                    Focus::Prompt => Focus::Sidebar,
                 };
                 Vec::new()
             }
@@ -286,6 +302,19 @@ impl App {
                     Vec::new()
                 }
             },
+            Action::Send => vec![Effect::Send],
+            Action::InsertNewline => {
+                self.prompt.insert_newline();
+                self.needs_redraw = true;
+                Vec::new()
+            }
+            Action::StopSend => {
+                if let Some(conversation) = &self.conversation {
+                    self.generations.cancel(conversation.chat.id);
+                }
+                Vec::new()
+            }
+            Action::EditPrompt => vec![Effect::EditPrompt],
         }
     }
 

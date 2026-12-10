@@ -34,7 +34,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     conversation::draw(frame, main[1], app);
 
     attachments::draw(frame, rows[2]);
-    prompt::draw(frame, rows[3]);
+    prompt::draw(frame, rows[3], app);
     footer::draw(frame, rows[4], app);
 
     if let Some(screen) = app.screen() {

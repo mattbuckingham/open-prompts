@@ -68,6 +68,9 @@ static KEYBOARD_FLAGS_PUSHED: AtomicBool = AtomicBool::new(false);
 /// Guards the one panic-hook installation per process.
 static PANIC_HOOK: Once = Once::new();
 
+/// Whether the terminal supports the kitty keyboard protocol.
+static KEYBOARD_ENHANCEMENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
 /// Run the terminal UI until the user quits.
 ///
 /// Returns an error if the process is not attached to a terminal, if the
@@ -119,9 +122,11 @@ async fn event_loop(
     // model lists and, later, generation tasks.
     let client = engine::new_client().map_err(io::Error::other)?;
     let (ui_sender, mut ui_events) = tokio::sync::mpsc::unbounded_channel();
+    let (generation_sender, mut generation_events) = tokio::sync::mpsc::unbounded_channel();
     let context = effects::Context {
         client,
         events: ui_sender,
+        generation_events: generation_sender,
     };
 
     // Draw the first frame now; the periodic tick then only handles pending
@@ -133,13 +138,21 @@ async fn event_loop(
     loop {
         tokio::select! {
             // Process pending input before the redraw tick so a key burst can
-            // never starve input handling.
+            // never starve input handling. The redraw tick comes next so a fast
+            // stream cannot starve the frame either.
             biased;
 
             event = events.next() => {
                 if !apply_event(&mut app, event, &context)? {
                     break;
                 }
+            }
+            _ = redraw.tick() => {
+                app.refresh_due_search(std::time::Instant::now());
+                draw_pending(terminal, &mut app)?;
+            }
+            Some(event) = generation_events.recv() => {
+                app.handle_stream_event(event);
             }
             Some(event) = ui_events.recv() => {
                 match event {
@@ -150,10 +163,6 @@ async fn event_loop(
                         app.export_finished(result);
                     }
                 }
-            }
-            _ = redraw.tick() => {
-                app.refresh_due_search(std::time::Instant::now());
-                draw_pending(terminal, &mut app)?;
             }
         }
 
@@ -192,6 +201,13 @@ fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result
     // frame so code blocks switch from plain to coloured text.
     if highlight::take_ready_notice() {
         app.clear_render_cache();
+        app.needs_redraw = true;
+    }
+
+    // Leaving and re-entering the alternate screen (external editor) wipes the
+    // cells ratatui thinks it already drew.
+    if app.take_full_redraw() {
+        terminal.clear()?;
         app.needs_redraw = true;
     }
 
@@ -243,8 +259,12 @@ fn enable_terminal_modes() -> io::Result<()> {
     execute!(io::stdout(), EnableBracketedPaste)?;
     BRACKETED_PASTE.store(true, Ordering::SeqCst);
 
-    // A failed probe is treated as "unsupported" and is not retried.
-    if supports_keyboard_enhancement().unwrap_or(false) {
+    // A failed probe is treated as "unsupported" and is not retried. The probe
+    // blocks on the terminal's reply, so later re-entries (after the external
+    // editor) reuse the first answer.
+    let supported =
+        *KEYBOARD_ENHANCEMENT.get_or_init(|| supports_keyboard_enhancement().unwrap_or(false));
+    if supported {
         execute!(
             io::stdout(),
             PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
@@ -363,6 +383,7 @@ mod tests {
             client: engine::new_client()
                 .unwrap_or_else(|error| panic!("failed to build the test client: {error}")),
             events: tokio::sync::mpsc::unbounded_channel().0,
+            generation_events: tokio::sync::mpsc::unbounded_channel().0,
         }
     }
 
