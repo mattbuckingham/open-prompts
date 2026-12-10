@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value};
 
-use super::{Result, StorageError, Store, now_millis};
+use super::{Result, StorageError, Store, is_secret_header, now_millis};
 
 /// The database ID of a chat.
 pub type ChatId = i64;
@@ -241,7 +241,7 @@ fn load_chat(conn: &Connection, id: ChatId) -> Result<Option<Chat>> {
 /// Insert a chat row on `conn`, which may be a transaction.
 fn insert_chat(conn: &Connection, new: &NewChat, now: i64) -> Result<ChatId> {
     for name in new.headers.keys() {
-        if super::is_secret_header(name) {
+        if is_secret_header(name) {
             return Err(StorageError::SecretHeader { name: name.clone() });
         }
     }

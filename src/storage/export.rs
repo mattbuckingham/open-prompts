@@ -6,7 +6,7 @@
 
 use serde_json::Value;
 
-use super::{Chat, ChatId, Message, Result};
+use super::{Chat, ChatId, Message, Result, is_secret_header};
 
 /// The chat fields an export may contain.
 ///
@@ -154,7 +154,7 @@ fn redact_named_params(value: &mut Value) {
         }
         Value::Object(map) => {
             for (name, item) in map.iter_mut() {
-                if super::is_secret_header(name) {
+                if is_secret_header(name) {
                     *item = Value::String("[redacted]".to_string());
                 } else {
                     redact_named_params(item);
@@ -169,7 +169,7 @@ fn redact_named_params(value: &mut Value) {
 fn header_secrets(chat: &Chat) -> Vec<String> {
     let mut secrets = Vec::new();
     for (name, value) in &chat.headers {
-        if super::is_secret_header(name) && !value.is_empty() {
+        if is_secret_header(name) && !value.is_empty() {
             secrets.extend(secret_parts(value));
         }
     }
