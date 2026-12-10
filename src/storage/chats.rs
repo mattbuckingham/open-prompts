@@ -450,6 +450,16 @@ mod tests {
             height: Some(2),
         })?;
         store.link_attachment(message, 0, &sha256, "image.png")?;
+        let second = "e".repeat(64);
+        store.record_attachment(&Attachment {
+            sha256: second.clone(),
+            mime: "image/jpeg".to_string(),
+            ext: "jpg".to_string(),
+            bytes: 6,
+            width: Some(3),
+            height: Some(3),
+        })?;
+        store.link_attachment(message, 1, &second, "photo.jpg")?;
 
         let with_history = match store.duplicate_chat(original, true)? {
             Some(id) => id,
@@ -469,8 +479,11 @@ mod tests {
         assert_eq!(copied_messages.len(), 1);
         assert_eq!(copied_messages[0].content, "answer");
         assert_eq!(copied_messages[0].role, Role::Assistant);
-        assert_eq!(copied_messages[0].attachments.len(), 1);
+        assert_eq!(copied_messages[0].attachments.len(), 2);
         assert_eq!(copied_messages[0].attachments[0].filename, "image.png");
+        assert_eq!(copied_messages[0].attachments[0].ordinal, 0);
+        assert_eq!(copied_messages[0].attachments[1].filename, "photo.jpg");
+        assert_eq!(copied_messages[0].attachments[1].ordinal, 1);
 
         let empty = match store.duplicate_chat(original, false)? {
             Some(id) => id,
