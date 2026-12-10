@@ -1,3 +1,175 @@
 //! Chat export to Markdown and JSON.
 //!
-//! Exports are read-only snapshots. This module must not modify stored data.
+//! Exports are read-only snapshots. This module must not modify stored data,
+//! read the prompt file or perform HTTP; the caller passes in the prompt file's
+//! current contents.
+
+use super::{Chat, Message, Result};
+
+/// A full-fidelity JSON snapshot of a chat.
+#[derive(serde::Serialize)]
+struct JsonExport<'a> {
+    chat: &'a Chat,
+    prompt_contents: Option<&'a str>,
+    messages: &'a [Message],
+}
+
+/// Render a chat as Markdown for reading and sharing.
+///
+/// `prompt_contents` is the system prompt file's current text, or `None` when
+/// the chat has no file or the caller could not read it.
+pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> String {
+    let mut out = String::new();
+    out.push_str("# ");
+    out.push_str(&chat.title);
+    out.push_str("\n\n");
+    out.push_str(&format!("Target: `{}:{}`\n\n", chat.provider, chat.model));
+    match &chat.prompt_path {
+        Some(path) => {
+            out.push_str(&format!("System prompt file: `{}`\n\n", path.display()));
+            out.push_str("## System prompt\n\n");
+            match prompt_contents {
+                Some(contents) => {
+                    out.push_str(contents.trim_end());
+                    out.push_str("\n\n");
+                }
+                None => out.push_str("_The system prompt file could not be read._\n\n"),
+            }
+        }
+        None => out.push_str("System prompt file: none\n\n"),
+    }
+
+    for message in messages {
+        let role = match message.role {
+            super::Role::User => "User",
+            super::Role::Assistant => "Assistant",
+        };
+        out.push_str("## ");
+        out.push_str(role);
+        out.push_str("\n\n");
+        out.push_str(&message.content);
+        out.push_str("\n\n");
+        if !message.attachments.is_empty() {
+            let names = message
+                .attachments
+                .iter()
+                .map(|attachment| format!("`{}`", attachment.filename))
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str("Images: ");
+            out.push_str(&names);
+            out.push_str("\n\n");
+        }
+    }
+    out
+}
+
+/// Render a chat as pretty-printed JSON, including params and native content.
+pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> Result<String> {
+    let export = JsonExport {
+        chat,
+        prompt_contents,
+        messages,
+    };
+    Ok(serde_json::to_string_pretty(&export)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::storage::{Attachment, NewChat, NewMessage, Store};
+
+    fn exported_chat() -> Result<(Store, Chat, Vec<Message>)> {
+        let mut store = Store::open_in_memory()?;
+        let mut new = NewChat {
+            title: "Trip plan".to_string(),
+            provider: "anthropic".to_string(),
+            model: "claude-opus-5-5".to_string(),
+            prompt_path: Some("/prompts/trip.md".into()),
+            ..NewChat::default()
+        };
+        new.params.insert("temperature".to_string(), json!(0.2));
+        let chat_id = store.create_chat(&new)?;
+        let user =
+            store.append_message(chat_id, &NewMessage::user("Where should I go?".to_string()))?;
+        let sha256 = "a".repeat(64);
+        store.record_attachment(&Attachment {
+            sha256: sha256.clone(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 8,
+            width: Some(1),
+            height: Some(1),
+        })?;
+        store.link_attachment(user, 0, &sha256, "map.png")?;
+        store.append_message(
+            chat_id,
+            &NewMessage::assistant(
+                "Try Lisbon.".to_string(),
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            ),
+        )?;
+        let chat = match store.chat(chat_id)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        let messages = store.messages(chat_id)?;
+        Ok((store, chat, messages))
+    }
+
+    #[test]
+    fn markdown_has_the_target_the_prompt_and_the_messages() -> Result<()> {
+        let (_store, chat, messages) = exported_chat()?;
+        let markdown = to_markdown(&chat, &messages, Some("# Be terse\n"));
+
+        assert!(markdown.starts_with("# Trip plan\n\n"));
+        assert!(markdown.contains("Target: `anthropic:claude-opus-5-5`"));
+        assert!(markdown.contains("System prompt file: `/prompts/trip.md`"));
+        assert!(markdown.contains("## System prompt\n\n# Be terse\n"));
+        assert!(markdown.contains("## User\n\nWhere should I go?"));
+        assert!(markdown.contains("Images: `map.png`"));
+        assert!(markdown.contains("## Assistant\n\nTry Lisbon."));
+        Ok(())
+    }
+
+    #[test]
+    fn markdown_says_when_there_is_no_prompt_file() -> Result<()> {
+        let new = NewChat {
+            title: "No prompt".to_string(),
+            ..NewChat::default()
+        };
+        let mut store = Store::open_in_memory()?;
+        let chat_id = store.create_chat(&new)?;
+        let chat = match store.chat(chat_id)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        let markdown = to_markdown(&chat, &[], None);
+        assert!(markdown.contains("System prompt file: none"));
+        assert!(!markdown.contains("## System prompt"));
+        Ok(())
+    }
+
+    #[test]
+    fn json_keeps_params_messages_and_attachments() -> Result<()> {
+        let (_store, chat, messages) = exported_chat()?;
+        let json = to_json(&chat, &messages, Some("# Be terse\n"))?;
+        let parsed: Value = serde_json::from_str(&json)?;
+
+        assert_eq!(parsed["chat"]["title"], "Trip plan");
+        assert_eq!(parsed["chat"]["params"]["temperature"], 0.2);
+        assert_eq!(parsed["prompt_contents"], "# Be terse\n");
+        assert_eq!(parsed["messages"][0]["role"], "user");
+        assert_eq!(parsed["messages"][0]["content"], "Where should I go?");
+        assert_eq!(
+            parsed["messages"][0]["attachments"][0]["filename"],
+            "map.png"
+        );
+        assert_eq!(parsed["messages"][1]["role"], "assistant");
+        assert_eq!(parsed["messages"][1]["content"], "Try Lisbon.");
+        Ok(())
+    }
+}

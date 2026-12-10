@@ -1,3 +1,571 @@
 //! Chat queries: create, rename, pin, duplicate, delete, list and search.
 //!
 //! This module must not perform HTTP or render anything.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rusqlite::{OptionalExtension, Row, params};
+use serde_json::{Map, Value};
+
+use super::{Result, StorageError, Store, now_millis};
+
+/// The database ID of a chat.
+pub type ChatId = i64;
+
+/// The settings a new chat starts with.
+#[derive(Debug, Clone)]
+pub struct NewChat {
+    /// The chat title shown in the sidebar.
+    pub title: String,
+    /// The provider name from the config.
+    pub provider: String,
+    /// The model ID sent to the provider.
+    pub model: String,
+    /// The system prompt file, or `None` for no system prompt.
+    pub prompt_path: Option<PathBuf>,
+    /// Provider-native body fields copied into new requests.
+    pub params: Map<String, Value>,
+    /// Extra headers sent with every request from this chat.
+    pub headers: BTreeMap<String, String>,
+    /// A chat-level override for the global preview setting.
+    pub preview_before_send: Option<bool>,
+}
+
+impl Default for NewChat {
+    fn default() -> NewChat {
+        NewChat {
+            title: "New chat".to_string(),
+            provider: String::new(),
+            model: String::new(),
+            prompt_path: None,
+            params: Map::new(),
+            headers: BTreeMap::new(),
+            preview_before_send: None,
+        }
+    }
+}
+
+/// A full chat record, loaded when the chat is opened.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Chat {
+    /// The database ID.
+    pub id: ChatId,
+    /// The chat title shown in the sidebar.
+    pub title: String,
+    /// The provider name from the config.
+    pub provider: String,
+    /// The model ID sent to the provider.
+    pub model: String,
+    /// The system prompt file, or `None` for no system prompt.
+    pub prompt_path: Option<PathBuf>,
+    /// Provider-native body fields copied into new requests.
+    pub params: Map<String, Value>,
+    /// Extra headers sent with every request from this chat.
+    pub headers: BTreeMap<String, String>,
+    /// A chat-level override for the global preview setting.
+    pub preview_before_send: Option<bool>,
+    /// Pinned chats sort above unpinned ones.
+    pub pinned: bool,
+    /// Creation time in unix milliseconds.
+    pub created_at: i64,
+    /// Last change time in unix milliseconds.
+    pub updated_at: i64,
+}
+
+/// The row the sidebar needs at startup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatSummary {
+    /// The database ID.
+    pub id: ChatId,
+    /// The chat title shown in the sidebar.
+    pub title: String,
+    /// The provider name from the config.
+    pub provider: String,
+    /// The model ID sent to the provider.
+    pub model: String,
+    /// Pinned chats sort above unpinned ones.
+    pub pinned: bool,
+    /// Last change time in unix milliseconds.
+    pub updated_at: i64,
+}
+
+impl Store {
+    /// Insert a chat and return its ID.
+    pub fn create_chat(&mut self, new: &NewChat) -> Result<ChatId> {
+        let now = now_millis();
+        let params = serde_json::to_string(&new.params)?;
+        let headers = serde_json::to_string(&new.headers)?;
+        let prompt_path = match &new.prompt_path {
+            Some(path) => Some(path_to_string(path)?),
+            None => None,
+        };
+        self.conn.execute(
+            "INSERT INTO chats
+               (title, provider, model, prompt_path, params, headers,
+                preview_before_send, pinned, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8)",
+            params![
+                new.title,
+                new.provider,
+                new.model,
+                prompt_path,
+                params,
+                headers,
+                new.preview_before_send,
+                now
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Load one chat, or `None` when it does not exist.
+    pub fn chat(&self, id: ChatId) -> Result<Option<Chat>> {
+        let raw = self
+            .conn
+            .query_row(
+                "SELECT id, title, provider, model, prompt_path, params, headers,
+                        preview_before_send, pinned, created_at, updated_at
+                 FROM chats WHERE id = ?1",
+                [id],
+                raw_chat,
+            )
+            .optional()?;
+        match raw {
+            Some(raw) => Ok(Some(raw.into_chat()?)),
+            None => Ok(None),
+        }
+    }
+
+    /// List chats for the sidebar: pinned first, then most recently updated.
+    pub fn list_chats(&self) -> Result<Vec<ChatSummary>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, title, provider, model, pinned, updated_at
+             FROM chats
+             ORDER BY pinned DESC, updated_at DESC, id DESC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(ChatSummary {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                provider: row.get(2)?,
+                model: row.get(3)?,
+                pinned: row.get(4)?,
+                updated_at: row.get(5)?,
+            })
+        })?;
+        let mut chats = Vec::new();
+        for row in rows {
+            chats.push(row?);
+        }
+        Ok(chats)
+    }
+
+    /// Rename a chat and mark it as updated. Returns `false` when it is gone.
+    pub fn rename_chat(&mut self, id: ChatId, title: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE chats SET title = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, title, now_millis()],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Pin or unpin a chat. Returns `false` when it is gone.
+    pub fn set_chat_pinned(&mut self, id: ChatId, pinned: bool) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE chats SET pinned = ?2 WHERE id = ?1",
+            params![id, pinned],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Copy a chat's settings, and optionally its messages, into a new chat.
+    ///
+    /// The copy shares the original prompt file and attachment files. The
+    /// exchange log is not copied. Returns `None` when the original is gone.
+    pub fn duplicate_chat(&mut self, id: ChatId, copy_history: bool) -> Result<Option<ChatId>> {
+        let Some(original) = self.chat(id)? else {
+            return Ok(None);
+        };
+        let now = now_millis();
+        let params = serde_json::to_string(&original.params)?;
+        let headers = serde_json::to_string(&original.headers)?;
+        let prompt_path = match &original.prompt_path {
+            Some(path) => Some(path_to_string(path)?),
+            None => None,
+        };
+        let title = format!("{} (copy)", original.title);
+
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO chats
+               (title, provider, model, prompt_path, params, headers,
+                preview_before_send, pinned, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+            params![
+                title,
+                original.provider,
+                original.model,
+                prompt_path,
+                params,
+                headers,
+                original.preview_before_send,
+                original.pinned,
+                now
+            ],
+        )?;
+        let copy_id = tx.last_insert_rowid();
+        if copy_history {
+            super::messages::copy_history(&tx, id, copy_id)?;
+        }
+        tx.commit()?;
+        Ok(Some(copy_id))
+    }
+
+    /// Delete a chat. Messages, attachment links and exchanges are cascaded.
+    pub fn delete_chat(&mut self, id: ChatId) -> Result<bool> {
+        let changed = self.conn.execute("DELETE FROM chats WHERE id = ?1", [id])?;
+        Ok(changed > 0)
+    }
+
+    /// Find chats whose title or message text contains `query`.
+    ///
+    /// `%` and `_` in the query match themselves, not other text.
+    pub fn search_chats(&self, query: &str) -> Result<Vec<ChatSummary>> {
+        let pattern = format!("%{}%", escape_like(query));
+        let mut statement = self.conn.prepare(
+            r"SELECT DISTINCT c.id, c.title, c.provider, c.model, c.pinned, c.updated_at
+              FROM chats c
+              LEFT JOIN messages m ON m.chat_id = c.id
+              WHERE c.title LIKE ?1 ESCAPE '\' OR m.content LIKE ?1 ESCAPE '\'
+              ORDER BY c.pinned DESC, c.updated_at DESC, c.id DESC",
+        )?;
+        let rows = statement.query_map([pattern], |row| {
+            Ok(ChatSummary {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                provider: row.get(2)?,
+                model: row.get(3)?,
+                pinned: row.get(4)?,
+                updated_at: row.get(5)?,
+            })
+        })?;
+        let mut chats = Vec::new();
+        for row in rows {
+            chats.push(row?);
+        }
+        Ok(chats)
+    }
+}
+
+/// The raw columns of a chat row, before JSON fields are parsed.
+struct RawChat {
+    id: ChatId,
+    title: String,
+    provider: String,
+    model: String,
+    prompt_path: Option<String>,
+    params: String,
+    headers: String,
+    preview_before_send: Option<bool>,
+    pinned: bool,
+    created_at: i64,
+    updated_at: i64,
+}
+
+/// Read one chat row.
+fn raw_chat(row: &Row<'_>) -> rusqlite::Result<RawChat> {
+    Ok(RawChat {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        provider: row.get(2)?,
+        model: row.get(3)?,
+        prompt_path: row.get(4)?,
+        params: row.get(5)?,
+        headers: row.get(6)?,
+        preview_before_send: row.get(7)?,
+        pinned: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
+    })
+}
+
+impl RawChat {
+    /// Parse the JSON columns into a [`Chat`].
+    fn into_chat(self) -> Result<Chat> {
+        Ok(Chat {
+            id: self.id,
+            title: self.title,
+            provider: self.provider,
+            model: self.model,
+            prompt_path: self.prompt_path.map(PathBuf::from),
+            params: serde_json::from_str(&self.params)?,
+            headers: serde_json::from_str(&self.headers)?,
+            preview_before_send: self.preview_before_send,
+            pinned: self.pinned,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        })
+    }
+}
+
+/// Escape the `LIKE` wildcards so a search treats them as literal text.
+fn escape_like(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        if matches!(character, '\\' | '%' | '_') {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
+/// Store a path in a text column, refusing paths SQLite cannot round-trip.
+fn path_to_string(path: &Path) -> Result<String> {
+    match path.to_str() {
+        Some(text) => Ok(text.to_string()),
+        None => Err(StorageError::InvalidPath {
+            path: path.to_path_buf(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::{Attachment, ExchangeUpdate, NewExchange, NewMessage, Outcome, Role};
+
+    fn chat(title: &str) -> NewChat {
+        let mut new = NewChat {
+            title: title.to_string(),
+            provider: "anthropic".to_string(),
+            model: "claude-opus-5-5".to_string(),
+            ..NewChat::default()
+        };
+        new.params
+            .insert("temperature".to_string(), Value::from(0.5));
+        new.headers
+            .insert("x-chat".to_string(), "value".to_string());
+        new
+    }
+
+    #[test]
+    fn create_load_list_rename_and_pin() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let first = store.create_chat(&chat("First"))?;
+        let second = store.create_chat(&chat("Second"))?;
+
+        let loaded = match store.chat(first)? {
+            Some(chat) => chat,
+            None => panic!("the chat should exist"),
+        };
+        assert_eq!(loaded.title, "First");
+        assert_eq!(loaded.provider, "anthropic");
+        assert_eq!(loaded.params.get("temperature"), Some(&Value::from(0.5)));
+        assert_eq!(loaded.headers.get("x-chat"), Some(&"value".to_string()));
+
+        let listed = store.list_chats()?;
+        assert_eq!(
+            listed.iter().map(|chat| chat.id).collect::<Vec<_>>(),
+            vec![second, first]
+        );
+
+        assert!(store.rename_chat(first, "Renamed")?);
+        assert!(store.set_chat_pinned(first, true)?);
+        let listed = store.list_chats()?;
+        assert_eq!(listed[0].id, first);
+        assert_eq!(listed[0].title, "Renamed");
+        assert!(listed[0].pinned);
+
+        assert!(!store.rename_chat(999, "missing")?);
+        assert!(!store.set_chat_pinned(999, true)?);
+        assert!(store.chat(999)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_copies_settings_and_optional_history() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let mut settings = chat("Original");
+        settings.prompt_path = Some(PathBuf::from("/prompts/original.md"));
+        settings.preview_before_send = Some(true);
+        let original = store.create_chat(&settings)?;
+        let message = store.append_message(
+            original,
+            &NewMessage::assistant(
+                "answer".to_string(),
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            ),
+        )?;
+        let sha256 = "c".repeat(64);
+        store.record_attachment(&Attachment {
+            sha256: sha256.clone(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 4,
+            width: Some(2),
+            height: Some(2),
+        })?;
+        store.link_attachment(message, 0, &sha256, "image.png")?;
+
+        let with_history = match store.duplicate_chat(original, true)? {
+            Some(id) => id,
+            None => panic!("the duplicate should exist"),
+        };
+        let copy = match store.chat(with_history)? {
+            Some(chat) => chat,
+            None => panic!("the duplicate should exist"),
+        };
+        assert_eq!(copy.title, "Original (copy)");
+        assert_eq!(copy.prompt_path, settings.prompt_path);
+        assert_eq!(copy.params, settings.params);
+        assert_eq!(copy.headers, settings.headers);
+        assert_eq!(copy.preview_before_send, Some(true));
+        let copied_messages = store.messages(with_history)?;
+        assert_eq!(copied_messages.len(), 1);
+        assert_eq!(copied_messages[0].content, "answer");
+        assert_eq!(copied_messages[0].role, Role::Assistant);
+        assert_eq!(copied_messages[0].attachments.len(), 1);
+        assert_eq!(copied_messages[0].attachments[0].filename, "image.png");
+
+        let empty = match store.duplicate_chat(original, false)? {
+            Some(id) => id,
+            None => panic!("the duplicate should exist"),
+        };
+        assert!(store.messages(empty)?.is_empty());
+        assert!(store.duplicate_chat(999, true)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn delete_cascades_messages_links_and_exchanges() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = store.create_chat(&chat("Doomed"))?;
+        let message = store.append_message(chat, &NewMessage::user("hello".to_string()))?;
+        store.record_attachment(&Attachment {
+            sha256: "d".repeat(64),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 4,
+            width: None,
+            height: None,
+        })?;
+        store.link_attachment(message, 0, &"d".repeat(64), "doomed.png")?;
+        store.start_exchange(&NewExchange {
+            chat_id: chat,
+            message_id: Some(message),
+            request: "{}".to_string(),
+            edited: false,
+        })?;
+
+        assert!(store.delete_chat(chat)?);
+        assert!(store.messages(chat)?.is_empty());
+        assert!(store.list_exchanges(chat)?.is_empty());
+        assert!(!store.delete_chat(chat)?);
+
+        // The attachment row outlives the chat until vacuum removes it.
+        let report = store.vacuum_attachments()?;
+        assert_eq!(report.removed_rows, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn search_matches_titles_and_message_bodies() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let titles = store.create_chat(&chat("Project notes"))?;
+        let bodies = store.create_chat(&chat("Shopping"))?;
+        store.append_message(bodies, &NewMessage::user("buy a pineapple".to_string()))?;
+        let literal = store.create_chat(&chat("100% done"))?;
+
+        let by_title = store.search_chats("project")?;
+        assert_eq!(by_title.len(), 1);
+        assert_eq!(by_title[0].id, titles);
+
+        let by_body = store.search_chats("PINEAPPLE")?;
+        assert_eq!(by_body.len(), 1);
+        assert_eq!(by_body[0].id, bodies);
+
+        let wildcard = store.search_chats("%")?;
+        assert_eq!(wildcard.len(), 1);
+        assert_eq!(wildcard[0].id, literal);
+
+        let underscore = store.search_chats("_")?;
+        assert!(underscore.is_empty());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_prompt_paths_are_refused() -> Result<()> {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let mut store = Store::open_in_memory()?;
+        let mut new = chat("Bad path");
+        new.prompt_path = Some(PathBuf::from(OsString::from_vec(vec![0xff])));
+        let error = match store.create_chat(&new) {
+            Ok(_) => panic!("a non-UTF-8 path should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::InvalidPath { .. }),
+            "unexpected error: {error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_database_survives_a_restart() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let database = temp.path().join("chats.db");
+        let mut store = Store::open(&database)?;
+        let chat = store.create_chat(&chat("Persistent"))?;
+        let message = store.append_message(chat, &NewMessage::user("kept".to_string()))?;
+        let sha256 = "1".repeat(64);
+        store.record_attachment(&Attachment {
+            sha256: sha256.clone(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 5,
+            width: Some(2),
+            height: Some(3),
+        })?;
+        store.link_attachment(message, 0, &sha256, "kept.png")?;
+        let exchange = store.start_exchange(&NewExchange {
+            chat_id: chat,
+            message_id: Some(message),
+            request: "{}".to_string(),
+            edited: false,
+        })?;
+        store.finish_exchange(
+            exchange,
+            &ExchangeUpdate {
+                status_code: Some(200),
+                response_headers: None,
+                response_raw: Some("data: [DONE]\n\n".to_string()),
+                outcome: Outcome::Ok,
+            },
+        )?;
+        drop(store);
+
+        let store = Store::open(&database)?;
+        let loaded = match store.chat(chat)? {
+            Some(chat) => chat,
+            None => panic!("the chat should survive a restart"),
+        };
+        assert_eq!(loaded.title, "Persistent");
+        let messages = store.messages(chat)?;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].position, 0);
+        assert_eq!(messages[0].content, "kept");
+        assert_eq!(messages[0].attachments.len(), 1);
+        assert_eq!(messages[0].attachments[0].filename, "kept.png");
+        assert_eq!(messages[0].attachments[0].height, Some(3));
+        let exchanges = store.list_exchanges(chat)?;
+        assert_eq!(exchanges.len(), 1);
+        assert_eq!(exchanges[0].outcome, Some(Outcome::Ok));
+        Ok(())
+    }
+}

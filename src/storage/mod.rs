@@ -1,10 +1,302 @@
 //! SQLite storage: opening, migrations and transactions.
 //!
 //! Only the UI loop (or the CLI) calls into this module. It must not perform
-//! HTTP or render anything.
+//! HTTP or render anything. Generation tasks never hold a [`Store`]; they send
+//! results back to the caller, which persists them.
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::Connection;
+use thiserror::Error;
 
 pub mod chats;
 pub mod exchanges;
 pub mod export;
 pub mod messages;
 pub mod schema;
+
+// Re-exported so the engine, generations and TUI use one path. Nothing in the
+// binary consumes them until T9, so the unused-import lint is silenced here.
+#[allow(unused_imports)]
+pub use chats::{Chat, ChatId, ChatSummary, NewChat};
+#[allow(unused_imports)]
+pub use exchanges::{Exchange, ExchangeId, ExchangeSummary, ExchangeUpdate, NewExchange, Outcome};
+#[allow(unused_imports)]
+pub use messages::{
+    Attachment, Message, MessageAttachment, MessageId, MessageStatus, NewMessage, Role,
+};
+
+/// Errors returned by storage operations.
+#[derive(Debug, Error)]
+pub enum StorageError {
+    /// SQLite reported an error.
+    #[error("database error: {0}")]
+    Database(#[from] rusqlite::Error),
+    /// Stored JSON could not be parsed, or an export could not be encoded.
+    #[error("JSON error: {0}")]
+    Json(#[from] serde_json::Error),
+    /// An attachment file could not be removed.
+    #[error("attachment file error: {0}")]
+    Io(#[from] std::io::Error),
+    /// A text column holds a value this build does not know.
+    #[error("stored {column} value `{value}` is not recognised")]
+    InvalidValue {
+        /// The column that held the unexpected value.
+        column: &'static str,
+        /// The value as stored.
+        value: String,
+    },
+    /// The database was written by a newer build.
+    #[error("database schema version {found} is newer than this build supports ({supported})")]
+    SchemaTooNew {
+        /// The version recorded in the database.
+        found: i64,
+        /// The number of migrations in this build.
+        supported: i64,
+    },
+    /// A path cannot be stored because SQLite columns are text.
+    #[error("path `{}` is not valid UTF-8", path.display())]
+    InvalidPath {
+        /// The rejected path.
+        path: PathBuf,
+    },
+}
+
+/// Result type used throughout storage.
+pub type Result<T> = std::result::Result<T, StorageError>;
+
+/// What [`Store::vacuum_attachments`] removed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VacuumReport {
+    /// Attachment rows deleted because no message references them.
+    pub removed_rows: usize,
+    /// Attachment files deleted from the attachments directory.
+    pub removed_files: usize,
+}
+
+/// An open SQLite database and the location of its attachment files.
+///
+/// SQLite is only touched from the thread that owns the store; the app holds
+/// one store in its UI loop.
+pub struct Store {
+    conn: Connection,
+    attachments_dir: Option<PathBuf>,
+}
+
+impl Store {
+    /// Open the database at `database`, creating it and applying migrations.
+    ///
+    /// Attachment files live in an `attachments` directory next to the
+    /// database file.
+    pub fn open(database: &Path) -> Result<Store> {
+        let conn = Connection::open(database)?;
+        let attachments_dir = database.parent().map(|parent| parent.join("attachments"));
+        Store::prepare(conn, attachments_dir)
+    }
+
+    /// Open a private in-memory database, used by tests.
+    ///
+    /// In-memory stores have no attachment directory; vacuum only removes rows.
+    pub fn open_in_memory() -> Result<Store> {
+        Store::prepare(Connection::open_in_memory()?, None)
+    }
+
+    /// Apply connection pragmas and run any pending migrations.
+    fn prepare(conn: Connection, attachments_dir: Option<PathBuf>) -> Result<Store> {
+        // WAL is a no-op for in-memory databases; `execute_batch` ignores the
+        // row that PRAGMA journal_mode returns.
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             PRAGMA busy_timeout = 5000;",
+        )?;
+        let mut store = Store {
+            conn,
+            attachments_dir,
+        };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    /// Bring `PRAGMA user_version` up to [`schema::MIGRATIONS`].
+    fn migrate(&mut self) -> Result<()> {
+        let found: i64 = self
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let supported = schema::MIGRATIONS.len() as i64;
+        if found > supported {
+            return Err(StorageError::SchemaTooNew { found, supported });
+        }
+        for (index, sql) in schema::MIGRATIONS.iter().enumerate() {
+            let version = index as i64;
+            if version < found {
+                continue;
+            }
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(sql)?;
+            // `version + 1` is a computed integer, not user input.
+            tx.execute_batch(&format!("PRAGMA user_version = {};", version + 1))?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// The directory holding attachment files, if this store has one.
+    pub fn attachments_dir(&self) -> Option<&Path> {
+        self.attachments_dir.as_deref()
+    }
+
+    /// The path an attachment file is stored at: `<attachments>/<sha256>.<ext>`.
+    pub fn attachment_path(&self, sha256: &str, ext: &str) -> Option<PathBuf> {
+        self.attachments_dir
+            .as_ref()
+            .map(|dir| dir.join(format!("{sha256}.{ext}")))
+    }
+
+    /// Delete attachment rows and files that no message references.
+    ///
+    /// Files that another message still uses are kept. A file that is already
+    /// missing is not an error.
+    pub fn vacuum_attachments(&mut self) -> Result<VacuumReport> {
+        let orphans = self.unreferenced_attachments()?;
+        if orphans.is_empty() {
+            return Ok(VacuumReport::default());
+        }
+
+        let tx = self.conn.transaction()?;
+        for (sha256, _) in &orphans {
+            tx.execute("DELETE FROM attachments WHERE sha256 = ?1", [sha256])?;
+        }
+        tx.commit()?;
+
+        let mut removed_files = 0;
+        if let Some(dir) = &self.attachments_dir {
+            for (sha256, ext) in &orphans {
+                let path = dir.join(format!("{sha256}.{ext}"));
+                match std::fs::remove_file(path) {
+                    Ok(()) => removed_files += 1,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(StorageError::Io(error)),
+                }
+            }
+        }
+        Ok(VacuumReport {
+            removed_rows: orphans.len(),
+            removed_files,
+        })
+    }
+
+    /// Attachment `(sha256, ext)` pairs that no message references.
+    fn unreferenced_attachments(&self) -> Result<Vec<(String, String)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT sha256, ext FROM attachments
+             WHERE sha256 NOT IN (SELECT sha256 FROM message_attachments)
+             ORDER BY sha256",
+        )?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut attachments = Vec::new();
+        for row in rows {
+            attachments.push(row?);
+        }
+        Ok(attachments)
+    }
+}
+
+/// The current time in unix milliseconds.
+pub(crate) fn now_millis() -> i64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_millis() as i64,
+        // The clock is before 1970; ordering still works, so use the epoch.
+        Err(_) => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::storage::chats::NewChat;
+
+    #[test]
+    fn opening_a_newer_schema_is_refused() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let database = temp.path().join("chats.db");
+        drop(Store::open(&database)?);
+
+        let conn = Connection::open(&database)?;
+        conn.execute_batch("PRAGMA user_version = 99;")?;
+        drop(conn);
+
+        let error = match Store::open(&database) {
+            Ok(_) => panic!("a newer schema should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(
+                error,
+                StorageError::SchemaTooNew {
+                    found: 99,
+                    supported: 1
+                }
+            ),
+            "unexpected error: {error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn migrations_are_idempotent() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let database = temp.path().join("chats.db");
+        let mut store = Store::open(&database)?;
+        let id = store.create_chat(&NewChat::default())?;
+        drop(store);
+
+        let store = Store::open(&database)?;
+        assert!(store.chat(id)?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn vacuum_removes_unreferenced_rows_and_files() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut store = Store::open(&temp.path().join("chats.db"))?;
+        let chat = store.create_chat(&NewChat::default())?;
+        let message = store.append_message(chat, &NewMessage::user("hello".to_string()))?;
+        store.record_attachment(&crate::storage::Attachment {
+            sha256: "a".repeat(64),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 3,
+            width: Some(1),
+            height: Some(1),
+        })?;
+        store.record_attachment(&crate::storage::Attachment {
+            sha256: "b".repeat(64),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 3,
+            width: Some(1),
+            height: Some(1),
+        })?;
+        store.link_attachment(message, 0, &"a".repeat(64), "kept.png")?;
+        let attachments = temp.path().join("attachments");
+        fs::create_dir(&attachments)?;
+        fs::write(attachments.join(format!("{}.png", "a".repeat(64))), b"one")?;
+        fs::write(attachments.join(format!("{}.png", "b".repeat(64))), b"two")?;
+
+        let report = store.vacuum_attachments()?;
+        assert_eq!(
+            report,
+            VacuumReport {
+                removed_rows: 1,
+                removed_files: 1
+            }
+        );
+        assert!(attachments.join(format!("{}.png", "a".repeat(64))).exists());
+        assert!(!attachments.join(format!("{}.png", "b".repeat(64))).exists());
+        Ok(())
+    }
+}
