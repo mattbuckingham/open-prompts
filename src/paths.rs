@@ -110,7 +110,7 @@ fn xdg_dir(
     env_absolute(env, name).unwrap_or_else(|| home.join(fallback))
 }
 
-/// The value of an environment variable when it is a non-empty absolute path.
+/// The value of an environment variable when it is an absolute path.
 fn env_absolute(env: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
     let path = PathBuf::from(env(name)?);
     path.is_absolute().then_some(path)

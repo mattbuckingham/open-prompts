@@ -9,6 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use reqwest::Url;
 use serde_json::{Map, Value};
 use thiserror::Error;
 
@@ -155,13 +156,13 @@ impl ProviderConfig {
         // to that default source only: when the config names any other variable,
         // only that variable (and `api_key`) is used. Other provider types never
         // get a second source.
-        let default_gemini_env = self
+        let uses_default_gemini_env = self
             .api_key_env
             .as_deref()
             .map(|name| name == "GEMINI_API_KEY")
             .unwrap_or(true);
         if self.provider_type == ProviderType::Gemini
-            && default_gemini_env
+            && uses_default_gemini_env
             && let Some(key) = non_empty(env("GOOGLE_API_KEY"))
         {
             return Some(key);
@@ -542,10 +543,10 @@ fn finish_provider(
             provider: name.to_string(),
         });
     }
-    if !(provider.base_url.starts_with("http://") || provider.base_url.starts_with("https://")) {
+    if !valid_base_url(&provider.base_url) {
         return Err(ConfigError::InvalidField {
             context: format!("provider `{name}`"),
-            problem: "`base_url` must start with `http://` or `https://`".to_string(),
+            problem: "`base_url` must be an absolute http(s) URL with a host".to_string(),
         });
     }
     if document_system_role && provider.provider_type != ProviderType::OpenAi {
@@ -565,23 +566,24 @@ fn finish_provider(
 
 /// Whether the base URL points at the OpenAI API host itself.
 ///
-/// A plain `starts_with` would also match lookalike hosts such as
+/// A prefix check would also match lookalike hosts such as
 /// `api.openai.com.example`, which speak a different API.
 fn is_openai_cloud(base_url: &str) -> bool {
-    let Some(rest) = base_url
-        .strip_prefix("https://")
-        .or_else(|| base_url.strip_prefix("http://"))
-    else {
-        return false;
-    };
-    // The authority runs to the first path, query or fragment; drop any
-    // userinfo, then the port.
-    let host = rest
-        .split(['/', '?', '#'])
-        .next()
-        .and_then(|authority| authority.rsplit('@').next())
-        .and_then(|host| host.split(':').next());
-    matches!(host, Some(host) if host.eq_ignore_ascii_case("api.openai.com"))
+    match Url::parse(base_url) {
+        Ok(url) => url
+            .host_str()
+            .map(|host| host.eq_ignore_ascii_case("api.openai.com"))
+            .unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
+/// Whether `base_url` is an absolute http(s) URL with a host.
+fn valid_base_url(base_url: &str) -> bool {
+    match Url::parse(base_url) {
+        Ok(url) => matches!(url.scheme(), "http" | "https") && url.host_str().is_some(),
+        Err(_) => false,
+    }
 }
 
 /// Merge the `[settings]` table over the defaults. Paths are taken literally;
@@ -1197,10 +1199,17 @@ default_model = "gpt-6.2-sol"
     }
 
     #[test]
-    fn a_base_url_needs_a_scheme() {
+    fn a_base_url_needs_a_valid_http_url() {
         let error = from_toml_error(
             "[providers.work]\ntype = \"openai\"\nbase_url = \"api.openai.com/v1\"\n",
         );
+        assert!(
+            error.to_string().contains("base_url"),
+            "unexpected error: {error}"
+        );
+
+        let error =
+            from_toml_error("[providers.work]\ntype = \"openai\"\nbase_url = \"http://[::1\"\n");
         assert!(
             error.to_string().contains("base_url"),
             "unexpected error: {error}"
