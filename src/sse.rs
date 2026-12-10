@@ -2,3 +2,290 @@
 //!
 //! The parser only splits frames into `event:` and `data:` fields. It must not
 //! interpret provider-specific JSON; the provider accumulators do that.
+//!
+//! Bytes are fed as they arrive, so a line or a `\r\n` split across network
+//! chunks is still one line. Decoding is lossy: invalid UTF-8 becomes the
+//! replacement character instead of stopping the stream.
+
+/// One complete Server-Sent Events frame, dispatched by a blank line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SseEvent {
+    /// The `event:` field as sent; `None` means the SSE default, `message`.
+    pub event: Option<String>,
+    /// Every `data:` line joined with `\n`, with no trailing newline.
+    pub data: String,
+    /// The `id:` field sent with this frame, if any.
+    pub id: Option<String>,
+}
+
+impl SseEvent {
+    /// The event type, applying the SSE default of `message`.
+    pub fn event_type(&self) -> &str {
+        self.event.as_deref().unwrap_or("message")
+    }
+
+    /// Whether this frame is OpenAI's `data: [DONE]` terminator.
+    ///
+    /// The parser reports it as an ordinary event; stopping is the caller's
+    /// decision.
+    pub fn is_done(&self) -> bool {
+        self.data.trim() == "[DONE]"
+    }
+}
+
+/// An incremental SSE parser: feed bytes, collect complete frames.
+#[derive(Debug, Default)]
+pub struct SseParser {
+    /// Bytes received but not yet a complete line.
+    pending: Vec<u8>,
+    /// The `event:` field of the frame being built.
+    event: Option<String>,
+    /// The `data:` fields of the frame being built.
+    data: Vec<String>,
+    /// The `id:` field of the frame being built.
+    id: Option<String>,
+}
+
+impl SseParser {
+    /// A parser with no buffered bytes.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Feed a network chunk and return the frames it completed.
+    ///
+    /// Events completed earlier keep their order, and several events in one
+    /// chunk come back together.
+    pub fn feed(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
+        self.pending.extend_from_slice(chunk);
+        let mut events = Vec::new();
+
+        while let Some((line_end, terminator_len)) = next_line_end(&self.pending) {
+            let line = self
+                .pending
+                .drain(..line_end + terminator_len)
+                .collect::<Vec<_>>();
+            let text = String::from_utf8_lossy(&line[..line_end]).into_owned();
+            self.handle_line(&text, &mut events);
+        }
+
+        events
+    }
+
+    /// Flush the final line and any event that had no closing blank line.
+    ///
+    /// The provider should end the stream with a blank line; this keeps a
+    /// truncated response from silently dropping a complete frame.
+    pub fn finish(&mut self) -> Vec<SseEvent> {
+        let mut events = Vec::new();
+
+        if !self.pending.is_empty() {
+            let mut line = std::mem::take(&mut self.pending);
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            let text = String::from_utf8_lossy(&line).into_owned();
+            self.handle_line(&text, &mut events);
+        }
+
+        self.dispatch(&mut events);
+        events
+    }
+
+    /// Apply one complete line (without its terminator) to the frame state.
+    fn handle_line(&mut self, line: &str, events: &mut Vec<SseEvent>) {
+        if line.is_empty() {
+            self.dispatch(events);
+            return;
+        }
+        if line.starts_with(':') {
+            return; // A comment, often a keep-alive.
+        }
+
+        let (field, value) = match line.split_once(':') {
+            Some((field, value)) => (field, value.strip_prefix(' ').unwrap_or(value)),
+            // A line without a colon is a field with an empty value.
+            None => (line, ""),
+        };
+
+        match field {
+            "event" => self.event = Some(value.to_string()),
+            "data" => self.data.push(value.to_string()),
+            "id" => self.id = Some(value.to_string()),
+            // `retry:` and unknown fields do not affect what we send.
+            _ => {}
+        }
+    }
+
+    /// Emit the frame being built, unless its data buffer is empty.
+    ///
+    /// The SSE spec dispatches no event for a frame whose whole data is empty
+    /// (a keep-alive or a single empty `data:` line), and resets the event
+    /// type either way.
+    fn dispatch(&mut self, events: &mut Vec<SseEvent>) {
+        let data = self.data.join("\n");
+        if !data.is_empty() {
+            events.push(SseEvent {
+                event: self.event.take(),
+                data,
+                id: self.id.take(),
+            });
+        }
+        self.data.clear();
+        self.event = None;
+        self.id = None;
+    }
+}
+
+/// Find the next line terminator (`\n`, `\r` or `\r\n`).
+///
+/// A trailing `\r` is held back: the next chunk may start with `\n`, and the
+/// pair must count as one terminator.
+fn next_line_end(bytes: &[u8]) -> Option<(usize, usize)> {
+    for (index, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'\n' => return Some((index, 1)),
+            b'\r' => {
+                if index + 1 == bytes.len() {
+                    return None;
+                }
+                if bytes[index + 1] == b'\n' {
+                    return Some((index, 2));
+                }
+                return Some((index, 1));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_all(chunks: &[&[u8]]) -> Vec<SseEvent> {
+        let mut parser = SseParser::new();
+        let mut events = Vec::new();
+        for chunk in chunks {
+            events.extend(parser.feed(chunk));
+        }
+        events.extend(parser.finish());
+        events
+    }
+
+    #[test]
+    fn reads_an_event_type_and_its_data() {
+        let events = parse_all(&[b"event: content_block_delta\ndata: {\"i\":0}\n\n"]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event.as_deref(), Some("content_block_delta"));
+        assert_eq!(events[0].event_type(), "content_block_delta");
+        assert_eq!(events[0].data, "{\"i\":0}");
+        assert!(!events[0].is_done());
+    }
+
+    #[test]
+    fn the_event_type_defaults_to_message() {
+        let events = parse_all(&[b"data: hello\n\n"]);
+        assert_eq!(events[0].event, None);
+        assert_eq!(events[0].event_type(), "message");
+    }
+
+    #[test]
+    fn joins_multiple_data_lines_with_a_newline() {
+        let events = parse_all(&[b"data: first\ndata: second\ndata: third\n\n"]);
+        assert_eq!(events[0].data, "first\nsecond\nthird");
+    }
+
+    #[test]
+    fn strips_one_leading_space_after_the_colon_only() {
+        let events = parse_all(&[b"data:  two spaces \n\n"]);
+        assert_eq!(events[0].data, " two spaces ");
+    }
+
+    #[test]
+    fn ignores_comments_and_unknown_fields() {
+        let events = parse_all(&[b": keep-alive\nretry: 500\nfoo: bar\ndata: kept\n\n"]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "kept");
+    }
+
+    #[test]
+    fn a_frame_without_data_produces_no_event() {
+        let events = parse_all(&[b": ping\n\nevent: ping\n\n"]);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn handles_crlf_line_endings() {
+        let events = parse_all(&[b"event: x\r\ndata: one\r\n\r\n"]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event.as_deref(), Some("x"));
+        assert_eq!(events[0].data, "one");
+    }
+
+    #[test]
+    fn handles_cr_only_line_endings() {
+        let events = parse_all(&[b"data: one\r\r"]);
+        assert_eq!(events[0].data, "one");
+    }
+
+    #[test]
+    fn keeps_an_event_split_across_chunks() {
+        let events = parse_all(&[b"event: x\nda", b"ta: split ac", b"ross\n", b"\n"]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event.as_deref(), Some("x"));
+        assert_eq!(events[0].data, "split across");
+    }
+
+    #[test]
+    fn keeps_a_crlf_split_between_chunks() {
+        let events = parse_all(&[b"data: one\r", b"\n\r", b"\n"]);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "one");
+    }
+
+    #[test]
+    fn returns_several_events_from_one_chunk() {
+        let events = parse_all(&[b"data: one\n\ndata: two\n\n"]);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].data, "one");
+        assert_eq!(events[1].data, "two");
+    }
+
+    #[test]
+    fn recognizes_done_without_stopping() {
+        let events = parse_all(&[b"data: {}\n\ndata: [DONE]\n\n"]);
+        assert_eq!(events.len(), 2);
+        assert!(!events[0].is_done());
+        assert!(events[1].is_done());
+    }
+
+    #[test]
+    fn finish_flushes_a_frame_without_a_closing_blank_line() {
+        let mut parser = SseParser::new();
+        assert!(parser.feed(b"data: last").is_empty());
+        let events = parser.finish();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "last");
+        assert!(parser.finish().is_empty());
+    }
+
+    #[test]
+    fn an_empty_data_line_produces_no_event() {
+        let events = parse_all(&[b"data:\n\ndata\n\n"]);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn a_split_multibyte_character_survives() {
+        let events = parse_all(&[b"data: \xe2\x82", b"\xac\n\n"]);
+        assert_eq!(events[0].data, "€");
+    }
+
+    #[test]
+    fn records_the_id_sent_with_a_frame() {
+        let events = parse_all(&[b"id: 42\ndata: one\n\n"]);
+        assert_eq!(events[0].id.as_deref(), Some("42"));
+    }
+}

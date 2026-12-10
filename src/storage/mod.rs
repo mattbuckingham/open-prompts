@@ -322,25 +322,6 @@ impl Store {
     }
 }
 
-/// Whether a header name usually carries a credential.
-pub(crate) fn is_secret_header(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    name == "authorization"
-        || name == "proxy-authorization"
-        || name == "cookie"
-        || name == "set-cookie"
-        || name.contains("api-key")
-        || name.contains("api_key")
-        || name.contains("apikey")
-        || name.contains("auth")
-        || name.contains("credential")
-        || name.contains("token")
-        || name.contains("secret")
-        || name.contains("password")
-        || name.contains("passwd")
-        || name.ends_with("-key")
-}
-
 /// Whether a filename is an app-owned `<64 lowercase hex>.<ext>` attachment.
 fn is_attachment_file(name: &str) -> bool {
     match name.split_once('.') {

@@ -5,6 +5,8 @@
 
 use rusqlite::{OptionalExtension, Row, params};
 
+use crate::wire::{is_secret_header, mask_secret};
+
 use super::{ChatId, MessageId, Result, StorageError, Store, now_millis};
 
 /// The database ID of an exchange.
@@ -325,7 +327,7 @@ fn mask_response_headers(headers: &str) -> String {
     headers
         .lines()
         .map(|line| match line.split_once(':') {
-            Some((name, value)) if super::is_secret_header(name.trim()) => {
+            Some((name, value)) if is_secret_header(name.trim()) => {
                 format!("{}: {}", name, mask_secret(value.trim()))
             }
             _ => line.to_string(),
@@ -344,19 +346,6 @@ fn redact_secrets(text: &str, secrets: &[String]) -> String {
         }
     }
     redacted
-}
-
-/// Keep the first six and last four characters; short values are fully masked.
-fn mask_secret(value: &str) -> String {
-    let characters = value.chars().collect::<Vec<_>>();
-    if characters.len() <= 10 {
-        return "…".to_string();
-    }
-    let prefix = characters[..6].iter().collect::<String>();
-    let suffix = characters[characters.len() - 4..]
-        .iter()
-        .collect::<String>();
-    format!("{prefix}…{suffix}")
 }
 
 #[cfg(test)]

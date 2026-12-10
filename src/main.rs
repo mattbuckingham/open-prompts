@@ -16,6 +16,9 @@ mod generation;
 mod paths;
 mod prompts;
 mod providers;
+// The SSE parser is used by the engine (T9) and by the provider accumulators
+// (T6–T8); nothing in the binary calls it yet.
+#[allow(dead_code)]
 mod sse;
 // The storage API is used by the engine (T9), generations (T10) and the TUI
 // (T12+); until then nothing in the binary calls it.
@@ -23,6 +26,9 @@ mod sse;
 mod storage;
 mod target;
 mod tui;
+// The wire transforms are used by the engine (T9) and the preview screen (T18);
+// until then only the storage masking helpers call into this module.
+#[allow(dead_code)]
 mod wire;
 
 use anyhow::Context;
