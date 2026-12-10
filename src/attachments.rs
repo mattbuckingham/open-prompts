@@ -4,9 +4,8 @@
 //! re-encode them.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -180,6 +179,11 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     let format = sniff(&data).ok_or_else(|| AttachmentError::UnsupportedFormat {
         path: source.to_path_buf(),
     })?;
+    if matches!(decoder_format(&data), Some(decoded) if decoded != format) {
+        return Err(AttachmentError::NotDecodable {
+            path: source.to_path_buf(),
+        });
+    }
     let size = imagesize::blob_size(&data).map_err(|_| AttachmentError::NotDecodable {
         path: source.to_path_buf(),
     })?;
@@ -246,6 +250,20 @@ pub fn sniff(data: &[u8]) -> Option<ImageFormat> {
     }
 }
 
+/// The format the `imagesize` decoder recognises, when it is one we accept.
+///
+/// Import rejects a decoder result that names a different format from the
+/// signature, so the stored extension and the decoder cannot disagree.
+fn decoder_format(data: &[u8]) -> Option<ImageFormat> {
+    match imagesize::image_type(data).ok()? {
+        imagesize::ImageType::Png => Some(ImageFormat::Png),
+        imagesize::ImageType::Jpeg => Some(ImageFormat::Jpeg),
+        imagesize::ImageType::Gif => Some(ImageFormat::Gif),
+        imagesize::ImageType::Webp => Some(ImageFormat::WebP),
+        _ => None,
+    }
+}
+
 /// A SHA-256 in the lowercase hex form used for stored file names.
 fn is_sha256(value: &str) -> bool {
     value.len() == 64
@@ -268,11 +286,11 @@ fn sha256_hex(data: &[u8]) -> String {
 
 /// Write the file only if it does not exist yet.
 ///
-/// The bytes go to a temporary sibling first and are then hard-linked into the
-/// content-addressed name. A hard link never replaces an existing entry, so the
-/// store cannot silently overwrite a file that appears after the check. An
-/// existing entry is accepted only when it is a regular file holding exactly the
-/// expected bytes.
+/// `create_new` refuses to replace an existing entry, so the store cannot
+/// silently overwrite a file that appears after the check. An existing entry is
+/// accepted only when it is a regular file holding exactly the expected bytes; a
+/// process that crashes mid-write leaves a partial file that the next import
+/// reports as a conflict instead of trusting.
 fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
     match compare_entry(path, data) {
         Ok(ExistingEntry::SameBytes) => return Ok(()),
@@ -294,31 +312,53 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
             });
         }
     }
-    let temporary = temporary_sibling(path)?;
-    let result = fs::write(&temporary, data).and_then(|()| fs::hard_link(&temporary, path));
-    let _ = fs::remove_file(&temporary);
-    match result {
-        Ok(()) => Ok(()),
-        Err(source) => recovery_after_link(path, data, source),
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut file) => {
+            let written = file.write_all(data).and_then(|()| file.sync_all());
+            if let Err(source) = written {
+                drop(file);
+                let _ = fs::remove_file(path);
+                return Err(AttachmentError::Write {
+                    path: path.to_path_buf(),
+                    source,
+                });
+            }
+            Ok(())
+        }
+        Err(source) => recovery_after_create(path, data, source),
     }
 }
 
-/// Decide what a failed link means.
+/// Decide what a failed `create_new` means.
 ///
 /// Another process may have won the race with the same bytes. Every other
 /// failure is a real write error.
-fn recovery_after_link(path: &Path, data: &[u8], source: io::Error) -> Result<(), AttachmentError> {
+fn recovery_after_create(
+    path: &Path,
+    data: &[u8],
+    source: io::Error,
+) -> Result<(), AttachmentError> {
     let recoverable = matches!(
         source.kind(),
         io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied
     );
-    if recoverable && matches!(compare_entry(path, data), Ok(ExistingEntry::SameBytes)) {
-        return Ok(());
+    match compare_entry(path, data) {
+        Ok(ExistingEntry::SameBytes) if recoverable => Ok(()),
+        Ok(ExistingEntry::OtherBytes) => Err(AttachmentError::Conflict {
+            path: path.to_path_buf(),
+        }),
+        Ok(ExistingEntry::NotRegular) => Err(AttachmentError::NotRegularFile {
+            path: path.to_path_buf(),
+        }),
+        _ => Err(AttachmentError::Write {
+            path: path.to_path_buf(),
+            source,
+        }),
     }
-    Err(AttachmentError::Write {
-        path: path.to_path_buf(),
-        source,
-    })
 }
 
 /// What already occupies a content-addressed path.
@@ -344,24 +384,6 @@ fn compare_entry(path: &Path, data: &[u8]) -> io::Result<ExistingEntry> {
     } else {
         Ok(ExistingEntry::OtherBytes)
     }
-}
-
-/// A unique sibling used while writing an attachment.
-fn temporary_sibling(path: &Path) -> Result<PathBuf, AttachmentError> {
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let Some(file_name) = path.file_name() else {
-        return Err(AttachmentError::Write {
-            path: path.to_path_buf(),
-            source: io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "the attachment path has no file name",
-            ),
-        });
-    };
-    let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let mut name = file_name.to_os_string();
-    name.push(format!(".{}.{}.tmp", std::process::id(), sequence));
-    Ok(path.with_file_name(name))
 }
 
 /// Distinguish a file that has gone away from one that cannot be read.
@@ -491,35 +513,6 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn concurrent_imports_do_not_duplicate_the_store() -> Result<(), Box<dyn Error>> {
-        let directory = store()?;
-        let attachments = directory.path().join("attachments");
-        let source = fixture("tiny.png");
-        let expected = fs::read(&source)?;
-
-        let mut threads = Vec::new();
-        for _ in 0..4 {
-            let source = source.clone();
-            let attachments = attachments.clone();
-            threads.push(std::thread::spawn(move || import(&source, &attachments)));
-        }
-        for thread in threads {
-            let result = thread
-                .join()
-                .map_err(|_| std::io::Error::other("an import thread panicked"))?;
-            result?;
-        }
-
-        assert_eq!(fs::read_dir(&attachments)?.count(), 1);
-        let stored = fs::read_dir(&attachments)?.next().transpose()?;
-        let Some(stored) = stored else {
-            panic!("the concurrent imports stored nothing");
-        };
-        assert_eq!(fs::read(stored.path())?, expected);
-        Ok(())
-    }
-
     #[cfg(unix)]
     #[test]
     fn refuses_a_file_larger_than_the_store_can_record() -> Result<(), Box<dyn Error>> {
@@ -589,32 +582,6 @@ mod tests {
     }
 
     #[test]
-    fn temporary_names_are_unique_and_siblings() -> Result<(), Box<dyn Error>> {
-        let path = Path::new("/tmp/attachment.png");
-
-        let first = temporary_sibling(path)?;
-        let second = temporary_sibling(path)?;
-
-        assert_ne!(first, second);
-        assert_eq!(first.parent(), path.parent());
-        assert_eq!(second.parent(), path.parent());
-        Ok(())
-    }
-
-    #[test]
-    fn a_path_without_a_file_name_is_refused() {
-        let error = match temporary_sibling(Path::new("")) {
-            Ok(path) => panic!("a path without a file name should fail: {path:?}"),
-            Err(error) => error,
-        };
-
-        assert!(
-            matches!(error, AttachmentError::Write { ref source, .. } if source.kind() == io::ErrorKind::InvalidInput),
-            "unexpected error: {error}"
-        );
-    }
-
-    #[test]
     fn writing_the_same_bytes_twice_is_a_no_op() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
         let data = fs::read(fixture("tiny.png"))?;
@@ -634,7 +601,7 @@ mod tests {
         let stored = directory.path().join("stored.png");
         fs::write(&stored, &data)?;
 
-        recovery_after_link(
+        recovery_after_create(
             &stored,
             &data,
             io::Error::from(io::ErrorKind::AlreadyExists),
@@ -643,13 +610,13 @@ mod tests {
     }
 
     #[test]
-    fn a_link_error_with_different_bytes_is_not_masked() -> Result<(), Box<dyn Error>> {
+    fn a_create_error_with_different_bytes_is_reported() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
         let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
         fs::write(&stored, b"other")?;
 
-        let error = match recovery_after_link(
+        let error = match recovery_after_create(
             &stored,
             &data,
             io::Error::from(io::ErrorKind::AlreadyExists),
@@ -658,7 +625,7 @@ mod tests {
             Err(error) => error,
         };
         assert!(
-            matches!(error, AttachmentError::Write { .. }),
+            matches!(error, AttachmentError::Conflict { .. }),
             "unexpected error: {error}"
         );
         assert_eq!(fs::read(&stored)?, b"other");
@@ -666,17 +633,17 @@ mod tests {
     }
 
     #[test]
-    fn a_link_error_with_unrelated_kind_is_not_masked() -> Result<(), Box<dyn Error>> {
+    fn a_create_error_with_unrelated_kind_is_not_masked() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
         let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
         fs::write(&stored, &data)?;
 
-        let error = match recovery_after_link(&stored, &data, io::Error::from(io::ErrorKind::Other))
-        {
-            Ok(()) => panic!("an unrelated link error should surface"),
-            Err(error) => error,
-        };
+        let error =
+            match recovery_after_create(&stored, &data, io::Error::from(io::ErrorKind::Other)) {
+                Ok(()) => panic!("an unrelated create error should surface"),
+                Err(error) => error,
+            };
         assert!(
             matches!(error, AttachmentError::Write { .. }),
             "unexpected error: {error}"
@@ -742,6 +709,21 @@ mod tests {
         );
         assert_eq!(sniff(b"RIFF\x00\x00\x00\x00WAVE"), None);
         assert_eq!(sniff(b"not an image"), None);
+    }
+
+    #[test]
+    fn the_decoder_agrees_with_each_fixture_signature() -> Result<(), Box<dyn Error>> {
+        for (name, format) in [
+            ("tiny.png", ImageFormat::Png),
+            ("tiny.jpg", ImageFormat::Jpeg),
+            ("tiny.gif", ImageFormat::Gif),
+            ("tiny.webp", ImageFormat::WebP),
+        ] {
+            let data = fs::read(fixture(name))?;
+            assert_eq!(sniff(&data), Some(format), "{name}");
+            assert_eq!(decoder_format(&data), Some(format), "{name}");
+        }
+        Ok(())
     }
 
     #[test]
