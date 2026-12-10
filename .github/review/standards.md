@@ -10,6 +10,7 @@ The AI reviewer ([mattbuckingham/ai-review](https://github.com/mattbuckingham/ai
 
 ## How to review
 
+- **Reply with the JSON object the ai-review tool asks for, and nothing else:** no text, headings or code fences before or after it. Everything these standards ask you to say (an empty review, Follow-ups, the summary) goes inside that JSON. See Output.
 - Check the change **against the spec and AGENTS.md**, not just for style.
 - Fewer, concrete comments beat many vague ones. Each comment names the file and line, explains the problem in one or two sentences, and suggests code where it helps.
 - Mark each finding `blocker`, `should-fix` or `nit`. Only blockers fail the check.
@@ -18,11 +19,11 @@ The AI reviewer ([mattbuckingham/ai-review](https://github.com/mattbuckingham/ai
   - the specific rule it breaks, quoted or cited by section (`PRODUCT_SPEC.md` F-number, an `AGENTS.md` rule, or an item in this file).
 
   "Could be more defensive", "consider also handling …" or "might be clearer" without that evidence is a `nit` at most, or a follow-up note.
-- **Stay inside the diff and the task.** Review only lines the PR adds or changes, and the task the PR names (`docs/TASKS.md`). An edge case the task doesn't ask for, or a weakness in code the PR didn't touch, goes under **Follow-ups** in the summary, not as a finding. The exception is a blocker (a key leak or hidden request, say) that the diff makes reachable.
+- **Stay inside the diff and the task.** Review only lines the PR adds or changes, and the task the PR names (`docs/TASKS.md`). An edge case the task doesn't ask for, or a weakness in code the PR didn't touch, goes in the Follow-ups line of the JSON summary (see Output), not as a finding. The exception is a blocker (a key leak or hidden request, say) that the diff makes reachable.
 - **Style belongs to `cargo fmt` and `cargo clippy -D warnings`.** When CI runs them, raise no findings about formatting, import order, naming style or anything clippy would flag. Readability findings are about structure (see Should fix), not taste.
 - **Later rounds look at what's new.** When the PR already has an AI review, review the commits pushed since then. Don't raise new nits on code an earlier round already reviewed, and don't repeat a finding the author answered in the PR description or a reply. Raise a new `should-fix` on old code only if a new commit made it wrong. If you can't tell which commits are new, review the whole PR but treat earlier review comments as already raised.
 - **At most 3 nits per review**, the ones most worth the reader's time. Nits never block, and the author may leave them.
-- If a review has no blockers or should-fix findings, say so plainly. An empty review is a good outcome, not a missed one.
+- If a review has no blockers or should-fix findings, still return the JSON: an empty findings list (or nits only) and a summary that says so in one sentence. An empty review is a good outcome, not a missed one.
 - The `## Blockers`, `## Should fix` and `## Nits` sections are the prompt sections the ai-review tool reads; renaming them changes the prompt.
 - Scale depth to the tier:
   - `risk: high`: review every line.
@@ -63,4 +64,8 @@ At most 3 per review, never blocking, and only on lines this PR changed.
 
 ## Output
 
-The ai-review tool defines the response format and posts the review. Findings are `blocker`, `should-fix` or `nit`; only blockers fail the check. Put out-of-scope observations in a short **Follow-ups** list in the summary; they are not findings and need no reply.
+The ai-review tool defines the response format and posts the review. Nothing in these standards changes that format: the whole reply is the single JSON object the tool asks for, with no prose, markdown or code fences outside it. A reply that is not JSON fails the check.
+
+- **Findings** are entries in the tool's findings list, each marked `blocker`, `should-fix` or `nit`. Only blockers fail the check.
+- **No findings:** return the JSON with an empty findings list and a summary such as "No blockers or should-fix findings."
+- **Follow-ups:** out-of-scope observations go at the end of the JSON summary string as one plain-text line, `Follow-ups: first; second.` Keep it short, and leave it out when there are none. Follow-ups are not findings, never go in the findings list or outside the JSON, and need no reply.
