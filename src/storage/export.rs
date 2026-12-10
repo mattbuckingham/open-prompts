@@ -18,6 +18,9 @@ struct JsonExport<'a> {
 ///
 /// `prompt_contents` is the system prompt file's current text, or `None` when
 /// the chat has no file or the caller could not read it.
+///
+/// Message bodies are written as raw Markdown on purpose: headings and code
+/// fences in a reply should look the same in the export as in the app.
 pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> String {
     let mut out = String::new();
     out.push_str("# ");
@@ -27,7 +30,12 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
     out.push_str(&format!("Target: `{target}`\n\n"));
     match &chat.prompt_path {
         Some(path) => {
-            let path = inline_code(&path.display().to_string());
+            // Stored paths are UTF-8 (see `path_to_string`); the display
+            // fallback is only for paths written by an older build.
+            let path = match path.to_str() {
+                Some(text) => inline_code(text),
+                None => inline_code(&path.display().to_string()),
+            };
             out.push_str(&format!("System prompt file: `{path}`\n\n"));
             out.push_str("## System prompt\n\n");
             match prompt_contents {

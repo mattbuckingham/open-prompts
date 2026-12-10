@@ -286,14 +286,15 @@ impl Store {
                 raw_message,
             )
             .optional()?;
-        let Some(raw) = raw else {
-            return Ok(None);
-        };
-        let mut message = raw.into_message()?;
-        message.attachments = self.attachments_for_message(id)?;
-        Ok(Some(message))
+        match raw {
+            Some(raw) => {
+                let mut message = raw.into_message()?;
+                message.attachments = self.attachments_for_message(id)?;
+                Ok(Some(message))
+            }
+            None => Ok(None),
+        }
     }
-
     /// Load a chat's messages in position order, with their images.
     pub fn messages(&self, chat_id: ChatId) -> Result<Vec<Message>> {
         let mut statement = self.conn.prepare(
@@ -357,10 +358,18 @@ impl Store {
             return Ok(false);
         };
         tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
+        // Move the following rows out of the positive range first. A plain
+        // `position - 1` can collide with a row that has not moved yet under
+        // `UNIQUE (chat_id, position)`.
         tx.execute(
-            "UPDATE messages SET position = position - 1
+            "UPDATE messages SET position = -position
              WHERE chat_id = ?1 AND position > ?2",
             params![chat_id, position],
+        )?;
+        tx.execute(
+            "UPDATE messages SET position = -position - 1
+             WHERE chat_id = ?1 AND position < 0",
+            [chat_id],
         )?;
         tx.execute(
             "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
@@ -615,6 +624,18 @@ fn attachment_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<Message
 ///
 /// The caller owns the transaction and must have inserted the destination chat.
 pub(super) fn copy_history(tx: &rusqlite::Transaction<'_>, from: ChatId, to: ChatId) -> Result<()> {
+    let (count, maximum): (i64, Option<i64>) = tx.query_row(
+        "SELECT COUNT(*), MAX(position) FROM messages WHERE chat_id = ?1",
+        [from],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let expected = match maximum {
+        Some(maximum) if maximum >= 0 => maximum + 1,
+        _ => 0,
+    };
+    if count != expected {
+        return Err(StorageError::NonContiguousPositions { chat_id: from });
+    }
     tx.execute(
         "INSERT INTO messages
            (chat_id, position, role, content, provider, model, native, thinking,
@@ -682,6 +703,54 @@ mod tests {
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].position, 0);
         assert_eq!(messages[0].content, "new");
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_a_middle_message_renumbers_without_collisions() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Middle")?;
+        for text in ["a", "b", "c", "d"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        let messages = store.messages(chat)?;
+        assert!(store.delete_message(messages[1].id)?);
+
+        let messages = store.messages(chat)?;
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a", "c", "d"]
+        );
+        assert_eq!(
+            messages.iter().map(|m| m.position).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn duplicating_gapped_history_is_refused() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Gapped")?;
+        for text in ["a", "b", "c"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        store.conn.execute(
+            "UPDATE messages SET position = 5 WHERE chat_id = ?1 AND position = 1",
+            [chat],
+        )?;
+
+        let error = match store.duplicate_chat(chat, true) {
+            Ok(_) => panic!("a gapped history should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::NonContiguousPositions { chat_id } if chat_id == chat),
+            "unexpected error: {error}"
+        );
         Ok(())
     }
 

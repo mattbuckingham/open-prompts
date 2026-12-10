@@ -198,7 +198,8 @@ impl Store {
     ///
     /// `%` and `_` in the query match themselves, not other text. Matching is
     /// case-insensitive for ASCII only: SQLite's `LIKE` does not fold other
-    /// scripts.
+    /// scripts. This scans message text; a future FTS table can replace it when
+    /// histories grow.
     pub fn search_chats(&self, query: &str) -> Result<Vec<ChatSummary>> {
         let pattern = format!("%{}%", escape_like(query));
         let mut statement = self.conn.prepare(

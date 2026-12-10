@@ -100,6 +100,12 @@ pub enum StorageError {
         /// The conflicting ordinal.
         ordinal: u32,
     },
+    /// Stored message positions are not the expected 0, 1, 2, … sequence.
+    #[error("chat {chat_id} has non-contiguous message positions")]
+    NonContiguousPositions {
+        /// The chat that failed the check.
+        chat_id: chats::ChatId,
+    },
 }
 
 /// Result type used throughout storage.
