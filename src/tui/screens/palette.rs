@@ -43,7 +43,8 @@ impl Palette {
     pub(crate) fn visible(&self) -> Vec<Action> {
         let query = self.query.trim().to_lowercase();
         Action::all()
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|action| {
                 query.is_empty()
                     || action.title().to_lowercase().contains(&query)
@@ -175,7 +176,7 @@ mod tests {
 
     #[test]
     fn every_action_is_reachable_from_the_palette() {
-        for action in Action::all() {
+        for &action in Action::all() {
             let mut palette = Palette::new();
             type_text(&mut palette, action.title());
             let visible = palette.visible();

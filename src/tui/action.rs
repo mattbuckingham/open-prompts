@@ -111,46 +111,52 @@ impl HelpSection {
     }
 }
 
+/// Every command, in the order the palette lists them.
+///
+/// This is the one list: adding a variant means adding it here, with its title,
+/// keys and section.
+const ALL: &[Action] = &[
+    Action::Quit,
+    Action::ToggleHelp,
+    Action::ShowPalette,
+    Action::ToggleSidebar,
+    Action::ToggleRawView,
+    Action::FocusNext,
+    Action::ScrollPageUp,
+    Action::ScrollPageDown,
+    Action::ScrollTop,
+    Action::ScrollBottom,
+    Action::FocusSearch,
+    Action::SelectPreviousMessage,
+    Action::SelectNextMessage,
+    Action::EditMessage,
+    Action::RegenerateMessage,
+    Action::DeleteMessage,
+    Action::CopyMessage,
+    Action::ShowMessageExchange,
+    Action::ShowExchangeLog,
+    Action::NewChat,
+    Action::ChangeTarget,
+    Action::RenameChat,
+    Action::TogglePin,
+    Action::DuplicateChat,
+    Action::DeleteChat,
+    Action::ExportChat,
+    Action::Send,
+    Action::InsertNewline,
+    Action::StopSend,
+    Action::EditPrompt,
+    Action::PreviewRequest,
+    Action::EditParams,
+    Action::EditPromptFile,
+    Action::ChoosePromptFile,
+    Action::ClearPromptFile,
+];
+
 impl Action {
     /// Every command, in the order the palette lists them.
-    pub(crate) fn all() -> [Action; 35] {
-        [
-            Action::Quit,
-            Action::ToggleHelp,
-            Action::ShowPalette,
-            Action::ToggleSidebar,
-            Action::ToggleRawView,
-            Action::FocusNext,
-            Action::ScrollPageUp,
-            Action::ScrollPageDown,
-            Action::ScrollTop,
-            Action::ScrollBottom,
-            Action::FocusSearch,
-            Action::SelectPreviousMessage,
-            Action::SelectNextMessage,
-            Action::EditMessage,
-            Action::RegenerateMessage,
-            Action::DeleteMessage,
-            Action::CopyMessage,
-            Action::ShowMessageExchange,
-            Action::ShowExchangeLog,
-            Action::NewChat,
-            Action::ChangeTarget,
-            Action::RenameChat,
-            Action::TogglePin,
-            Action::DuplicateChat,
-            Action::DeleteChat,
-            Action::ExportChat,
-            Action::Send,
-            Action::InsertNewline,
-            Action::StopSend,
-            Action::EditPrompt,
-            Action::PreviewRequest,
-            Action::EditParams,
-            Action::EditPromptFile,
-            Action::ChoosePromptFile,
-            Action::ClearPromptFile,
-        ]
+    pub(crate) fn all() -> &'static [Action] {
+        ALL
     }
 
     /// A short name for the palette and help screen.
@@ -287,7 +293,6 @@ mod tests {
         for (index, action) in all.iter().enumerate() {
             assert!(!all[..index].contains(action), "{action:?} is listed twice");
         }
-        assert_eq!(all.len(), 35);
     }
 
     #[test]
