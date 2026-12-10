@@ -6,9 +6,7 @@
 
 use serde_json::Value;
 
-use crate::wire::is_secret_header;
-
-use super::{Chat, ChatId, Message, Result};
+use super::{Chat, ChatId, Message, Result, is_secret_header};
 
 /// The chat fields an export may contain.
 ///

@@ -22,6 +22,10 @@ pub mod export;
 pub mod messages;
 pub mod schema;
 
+// Masking lives in `wire` so previews, logs and exports agree. Re-exported
+// here because storage is where the masking is applied to stored data.
+pub(crate) use crate::wire::{is_secret_header, mask_secret};
+
 // Re-exported so the engine, generations and TUI use one path. Nothing in the
 // binary consumes them until T9, so the unused-import lint is silenced here.
 #[allow(unused_imports)]

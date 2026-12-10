@@ -97,6 +97,8 @@ impl SseParser {
     /// Apply one complete line (without its terminator) to the frame state.
     fn handle_line(&mut self, line: &str, events: &mut Vec<SseEvent>) {
         if line.is_empty() {
+            // Only an exactly empty line dispatches; a whitespace-only line is
+            // an unknown field and is ignored below.
             self.dispatch(events);
             return;
         }

@@ -8,9 +8,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Map, Value};
 
-use crate::wire::is_secret_header;
-
-use super::{Result, StorageError, Store, now_millis};
+use super::{Result, StorageError, Store, is_secret_header, now_millis};
 
 /// The database ID of a chat.
 pub type ChatId = i64;

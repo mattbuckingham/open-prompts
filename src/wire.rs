@@ -103,9 +103,11 @@ impl WireRequest {
 
     /// A runnable `curl` command with an already-rendered body.
     ///
-    /// `key` is the provider key when the caller knows it. Headers that carry
-    /// it reference `$key_env`; every other credential-looking header shows a
-    /// masked value, so a custom secret cannot leak.
+    /// `key` is the provider key when the caller knows it. Any secret header
+    /// whose value is that key (or ends with ` <key>`) references `$key_env`;
+    /// every other credential-looking header shows a masked value, so a custom
+    /// secret cannot leak. A masked header makes the command non-runnable;
+    /// pass the key when the caller has it.
     pub fn to_curl_with_body(
         &self,
         key_env: &str,
@@ -126,11 +128,10 @@ impl WireRequest {
 
         for (name, value) in &self.headers {
             command.push_str(" \\\n  -H ");
-            if is_api_key_header(name) && carries_provider_key(name, value, key) {
-                // `name` and the auth scheme are quoted; only the validated
-                // env name is left for the shell to expand, and `key_env` is
-                // checked by `is_valid_env_name` above.
-                command.push_str(&shell_quote(&header_prefix_before_key(name, value)));
+            if let Some(prefix) = key_header_prefix(name, value, key) {
+                // `key_env` is validated above, so it is the only part left
+                // unquoted for the shell to expand; the prefix is quoted.
+                command.push_str(&shell_quote(&prefix));
                 command.push_str(&format!("\"${key_env}\""));
             } else if is_secret_header(name) {
                 let shown = format!("{name}: {}", mask_secret(value));
@@ -205,42 +206,34 @@ pub(crate) fn mask_secret(value: &str) -> String {
     format!("{prefix}…{suffix}")
 }
 
-/// The header names whose whole value is the provider's API key.
-fn is_api_key_header(name: &str) -> bool {
+/// Header names whose whole value is the provider key even when it is unknown.
+fn is_bare_key_header(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
-        "authorization" | "proxy-authorization" | "x-api-key" | "api-key" | "x-goog-api-key"
+        "x-api-key" | "api-key" | "x-goog-api-key"
     )
 }
 
-/// Whether this header carries the provider key we may replace with its env var.
+/// The header text before the key, if this header carries that key.
 ///
-/// `x-api-key`-style headers hold the key as their whole value. `authorization`
-/// may also hold a proxy or Basic credential, so it only qualifies when the
-/// caller knows the key and the value ends with exactly that key.
-fn carries_provider_key(name: &str, value: &str, key: Option<&str>) -> bool {
-    let lowered = name.to_ascii_lowercase();
-    if matches!(lowered.as_str(), "x-api-key" | "api-key" | "x-goog-api-key") {
-        return true;
+/// With the key known, any secret header qualifies when its value is the key or
+/// ends with ` <key>`, so a provider key in a custom header still becomes
+/// `$KEY_ENV`. Without the key, only the documented bare-key headers qualify;
+/// `authorization` stays masked because it may hold a proxy or Basic credential.
+fn key_header_prefix(name: &str, value: &str, key: Option<&str>) -> Option<String> {
+    match key {
+        Some(key) => {
+            if value == key {
+                return Some(format!("{name}: "));
+            }
+            match value.rsplit_once(' ') {
+                Some((before, token)) if token == key => Some(format!("{name}: {before} ")),
+                _ => None,
+            }
+        }
+        None if is_bare_key_header(name) => Some(format!("{name}: ")),
+        None => None,
     }
-    let Some(key) = key else {
-        return false;
-    };
-    match value.rsplit_once(' ') {
-        Some((_, token)) => token == key,
-        None => value == key,
-    }
-}
-
-/// The header text before the key, including the separating space.
-fn header_prefix_before_key(name: &str, value: &str) -> String {
-    let lowered = name.to_ascii_lowercase();
-    if (lowered == "authorization" || lowered == "proxy-authorization")
-        && let Some((scheme, _)) = value.split_once(' ')
-    {
-        return format!("{name}: {scheme} ");
-    }
-    format!("{name}: ")
 }
 
 /// Whether `name` can be written as `$name` without the shell changing it.
@@ -295,24 +288,29 @@ fn expand_placeholders(
     while let Some(start) = rest.find(ATTACHMENT_PREFIX) {
         expanded.push_str(&rest[..start]);
         let after_prefix = &rest[start + ATTACHMENT_PREFIX.len()..];
-        let candidate = after_prefix.chars().take(64).collect::<String>();
 
-        // The length check counts bytes; `candidate` is ASCII once the hex
-        // check passes, so a 64-byte candidate is also 64 characters.
-        if candidate.len() == 64 && candidate.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            // Hashes are canonically lowercase, so a placeholder in either
-            // case names the same stored bytes.
-            let sha256 = candidate.to_ascii_lowercase();
-            let Some(bytes) = attachments.get(&sha256) else {
-                return Err(WireError::MissingAttachment { sha256 });
-            };
-            expanded.push_str(&STANDARD.encode(bytes));
-            // `candidate` is 64 ASCII bytes, so byte 64 is a char boundary.
-            rest = &after_prefix[64..];
-        } else {
+        // A hash is 64 ASCII bytes. Anything else is ordinary text, not a
+        // placeholder, so it is copied through untouched.
+        let candidate = match after_prefix.as_bytes().get(..64) {
+            Some(bytes) if bytes.iter().all(|byte| byte.is_ascii_hexdigit()) => {
+                std::str::from_utf8(bytes).ok().map(str::to_ascii_lowercase)
+            }
+            _ => None,
+        };
+        let Some(sha256) = candidate else {
             expanded.push_str(ATTACHMENT_PREFIX);
             rest = after_prefix;
-        }
+            continue;
+        };
+
+        // Hashes are canonically lowercase, so a placeholder in either case
+        // names the same stored bytes.
+        let Some(bytes) = attachments.get(&sha256) else {
+            return Err(WireError::MissingAttachment { sha256 });
+        };
+        expanded.push_str(&STANDARD.encode(bytes));
+        // The 64 verified ASCII bytes end on a char boundary.
+        rest = &after_prefix[64..];
     }
 
     expanded.push_str(rest);
@@ -536,6 +534,26 @@ mod tests {
         let command = wire.to_curl_with_key("PROVIDER_API_KEY", "sk-secret-value")?;
         assert!(command.contains("'authorization: '\"$PROVIDER_API_KEY\""));
         assert!(!command.contains("sk-secret-value"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_custom_header_uses_the_env_var_when_it_carries_the_known_key()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let wire = request_with(&[("x-auth-token", "Token sk-provider-key")], json!({}));
+        let command = wire.to_curl_with_key("PROVIDER_API_KEY", "sk-provider-key")?;
+        assert!(command.contains("'x-auth-token: Token '\"$PROVIDER_API_KEY\""));
+        assert!(!command.contains("sk-provider-key"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_api_key_header_with_a_different_credential_is_masked()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let wire = request_with(&[("x-api-key", "another-secret-123456")], json!({}));
+        let command = wire.to_curl_with_key("PROVIDER_API_KEY", "sk-provider-key")?;
+        assert!(command.contains("x-api-key: anothe…3456"));
+        assert!(!command.contains("$PROVIDER_API_KEY"));
         Ok(())
     }
 

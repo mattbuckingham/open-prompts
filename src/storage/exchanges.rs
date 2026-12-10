@@ -5,9 +5,9 @@
 
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::wire::{is_secret_header, mask_secret};
-
-use super::{ChatId, MessageId, Result, StorageError, Store, now_millis};
+use super::{
+    ChatId, MessageId, Result, StorageError, Store, is_secret_header, mask_secret, now_millis,
+};
 
 /// The database ID of an exchange.
 pub type ExchangeId = i64;
