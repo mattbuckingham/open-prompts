@@ -209,12 +209,12 @@ struct RawExchangeSummary {
     started_at: i64,
     finished_at: Option<i64>,
     edited: bool,
-    status_code: Option<u16>,
+    status_code: Option<i64>,
     outcome: Option<String>,
 }
 
 impl RawExchangeSummary {
-    /// Parse the outcome column.
+    /// Parse the outcome and status columns.
     fn into_summary(self) -> Result<ExchangeSummary> {
         let outcome = match self.outcome {
             Some(value) => Some(Outcome::parse(&value)?),
@@ -227,7 +227,7 @@ impl RawExchangeSummary {
             started_at: self.started_at,
             finished_at: self.finished_at,
             edited: self.edited,
-            status_code: self.status_code,
+            status_code: parse_status_code(self.status_code)?,
             outcome,
         })
     }
@@ -242,7 +242,7 @@ struct RawExchange {
     finished_at: Option<i64>,
     request: String,
     edited: bool,
-    status_code: Option<u16>,
+    status_code: Option<i64>,
     response_headers: Option<String>,
     response_raw: Option<String>,
     outcome: Option<String>,
@@ -280,7 +280,7 @@ impl RawExchange {
             finished_at: self.finished_at,
             request: self.request,
             edited: self.edited,
-            status_code: self.status_code,
+            status_code: parse_status_code(self.status_code)?,
             response_headers: self.response_headers,
             response_raw: self.response_raw,
             outcome,
@@ -288,10 +288,56 @@ impl RawExchange {
     }
 }
 
+/// Convert a stored status column to `u16`, naming bad values.
+fn parse_status_code(value: Option<i64>) -> Result<Option<u16>> {
+    match value {
+        Some(code) => match u16::try_from(code) {
+            Ok(code) => Ok(Some(code)),
+            Err(_) => Err(StorageError::InvalidValue {
+                column: "status_code",
+                value: code.to_string(),
+            }),
+        },
+        None => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::storage::{NewChat, NewMessage};
+
+    #[test]
+    fn an_out_of_range_status_code_is_reported() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = store.create_chat(&NewChat::default())?;
+        let id = store.start_exchange(&NewExchange {
+            chat_id: chat,
+            message_id: None,
+            request: "{}".to_string(),
+            edited: false,
+        })?;
+        store.conn.execute(
+            "UPDATE exchanges SET status_code = 70000 WHERE id = ?1",
+            [id],
+        )?;
+
+        let error = match store.list_exchanges(chat) {
+            Ok(_) => panic!("an out-of-range status should be reported"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(
+                error,
+                StorageError::InvalidValue {
+                    column: "status_code",
+                    ..
+                }
+            ),
+            "unexpected error: {error}"
+        );
+        Ok(())
+    }
 
     #[test]
     fn an_exchange_round_trips_and_cascades_with_its_chat() -> Result<()> {

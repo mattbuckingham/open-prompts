@@ -230,7 +230,9 @@ impl Store {
 
     /// Find chats whose title or message text contains `query`.
     ///
-    /// `%` and `_` in the query match themselves, not other text.
+    /// `%` and `_` in the query match themselves, not other text. Matching is
+    /// case-insensitive for ASCII only: SQLite's `LIKE` does not fold other
+    /// scripts.
     pub fn search_chats(&self, query: &str) -> Result<Vec<ChatSummary>> {
         let pattern = format!("%{}%", escape_like(query));
         let mut statement = self.conn.prepare(
@@ -478,6 +480,7 @@ mod tests {
         let bodies = store.create_chat(&chat("Shopping"))?;
         store.append_message(bodies, &NewMessage::user("buy a pineapple".to_string()))?;
         let literal = store.create_chat(&chat("100% done"))?;
+        let accented = store.create_chat(&chat("CAFÉ"))?;
 
         let by_title = store.search_chats("project")?;
         assert_eq!(by_title.len(), 1);
@@ -493,6 +496,12 @@ mod tests {
 
         let underscore = store.search_chats("_")?;
         assert!(underscore.is_empty());
+
+        // SQLite's LIKE only folds ASCII case; the doc comment records this.
+        assert!(store.search_chats("café")?.is_empty());
+        let exact = store.search_chats("CAFÉ")?;
+        assert_eq!(exact.len(), 1);
+        assert_eq!(exact[0].id, accented);
         Ok(())
     }
 
@@ -532,6 +541,9 @@ mod tests {
             width: Some(2),
             height: Some(3),
         })?;
+        let attachments = temp.path().join("attachments");
+        std::fs::create_dir(&attachments)?;
+        std::fs::write(attachments.join(format!("{sha256}.png")), b"image")?;
         store.link_attachment(message, 0, &sha256, "kept.png")?;
         let exchange = store.start_exchange(&NewExchange {
             chat_id: chat,

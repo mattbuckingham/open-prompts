@@ -66,6 +66,40 @@ pub enum StorageError {
         /// The rejected path.
         path: PathBuf,
     },
+    /// A message references a chat that does not exist.
+    #[error("chat {id} does not exist")]
+    UnknownChat {
+        /// The missing chat ID.
+        id: chats::ChatId,
+    },
+    /// An attachment was linked to a message that does not exist.
+    #[error("message {id} does not exist")]
+    UnknownMessage {
+        /// The missing message ID.
+        id: messages::MessageId,
+    },
+    /// An attachment was linked before its metadata was recorded.
+    #[error("attachment {sha256} is not recorded")]
+    UnknownAttachment {
+        /// The missing SHA-256.
+        sha256: String,
+    },
+    /// The attachment metadata exists but its file is gone.
+    #[error("attachment file `{}` is missing", path.display())]
+    MissingAttachmentFile {
+        /// The SHA-256 the metadata refers to.
+        sha256: String,
+        /// The path that should hold the file.
+        path: PathBuf,
+    },
+    /// A message already has an attachment at that ordinal.
+    #[error("message {message_id} already has an image at ordinal {ordinal}")]
+    DuplicateOrdinal {
+        /// The message being linked.
+        message_id: messages::MessageId,
+        /// The conflicting ordinal.
+        ordinal: u32,
+    },
 }
 
 /// Result type used throughout storage.
@@ -163,10 +197,13 @@ impl Store {
 
     /// Delete attachment rows and files that no message references.
     ///
-    /// Files that another message still uses are kept. A file that is already
-    /// missing is not an error. A file that cannot be deleted keeps its row, so
-    /// the database and disk stay in step; the failure is counted in the
-    /// report.
+    /// Files that another message still uses are kept. Rows are committed
+    /// before files are removed, so a crash cannot leave a row pointing at a
+    /// missing file; a file that cannot be deleted is counted in the report and
+    /// left for a later run. A file that is already missing is not an error.
+    ///
+    /// This method does blocking file I/O on top of SQLite work, so callers must
+    /// run it outside the async runtime (or behind `spawn_blocking`).
     pub fn vacuum_attachments(&mut self) -> Result<VacuumReport> {
         let orphans = self.unreferenced_attachments()?;
         if orphans.is_empty() {
@@ -174,24 +211,25 @@ impl Store {
         }
 
         let tx = self.conn.transaction()?;
-        let mut report = VacuumReport::default();
-        for (sha256, ext) in &orphans {
-            if let Some(dir) = &self.attachments_dir {
+        for (sha256, _) in &orphans {
+            tx.execute("DELETE FROM attachments WHERE sha256 = ?1", [sha256])?;
+        }
+        tx.commit()?;
+
+        let mut report = VacuumReport {
+            removed_rows: orphans.len(),
+            ..VacuumReport::default()
+        };
+        if let Some(dir) = &self.attachments_dir {
+            for (sha256, ext) in &orphans {
                 let path = dir.join(format!("{sha256}.{ext}"));
                 match std::fs::remove_file(path) {
                     Ok(()) => report.removed_files += 1,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(_) => {
-                        report.failed_files += 1;
-                        // Keep the row so the attachment is still discoverable.
-                        continue;
-                    }
+                    Err(_) => report.failed_files += 1,
                 }
             }
-            tx.execute("DELETE FROM attachments WHERE sha256 = ?1", [sha256])?;
-            report.removed_rows += 1;
         }
-        tx.commit()?;
         Ok(report)
     }
 
@@ -246,8 +284,8 @@ mod tests {
                 error,
                 StorageError::SchemaTooNew {
                     found: 99,
-                    supported: 1
-                }
+                    supported,
+                } if supported == schema::MIGRATIONS.len() as i64
             ),
             "unexpected error: {error}"
         );
@@ -289,11 +327,11 @@ mod tests {
             width: Some(1),
             height: Some(1),
         })?;
-        store.link_attachment(message, 0, &"a".repeat(64), "kept.png")?;
         let attachments = temp.path().join("attachments");
         fs::create_dir(&attachments)?;
         fs::write(attachments.join(format!("{}.png", "a".repeat(64))), b"one")?;
         fs::write(attachments.join(format!("{}.png", "b".repeat(64))), b"two")?;
+        store.link_attachment(message, 0, &"a".repeat(64), "kept.png")?;
 
         let report = store.vacuum_attachments()?;
         assert_eq!(

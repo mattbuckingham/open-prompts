@@ -228,6 +228,14 @@ impl Store {
         };
         let now = now_millis();
         let tx = self.conn.transaction()?;
+        let chat_exists: Option<i64> = tx
+            .query_row("SELECT 1 FROM chats WHERE id = ?1", [chat_id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        if chat_exists.is_none() {
+            return Err(StorageError::UnknownChat { id: chat_id });
+        }
         let position: i64 = tx.query_row(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM messages WHERE chat_id = ?1",
             [chat_id],
@@ -407,6 +415,11 @@ impl Store {
     }
 
     /// Attach an already recorded image to a message at `ordinal`.
+    /// Attach an already recorded image to a message at `ordinal`.
+    ///
+    /// The metadata row and, for a file-backed store, the attachment file must
+    /// already exist. Returns a typed error for an unknown message, unknown
+    /// attachment, missing file or an ordinal already used by that message.
     pub fn link_attachment(
         &mut self,
         message_id: MessageId,
@@ -414,11 +427,59 @@ impl Store {
         sha256: &str,
         filename: &str,
     ) -> Result<()> {
-        self.conn.execute(
+        let ext: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT ext FROM attachments WHERE sha256 = ?1",
+                [sha256],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(ext) = ext else {
+            return Err(StorageError::UnknownAttachment {
+                sha256: sha256.to_string(),
+            });
+        };
+        if let Some(path) = self.attachment_path(sha256, &ext)
+            && !path.exists()
+        {
+            return Err(StorageError::MissingAttachmentFile {
+                sha256: sha256.to_string(),
+                path,
+            });
+        }
+
+        let tx = self.conn.transaction()?;
+        let message_exists: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM messages WHERE id = ?1",
+                [message_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if message_exists.is_none() {
+            return Err(StorageError::UnknownMessage { id: message_id });
+        }
+        let ordinal_taken: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM message_attachments
+                 WHERE message_id = ?1 AND ordinal = ?2",
+                params![message_id, ordinal],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if ordinal_taken.is_some() {
+            return Err(StorageError::DuplicateOrdinal {
+                message_id,
+                ordinal,
+            });
+        }
+        tx.execute(
             "INSERT INTO message_attachments (message_id, sha256, ordinal, filename)
              VALUES (?1, ?2, ?3, ?4)",
             params![message_id, sha256, ordinal, filename],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -677,6 +738,97 @@ mod tests {
                     ..
                 }
             ),
+            "unexpected error: {error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn append_to_a_missing_chat_is_a_typed_error() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let error = match store.append_message(999, &NewMessage::user("hi".to_string())) {
+            Ok(_) => panic!("a missing chat should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::UnknownChat { id: 999 }),
+            "unexpected error: {error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn linking_images_reports_unknown_and_duplicate_rows() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Links")?;
+        let message = store.append_message(chat, &NewMessage::user("hi".to_string()))?;
+        let sha256 = "a".repeat(64);
+
+        let error = match store.link_attachment(message, 0, &sha256, "missing.png") {
+            Ok(_) => panic!("an unrecorded attachment should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::UnknownAttachment { .. }),
+            "unexpected error: {error}"
+        );
+
+        store.record_attachment(&Attachment {
+            sha256: sha256.clone(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 1,
+            width: None,
+            height: None,
+        })?;
+        store.link_attachment(message, 0, &sha256, "first.png")?;
+        let error = match store.link_attachment(message, 0, &sha256, "again.png") {
+            Ok(_) => panic!("a duplicate ordinal should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(
+                error,
+                StorageError::DuplicateOrdinal {
+                    message_id,
+                    ordinal: 0
+                } if message_id == message
+            ),
+            "unexpected error: {error}"
+        );
+
+        let error = match store.link_attachment(999, 1, &sha256, "orphan.png") {
+            Ok(_) => panic!("a missing message should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::UnknownMessage { id: 999 }),
+            "unexpected error: {error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn linking_a_missing_file_is_a_typed_error() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut store = Store::open(&temp.path().join("chats.db"))?;
+        let chat = new_chat(&mut store, "Files")?;
+        let message = store.append_message(chat, &NewMessage::user("hi".to_string()))?;
+        let sha256 = "a".repeat(64);
+        store.record_attachment(&Attachment {
+            sha256: sha256.clone(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            bytes: 1,
+            width: None,
+            height: None,
+        })?;
+        let error = match store.link_attachment(message, 0, &sha256, "gone.png") {
+            Ok(_) => panic!("a missing file should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::MissingAttachmentFile { .. }),
             "unexpected error: {error}"
         );
         Ok(())
