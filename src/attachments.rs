@@ -180,14 +180,6 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     let format = sniff(&data).ok_or_else(|| AttachmentError::UnsupportedFormat {
         path: source.to_path_buf(),
     })?;
-    // The decoder is the authority on whether the body is usable; requiring it
-    // to agree with the signature stops a broken RIFF/WEBP header from being
-    // stored as an image the TUI cannot render.
-    if decodable_format(&data) != Some(format) {
-        return Err(AttachmentError::NotDecodable {
-            path: source.to_path_buf(),
-        });
-    }
     let size = imagesize::blob_size(&data).map_err(|_| AttachmentError::NotDecodable {
         path: source.to_path_buf(),
     })?;
@@ -251,20 +243,6 @@ pub fn sniff(data: &[u8]) -> Option<ImageFormat> {
         Some(ImageFormat::WebP)
     } else {
         None
-    }
-}
-
-/// The format the `imagesize` decoder recognises, when it is one we accept.
-///
-/// Comparing this with [`sniff`] keeps the stored extension and the decoder in
-/// agreement.
-fn decodable_format(data: &[u8]) -> Option<ImageFormat> {
-    match imagesize::image_type(data).ok()? {
-        imagesize::ImageType::Png => Some(ImageFormat::Png),
-        imagesize::ImageType::Jpeg => Some(ImageFormat::Jpeg),
-        imagesize::ImageType::Gif => Some(ImageFormat::Gif),
-        imagesize::ImageType::Webp => Some(ImageFormat::WebP),
-        _ => None,
     }
 }
 
