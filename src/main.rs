@@ -21,6 +21,9 @@ mod paths;
 mod prompts;
 mod providers;
 mod sse;
+// The storage API is used by the engine (T9), generations (T10) and the TUI
+// (T12+); until then nothing in the binary calls it.
+#[allow(dead_code)]
 mod storage;
 mod target;
 mod tui;
