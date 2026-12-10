@@ -4,7 +4,8 @@
 //! module must not touch app state: it returns the edited text.
 
 use std::fs;
-use std::io;
+use std::fs::OpenOptions;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// even when the editor fails. A non-zero editor exit is returned as an error.
 pub(crate) fn edit(initial: &str) -> io::Result<String> {
     let path = temp_path()?;
-    fs::write(&path, initial)?;
+    write_private(&path, initial)?;
     super::restore_terminal();
     let editor = run_editor(&path);
     let restored = super::enable_terminal_modes();
@@ -24,6 +25,29 @@ pub(crate) fn edit(initial: &str) -> io::Result<String> {
     restored?;
     editor?;
     contents
+}
+
+/// Create `path` and write `contents`, refusing an existing file.
+///
+/// The prompt may contain private text or pasted secrets, so the file is never
+/// group- or world-readable on Unix. `create_new` also refuses to follow a
+/// symlink another user may have planted at the path.
+fn write_private(path: &Path, contents: &str) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    let result = file
+        .write_all(contents.as_bytes())
+        .and_then(|()| file.flush());
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
 }
 
 /// Run the configured editor on `path`.
@@ -107,5 +131,35 @@ mod tests {
     fn an_empty_editor_command_is_an_error() {
         let result = run_editor_with("   ", Path::new("/tmp/not-used"));
         assert!(result.is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_prompt_file_is_private_and_never_overwritten() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = match tempfile::tempdir() {
+            Ok(directory) => directory,
+            Err(error) => panic!("failed to create a temp dir: {error}"),
+        };
+        let path = directory.path().join("prompt.txt");
+
+        if let Err(error) = write_private(&path, "secret") {
+            panic!("failed to write the prompt file: {error}");
+        }
+        let mode = match fs::metadata(&path) {
+            Ok(metadata) => metadata.permissions().mode() & 0o777,
+            Err(error) => panic!("failed to read the file mode: {error}"),
+        };
+        assert_eq!(mode, 0o600, "the prompt must not be readable by others");
+
+        assert!(
+            write_private(&path, "again").is_err(),
+            "an existing path must not be replaced"
+        );
+        match fs::read_to_string(&path) {
+            Ok(text) => assert_eq!(text, "secret"),
+            Err(error) => panic!("failed to read the prompt file: {error}"),
+        }
     }
 }
