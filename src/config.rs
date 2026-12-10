@@ -822,8 +822,10 @@ pub fn write_sample_config(
     prompts_dir: &Path,
     force: bool,
 ) -> Result<(), ConfigError> {
-    write_config_file(config_file, force)?;
-    write_default_prompt(prompts_dir)
+    // `default.md` is safe to repeat, so create it first; a failed config write
+    // must not leave the user without a prompt file.
+    write_default_prompt(prompts_dir)?;
+    write_config_file(config_file, force)
 }
 
 /// Create the config file (mode 0600 on Unix), refusing to replace it unless forced.
