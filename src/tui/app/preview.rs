@@ -25,6 +25,10 @@ impl App {
             return Vec::new();
         };
         let chat = conversation.chat.clone();
+        if self.generations.is_streaming(chat.id) {
+            self.set_status("This chat is already replying; Esc stops it".to_string());
+            return Vec::new();
+        }
         let text = self.prompt_text();
         let draft = if text.trim().is_empty() {
             None
@@ -103,7 +107,9 @@ impl App {
             .set_chat_request_settings(chat_id, &params, &headers, preview_before_send)
         {
             Ok(true) => {
-                if let Some(conversation) = &mut self.conversation {
+                if let Some(conversation) = &mut self.conversation
+                    && conversation.chat.id == chat_id
+                {
                     conversation.chat.params = params;
                 }
                 self.set_status("Params saved".to_string());

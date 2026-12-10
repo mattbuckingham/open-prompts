@@ -244,7 +244,12 @@ impl App {
                 self.screen = Some(screen);
                 Vec::new()
             }
-            ScreenOutcome::Close => Vec::new(),
+            ScreenOutcome::Close => {
+                // Closing drops the screen that was taken above; nothing is
+                // restored, so the modal is gone.
+                self.screen = None;
+                Vec::new()
+            }
             ScreenOutcome::Target(purpose, target) => {
                 self.choose_target(purpose, &target);
                 Vec::new()

@@ -96,7 +96,10 @@ impl RequestPreview {
                 KeyCode::Char('s' | 'S') => return self.send(),
                 KeyCode::Char('k' | 'K') => return self.keep_params(),
                 KeyCode::Char('y' | 'Y') => return self.copy_curl(),
-                _ => {}
+                // Every other chord belongs to the app or does nothing here;
+                // never let a textarea shortcut rewrite the JSON behind the
+                // user's back. Ctrl+Q quits because the app checks it first.
+                _ => return None,
             }
         }
         if key.code == KeyCode::Esc {
@@ -365,6 +368,16 @@ mod tests {
             }
             other => panic!("expected kept params, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_unbound_ctrl_key_leaves_the_body_alone() {
+        let mut preview = preview();
+        let before = preview.body_text();
+        assert_eq!(preview.handle_key(ctrl('d')), None);
+        assert_eq!(preview.body_text(), before);
+        assert_eq!(preview.handle_key(ctrl('n')), None);
+        assert_eq!(preview.body_text(), before);
     }
 
     #[test]

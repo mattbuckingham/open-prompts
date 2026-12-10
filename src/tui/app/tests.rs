@@ -1350,6 +1350,28 @@ mod sending {
         assert_eq!(requests.len(), 1, "an error must not be retried");
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn f5_refuses_to_preview_a_streaming_chat() {
+        let url = slow_sse_server(1, STREAM_HEAD, STREAM_TAIL, Duration::from_millis(500));
+        let mut store = match Store::open_in_memory() {
+            Ok(store) => store,
+            Err(error) => panic!("failed to open the store: {error}"),
+        };
+        let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+        let mut harness = harness(config_at(&url), store, chat.id);
+
+        send(&mut harness, "hi");
+        wait_for_chat_text(&mut harness, chat.id).await;
+
+        assert!(harness.app.update(key(KeyCode::F(5))).is_empty());
+        assert!(harness.app.screen().is_none());
+        let status = harness.app.status().unwrap_or_default();
+        assert!(status.contains("already replying"), "status: {status}");
+
+        harness.app.update(key(KeyCode::Esc));
+        drain_until_finished(&mut harness).await;
+    }
+
     #[test]
     fn enter_without_a_chat_reports_it_and_writes_nothing() {
         let mut app = App::test_app();
