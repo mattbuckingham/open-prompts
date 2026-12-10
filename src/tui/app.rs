@@ -1,8 +1,9 @@
 //! Application state and the Elm-style update surface.
 //!
 //! The state lives here; input handling is in `input`, chat-list commands in
-//! `chat_list`, target changes in `target` and exports in `export`. `update`
-//! never performs HTTP, and the app's one `Store` is used only on the UI loop.
+//! `chat_list`, target changes in `target`, prompt-file changes in
+//! `prompt_file` and exports in `export`. `update` never performs HTTP, and the
+//! app's one `Store` is used only on the UI loop.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -24,6 +25,7 @@ use super::screens::text_input::TextInput;
 mod chat_list;
 pub(crate) mod export;
 mod input;
+mod prompt_file;
 mod send;
 mod target;
 

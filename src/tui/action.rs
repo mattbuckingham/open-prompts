@@ -1,6 +1,7 @@
 //! Every user command, used by both the keymap and the command palette.
 //!
-//! Adding a variant requires a key binding and a palette entry.
+//! Adding a variant requires a key binding or a palette entry, so every command
+//! is reachable. The two prompt-file commands wait for the palette added in T22.
 
 /// A user command, independent of the key or screen that produced it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,4 +48,18 @@ pub(crate) enum Action {
     StopSend,
     /// Edit the prompt in the external editor.
     EditPrompt,
+    /// Edit the open chat's system prompt file in the external editor.
+    EditPromptFile,
+    /// Point the open chat at another existing system prompt file.
+    ///
+    /// The command palette lists this action in T22; until then it has no key
+    /// binding.
+    #[allow(dead_code)]
+    ChoosePromptFile,
+    /// Stop using a system prompt file for the open chat.
+    ///
+    /// The command palette lists this action in T22; until then it has no key
+    /// binding.
+    #[allow(dead_code)]
+    ClearPromptFile,
 }

@@ -17,14 +17,29 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(crate) fn edit(initial: &str) -> io::Result<String> {
     let path = temp_path()?;
     write_private(&path, initial)?;
-    super::restore_terminal();
-    let editor = run_editor(&path);
-    let restored = super::enable_terminal_modes();
+    let editor = with_terminal_restored(|| run_editor(&path));
     let contents = fs::read_to_string(&path);
     let _ = fs::remove_file(&path);
-    restored?;
     editor?;
     contents
+}
+
+/// Edit an existing file in place, such as a chat's system prompt file.
+///
+/// The editor opens the real path, so a save is the file itself; nothing is
+/// copied to a temporary file. The terminal is restored and re-entered around
+/// the editor exactly as for [`edit`].
+pub(crate) fn edit_file(path: &Path) -> io::Result<()> {
+    with_terminal_restored(|| run_editor(path))
+}
+
+/// Run `action` with the terminal restored, then re-enter the terminal modes.
+fn with_terminal_restored<T>(action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    super::restore_terminal();
+    let result = action();
+    let restored = super::enable_terminal_modes();
+    restored?;
+    result
 }
 
 /// Create `path` and write `contents`, refusing an existing file.

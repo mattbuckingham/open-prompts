@@ -3,14 +3,12 @@
 //! Every method here runs on the UI loop and uses the app's one `Store`. This
 //! module must not render anything or perform HTTP.
 
-use std::path::Path;
-
-use crate::prompts;
 use crate::storage::ChatId;
 
 use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::text_input::{TextInput, TextPurpose};
-use super::{App, Conversation, Focus, NON_CONVERSATION_ROWS, PromptState, Screen};
+use super::prompt_file::prompt_state;
+use super::{App, Conversation, Focus, NON_CONVERSATION_ROWS, Screen};
 
 /// Two rows per chat: title and model.
 const CHAT_ROW_LINES: u16 = 2;
@@ -161,6 +159,7 @@ impl App {
     pub(super) fn apply_text(&mut self, purpose: TextPurpose, value: &str) {
         match purpose {
             TextPurpose::RenameChat => self.rename_selected(value),
+            TextPurpose::PromptFile => self.set_prompt_file(value),
         }
     }
 
@@ -286,17 +285,6 @@ impl App {
             }
             Err(error) => self.status = Some(format!("Cannot delete the chat: {error}")),
         }
-    }
-}
-
-/// Read the prompt file's metadata for the header, if the chat has one.
-fn prompt_state(path: Option<&Path>) -> PromptState {
-    match path {
-        None => PromptState::None,
-        Some(path) => match prompts::info(path) {
-            Ok(info) => PromptState::Present(info),
-            Err(_) => PromptState::Missing(path.to_path_buf()),
-        },
     }
 }
 

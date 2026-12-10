@@ -220,7 +220,7 @@ impl App {
     }
 
     /// Change state for `action` and return the effects it needs.
-    fn apply(&mut self, action: Action) -> Vec<Effect> {
+    pub(super) fn apply(&mut self, action: Action) -> Vec<Effect> {
         self.needs_redraw = true;
         match action {
             Action::Quit => vec![Effect::Quit],
@@ -315,6 +315,15 @@ impl App {
                 Vec::new()
             }
             Action::EditPrompt => vec![Effect::EditPrompt],
+            Action::EditPromptFile => self.edit_prompt_file(),
+            Action::ChoosePromptFile => {
+                self.open_prompt_file_dialog();
+                Vec::new()
+            }
+            Action::ClearPromptFile => {
+                self.clear_prompt_file();
+                Vec::new()
+            }
         }
     }
 
