@@ -4,6 +4,8 @@
 //! events. They must not perform I/O, read config files or depend on the UI.
 
 pub mod anthropic;
+// These empty modules exist from the skeleton (T1). Their adapters and
+// accumulator variants arrive with T7 and T8.
 pub mod gemini;
 pub mod openai;
 
