@@ -150,10 +150,17 @@ impl ProviderConfig {
         if let Some(key) = non_empty(self.api_key.clone()) {
             return Some(key);
         }
-        // docs/PROVIDERS.md gives Gemini two key env vars: GEMINI_API_KEY and,
-        // as a fallback, GOOGLE_API_KEY. Only a provider that is still Gemini
-        // gets this second source; other types use only the var the user names.
+        // docs/PROVIDERS.md gives the built-in Gemini provider two key env vars:
+        // GEMINI_API_KEY and, as a fallback, GOOGLE_API_KEY. Naming another env
+        // var replaces both, so the fallback is not consulted behind the user's
+        // back. Other provider types never get a second source.
+        let default_gemini_env = self
+            .api_key_env
+            .as_deref()
+            .map(|name| name == "GEMINI_API_KEY")
+            .unwrap_or(true);
         if self.provider_type == ProviderType::Gemini
+            && default_gemini_env
             && let Some(key) = non_empty(env("GOOGLE_API_KEY"))
         {
             return Some(key);
@@ -858,7 +865,7 @@ fn create_config_file(config_file: &Path) -> Result<(), ConfigError> {
 /// one, so a failed write cannot leave a truncated `config.toml`, and the result
 /// is 0600 even when the old file was not.
 fn replace_config_file(config_file: &Path) -> Result<(), ConfigError> {
-    let temp_file = temporary_sibling(config_file);
+    let temp_file = temporary_sibling(config_file)?;
     if let Err(error) = write_temp_config(&temp_file) {
         let _ = fs::remove_file(&temp_file);
         return Err(error);
@@ -898,17 +905,26 @@ fn create_private_file(path: &Path) -> Result<fs::File, io::Error> {
 }
 
 /// A unique sibling path for the atomic replacement.
-fn temporary_sibling(path: &Path) -> PathBuf {
+fn temporary_sibling(path: &Path) -> Result<PathBuf, ConfigError> {
+    let Some(file_name) = path.file_name() else {
+        return Err(ConfigError::Write {
+            path: path.to_path_buf(),
+            source: io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the config path has no file name to replace",
+            ),
+        });
+    };
     // The process id separates concurrent processes; the counter separates
     // concurrent calls inside one process (and repeated tests).
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    let mut name = file_name.to_os_string();
     name.push(format!(
         ".{}.{}.tmp",
         std::process::id(),
         NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
     ));
-    path.with_file_name(name)
+    Ok(path.with_file_name(name))
 }
 
 /// Create `prompts_dir/default.md`, leaving an existing file untouched.
@@ -1240,6 +1256,28 @@ x-mode = "fast"
     }
 
     #[test]
+    fn a_named_gemini_env_replaces_the_google_fallback() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml(
+            "[providers.gemini]\napi_key_env = \"MY_GEMINI_KEY\"\n",
+            &config_dir(),
+        )?;
+        let gemini = provider(&config, "gemini");
+
+        let google = fake_env(&[("GOOGLE_API_KEY", "test-google-key")]);
+        assert_eq!(gemini.resolved_api_key_from(&google), None);
+
+        let named = fake_env(&[
+            ("MY_GEMINI_KEY", "test-custom-key"),
+            ("GOOGLE_API_KEY", "test-google-key"),
+        ]);
+        assert_eq!(
+            gemini.resolved_api_key_from(&named).as_deref(),
+            Some("test-custom-key")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn an_unknown_type_names_the_provider() {
         let error = from_toml_error("[providers.anthropic]\ntype = \"bogus\"\n");
         match error {
@@ -1532,6 +1570,18 @@ default_prompt_file = "/shared/base.md"
             config_dir.join("prompts").join("default.md")
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_config_path_without_a_file_name_is_an_error() {
+        let error = match temporary_sibling(Path::new("/")) {
+            Ok(path) => panic!("unexpected temp path: {}", path.display()),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, ConfigError::Write { .. }),
+            "unexpected error: {error}"
+        );
     }
 
     #[cfg(unix)]

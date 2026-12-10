@@ -122,13 +122,13 @@ fn config_override(env: &dyn Fn(&str) -> Option<OsString>) -> Result<Option<Path
     let Some(value) = env("OPEN_PROMPTS_CONFIG") else {
         return Ok(None);
     };
-    if value.is_empty() {
+    let path = PathBuf::from(value);
+    if path.as_os_str().is_empty() {
         return Ok(None);
     }
-    let path = PathBuf::from(&value);
     if !path.is_absolute() {
         return Err(PathsError::ConfigOverrideNotAbsolute {
-            value: value.to_string_lossy().into_owned(),
+            value: path.to_string_lossy().into_owned(),
         });
     }
     Ok(Some(path))
