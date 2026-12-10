@@ -93,12 +93,23 @@ impl fmt::Debug for ProviderConfig {
             .field("default_model", &self.default_model)
             .field("models", &self.models)
             .field("default_params", &self.default_params)
-            .field("headers", &self.headers)
+            .field("headers", &masked_headers(&self.headers))
             .field("system_role", &self.system_role)
             .field("local", &self.local)
             .field("enabled", &self.enabled)
             .finish()
     }
+}
+
+/// A `Debug` view of provider headers with every value redacted.
+///
+/// A provider may authenticate with any header name, so no value is safe to
+/// print in a diagnostic dump.
+fn masked_headers(headers: &BTreeMap<String, String>) -> BTreeMap<String, &'static str> {
+    headers
+        .keys()
+        .map(|name| (name.clone(), "<masked>"))
+        .collect()
 }
 
 #[allow(dead_code)] // Wired in by T9 (engine) and T11/T12 (CLI, TUI); remove then.
@@ -1061,8 +1072,15 @@ api_key_env = "MY_ANTHROPIC_KEY"
     }
 
     #[test]
-    fn debug_output_does_not_reveal_the_file_key() -> Result<(), Box<dyn Error>> {
-        let text = "[providers.anthropic]\napi_key = \"test-secret-value\"\n";
+    fn debug_output_does_not_reveal_keys() -> Result<(), Box<dyn Error>> {
+        let text = r#"
+[providers.anthropic]
+api_key = "test-secret-value"
+
+[providers.anthropic.headers]
+authorization = "Bearer test-header-secret"
+x-mode = "fast"
+"#;
         let config = Config::from_toml(text, &config_dir())?;
 
         let debug = format!("{:?}", provider(&config, "anthropic"));
@@ -1070,7 +1088,14 @@ api_key_env = "MY_ANTHROPIC_KEY"
             !debug.contains("test-secret-value"),
             "leaked the key: {debug}"
         );
-        assert!(debug.contains("<masked>"), "key was not masked: {debug}");
+        assert!(
+            !debug.contains("test-header-secret"),
+            "leaked a header value: {debug}"
+        );
+        assert!(
+            debug.contains("<masked>"),
+            "values were not masked: {debug}"
+        );
         Ok(())
     }
 

@@ -36,6 +36,10 @@ impl Target {
         let Some((provider, model)) = text.split_once(':') else {
             return Err(TargetError::MissingColon);
         };
+        // Surrounding whitespace is almost always a copy/paste or shell artifact;
+        // trim it now rather than send a provider or model name with spaces.
+        let provider = provider.trim();
+        let model = model.trim();
         if provider.is_empty() {
             return Err(TargetError::EmptyProvider);
         }
@@ -76,6 +80,15 @@ mod tests {
         assert_eq!(target.provider, "ollama");
         assert_eq!(target.model, "qwen3:8b");
         assert_eq!(target.to_string(), "ollama:qwen3:8b");
+    }
+
+    #[test]
+    fn trims_surrounding_whitespace() {
+        let target = Target::parse(" anthropic : claude-opus-5-5 ").unwrap_or_else(|error| {
+            panic!("valid target rejected: {error}");
+        });
+        assert_eq!(target.provider, "anthropic");
+        assert_eq!(target.model, "claude-opus-5-5");
     }
 
     #[test]
