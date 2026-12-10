@@ -32,6 +32,9 @@ pub enum TargetError {
 
 impl Target {
     /// Split on the **first** colon so `ollama:qwen3:8b` keeps `qwen3:8b` whole.
+    ///
+    /// Whitespace around either half is trimmed, so `Display` may not reproduce
+    /// the exact input string.
     pub fn parse(text: &str) -> Result<Target, TargetError> {
         let Some((provider, model)) = text.split_once(':') else {
             return Err(TargetError::MissingColon);

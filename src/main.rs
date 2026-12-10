@@ -45,6 +45,6 @@ async fn main() -> anyhow::Result<()> {
 fn load_configuration() -> anyhow::Result<config::Config> {
     let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
     let config_file = paths.config_file();
-    config::Config::load(&config_file)
+    config::Config::load(&config_file, &paths.config_dir)
         .with_context(|| format!("loading configuration from {}", config_file.display()))
 }

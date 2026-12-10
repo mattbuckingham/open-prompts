@@ -202,16 +202,19 @@ impl Config {
         }
     }
 
-    /// Read `path`. A missing file means built-in defaults, never an error.
-    pub fn load(path: &Path) -> Result<Config, ConfigError> {
-        let config_dir = config_dir_of(path);
-        match fs::read_to_string(path) {
-            Ok(text) => Config::from_toml(&text, &config_dir),
+    /// Read `config_file`. A missing file means built-in defaults, never an error.
+    ///
+    /// Prompt-file defaults come from `config_dir`, not from the file's
+    /// directory, so `OPEN_PROMPTS_CONFIG` can point at a shared file without
+    /// moving the prompts the user edits.
+    pub fn load(config_file: &Path, config_dir: &Path) -> Result<Config, ConfigError> {
+        match fs::read_to_string(config_file) {
+            Ok(text) => Config::from_toml(&text, config_dir),
             Err(source) if source.kind() == io::ErrorKind::NotFound => {
-                Ok(Config::with_defaults(&config_dir))
+                Ok(Config::with_defaults(config_dir))
             }
             Err(source) => Err(ConfigError::Read {
-                path: path.to_path_buf(),
+                path: config_file.to_path_buf(),
                 source,
             }),
         }
@@ -559,14 +562,6 @@ fn settings_with(defaults: &Settings, table: &toml::Table) -> Result<Settings, C
     Ok(settings)
 }
 
-/// The directory whose `prompts/` holds default prompt files.
-fn config_dir_of(config_file: &Path) -> PathBuf {
-    match config_file.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
-        _ => PathBuf::from("."),
-    }
-}
-
 /// Build the error for a field with the wrong TOML type.
 fn invalid(context: &str, field: &str, problem: &str) -> ConfigError {
     ConfigError::InvalidField {
@@ -777,19 +772,16 @@ pub fn write_sample_config(
 /// Create the config file (mode 0600 on Unix), refusing to replace it unless forced.
 fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError> {
     create_parent(config_file)?;
-    let mut options = OpenOptions::new();
-    options.write(true);
     if force {
-        options.create(true).truncate(true);
+        replace_config_file(config_file)
     } else {
-        options.create_new(true);
+        create_config_file(config_file)
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = match options.open(config_file) {
+}
+
+/// Create a config file that must not exist yet.
+fn create_config_file(config_file: &Path) -> Result<(), ConfigError> {
+    let mut file = match create_private_file(config_file) {
         Ok(file) => file,
         Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
             return Err(ConfigError::Exists {
@@ -807,21 +799,58 @@ fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError>
         .map_err(|source| ConfigError::Write {
             path: config_file.to_path_buf(),
             source,
-        })?;
-    drop(file);
-    // `create_new` sets the mode, but `--force` may replace a file created with
-    // looser permissions, so enforce 0600 for both paths.
+        })
+}
+
+/// Replace an existing config file atomically.
+///
+/// The new contents go to a private temporary file that is renamed over the old
+/// one, so a failed write cannot leave a truncated `config.toml`, and the result
+/// is 0600 even when the old file was not.
+fn replace_config_file(config_file: &Path) -> Result<(), ConfigError> {
+    let temp_file = temporary_sibling(config_file);
+    if let Err(error) = write_temp_config(&temp_file) {
+        let _ = fs::remove_file(&temp_file);
+        return Err(error);
+    }
+    fs::rename(&temp_file, config_file).map_err(|source| {
+        let _ = fs::remove_file(&temp_file);
+        ConfigError::Write {
+            path: config_file.to_path_buf(),
+            source,
+        }
+    })
+}
+
+fn write_temp_config(temp_file: &Path) -> Result<(), ConfigError> {
+    let mut file = create_private_file(temp_file).map_err(|source| ConfigError::Write {
+        path: temp_file.to_path_buf(),
+        source,
+    })?;
+    file.write_all(SAMPLE_CONFIG.as_bytes())
+        .map_err(|source| ConfigError::Write {
+            path: temp_file.to_path_buf(),
+            source,
+        })
+}
+
+/// Open a new file that no one else can read, on every platform.
+fn create_private_file(path: &Path) -> Result<fs::File, io::Error> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(config_file, fs::Permissions::from_mode(0o600)).map_err(|source| {
-            ConfigError::Write {
-                path: config_file.to_path_buf(),
-                source,
-            }
-        })?;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    Ok(())
+    options.open(path)
+}
+
+/// A unique sibling path for the atomic replacement.
+fn temporary_sibling(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    path.with_file_name(name)
 }
 
 /// Create `prompts_dir/default.md`, leaving an existing file untouched.
@@ -945,7 +974,7 @@ mod tests {
     #[test]
     fn a_key_from_the_environment_makes_a_provider_ready() -> Result<(), Box<dyn Error>> {
         let directory = tempfile::tempdir()?;
-        let config = Config::load(&directory.path().join("config.toml"))?;
+        let config = Config::load(&directory.path().join("config.toml"), directory.path())?;
 
         let env = fake_env(&[("ANTHROPIC_API_KEY", "test-anthropic-key")]);
         assert!(provider(&config, "anthropic").is_configured_from(&env));
@@ -1377,22 +1406,21 @@ default_prompt_file = "/shared/base.md"
     }
 
     #[test]
-    fn prompt_files_default_beside_the_config_file() -> Result<(), Box<dyn Error>> {
+    fn an_overridden_config_file_keeps_prompts_in_the_config_directory()
+    -> Result<(), Box<dyn Error>> {
         let directory = tempfile::tempdir()?;
-        let config_file = directory.path().join("settings.toml");
+        let config_file = directory.path().join("shared-settings.toml");
+        let config_dir = directory.path().join("config");
         fs::write(
             &config_file,
             "[settings]\ndefault_target = \"anthropic:claude-opus-5-5\"\n",
         )?;
 
-        let config = Config::load(&config_file)?;
-        assert_eq!(
-            config.settings.prompts_dir,
-            directory.path().join("prompts")
-        );
+        let config = Config::load(&config_file, &config_dir)?;
+        assert_eq!(config.settings.prompts_dir, config_dir.join("prompts"));
         assert_eq!(
             config.settings.default_prompt_file,
-            directory.path().join("prompts").join("default.md")
+            config_dir.join("prompts").join("default.md")
         );
         Ok(())
     }
@@ -1408,6 +1436,27 @@ default_prompt_file = "/shared/base.md"
 
         let mode = fs::metadata(&config_file)?.permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_force_tightens_permissions_and_replaces_the_file() -> Result<(), Box<dyn Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir()?;
+        let config_file = directory.path().join("config.toml");
+        fs::write(&config_file, "old contents")?;
+        fs::set_permissions(&config_file, fs::Permissions::from_mode(0o644))?;
+
+        write_sample_config(&config_file, &directory.path().join("prompts"), true)?;
+
+        let mode = fs::metadata(&config_file)?.permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert!(
+            fs::read_to_string(&config_file)?.contains("open-prompts configuration"),
+            "force did not replace the file"
+        );
         Ok(())
     }
 }
