@@ -1,18 +1,16 @@
-//! Request assembly and HTTP sending.
+//! Request assembly, HTTP sending and live model lists.
 //!
-//! `assemble_request` is the only code that produces a `WireRequest`, and
-//! `send` is the only code that performs HTTP. This module must not render
-//! anything or persist exchanges; the caller owns the store and records the
-//! outcome.
+//! `assemble_request` is the only code that produces a `WireRequest`.
+//! `send` and `list_models` are the only code that performs HTTP. This module
+//! must not render anything or persist exchanges; the caller owns the store and
+//! records the outcome.
 
 mod assemble;
+mod models;
 mod send;
 
-// The binary has no caller until T10 (generations) and T11 (CLI); the tests
-// use the whole surface now.
-#[allow(unused_imports)]
 pub use assemble::{DraftImage, SendBlocked, UserDraft, assemble_request};
-#[allow(unused_imports)]
+pub use models::{ModelListError, list_models};
 pub use send::{AppEvent, SendOutcome, SendResult, new_client, send};
 
 #[cfg(test)]

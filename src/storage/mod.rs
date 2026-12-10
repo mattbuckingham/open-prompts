@@ -26,13 +26,9 @@ pub mod schema;
 // here because storage is where the masking is applied to stored data.
 pub(crate) use crate::wire::{is_secret_header, mask_secret};
 
-// Re-exported so the engine, generations and TUI use one path. Nothing in the
-// binary consumes them until T9, so the unused-import lint is silenced here.
-#[allow(unused_imports)]
+// Re-exported so the engine, generations, CLI and TUI use one path.
 pub use chats::{Chat, ChatId, ChatSummary, NewChat};
-#[allow(unused_imports)]
 pub use exchanges::{Exchange, ExchangeId, ExchangeSummary, ExchangeUpdate, NewExchange, Outcome};
-#[allow(unused_imports)]
 pub use messages::{
     Attachment, Message, MessageAttachment, MessageId, MessageStatus, NewMessage, Role,
 };

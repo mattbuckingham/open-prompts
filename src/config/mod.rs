@@ -20,9 +20,7 @@ mod load;
 mod providers;
 mod sample;
 
-// Wired to `open-prompts init` in T11; re-exported so callers keep using
-// `config::write_sample_config`.
-#[allow(unused_imports)]
+// Re-exported so callers keep using `config::write_sample_config`.
 pub use sample::write_sample_config;
 
 use providers::builtin_providers;
@@ -136,7 +134,6 @@ fn masked_params(params: &Map<String, Value>) -> BTreeMap<String, &'static str> 
         .collect()
 }
 
-#[allow(dead_code)] // Wired in by T9 (engine) and T11 (CLI); remove then.
 impl ProviderConfig {
     /// The API key: the env var named in `api_key_env` wins over `api_key`;
     /// Gemini also accepts `GOOGLE_API_KEY` when neither is set.

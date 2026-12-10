@@ -56,12 +56,11 @@ const DEFAULT_PROMPT: &str = "You are a helpful assistant.\n";
 /// Write the commented starter config and a `default.md` system prompt.
 ///
 /// This performs blocking file I/O, so callers on the async runtime (the CLI's
-/// `init` in T11) must run it under `spawn_blocking`.
+/// `init`) must run it under `spawn_blocking`.
 ///
 /// The config file is created with mode 0600 on Unix and is never replaced
 /// unless `force` is set. `default.md` is created only when missing, so `init`
 /// cannot throw away a prompt the user has edited.
-#[allow(dead_code)] // Wired to `open-prompts init` in T11.
 pub fn write_sample_config(
     config_file: &Path,
     prompts_dir: &Path,

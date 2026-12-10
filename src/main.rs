@@ -11,33 +11,40 @@ use open_prompts::{cli, config, paths, run_tui};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    cli::Cli::parse();
+    let command = cli::Cli::parse().command;
+    let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
+
+    // `init` runs before the config is loaded: `--force` must be able to replace
+    // a file that no longer parses.
+    if let Some(cli::Command::Init { force }) = &command {
+        return cli::init(&paths, *force)
+            .await
+            .context("writing the starter configuration");
+    }
 
     // Reading the files is blocking work, so keep it off the async runtime.
-    tokio::task::spawn_blocking(load_configuration)
+    let config_paths = paths.clone();
+    let config = tokio::task::spawn_blocking(move || load_configuration(&config_paths))
         .await
         .context("waiting for the configuration to load")??;
 
-    // F11: launching with no subcommand opens the TUI. T11 adds the other
-    // subcommands, which return before this point. `run_tui` refuses a
-    // non-interactive stdin/stdout with a clear error.
-    run_tui().await.context("running the terminal interface")?;
-
-    Ok(())
+    match command {
+        Some(command) => cli::run(command, &config, &paths).await,
+        // F11: launching with no subcommand opens the TUI. `run_tui` refuses a
+        // non-interactive stdin/stdout with a clear error.
+        None => run_tui().await.context("running the terminal interface"),
+    }
 }
 
-/// Resolve the app's directories and load the configuration.
+/// Load the configuration and name the file when it fails.
 ///
 /// An unknown provider `type` fails here with a message naming the provider
-/// (PRODUCT_SPEC F1.5). The value is intentionally discarded until T13 needs it
-/// for the first-run notice; loading it once at startup is what makes a broken
-/// config fail before the first request instead of after the user has typed one.
+/// (PRODUCT_SPEC F1.5). Loading once at startup makes a broken config fail
+/// before the first request instead of after the user has typed one.
 ///
 /// This must stay runtime-free: `main` runs it on a blocking pool thread.
-fn load_configuration() -> anyhow::Result<()> {
-    let paths = paths::Paths::resolve().context("resolving the config and data directories")?;
+fn load_configuration(paths: &paths::Paths) -> anyhow::Result<config::Config> {
     let config_file = paths.config_file();
     config::Config::load(&config_file, &paths.config_dir)
-        .with_context(|| format!("loading configuration from {}", config_file.display()))?;
-    Ok(())
+        .with_context(|| format!("loading configuration from {}", config_file.display()))
 }
