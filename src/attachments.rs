@@ -3,12 +3,15 @@
 //! Images are stored exactly as received. This module must not resize or
 //! re-encode them.
 
-use std::fs;
-use std::io::{self, Write};
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+
+/// Bytes needed to recognise every supported signature (WebP needs 12).
+const HEADER_BYTES: usize = 12;
 
 /// The image formats the app accepts.
 ///
@@ -166,25 +169,24 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
         path: source.to_path_buf(),
         source: source_error,
     })?;
-    // Refuse before loading a huge file: the stored byte count is a `u32`.
+    // Refuse before reading a huge file: the stored byte count is a `u32`.
     if metadata.len() > u64::from(u32::MAX) {
         return Err(AttachmentError::TooLarge {
             path: source.to_path_buf(),
         });
     }
-    let data = fs::read(source).map_err(|source_error| AttachmentError::Read {
+    // Hash and recognise the file in one streaming pass; the image is never
+    // held in memory as a whole.
+    let (sha256, header, length) = hash_and_header(source)?;
+    let format = sniff(&header).ok_or_else(|| AttachmentError::UnsupportedFormat {
         path: source.to_path_buf(),
-        source: source_error,
     })?;
-    let format = sniff(&data).ok_or_else(|| AttachmentError::UnsupportedFormat {
-        path: source.to_path_buf(),
-    })?;
-    if matches!(decoder_format(&data), Some(decoded) if decoded != format) {
+    if matches!(decoder_format(&header), Some(decoded) if decoded != format) {
         return Err(AttachmentError::NotDecodable {
             path: source.to_path_buf(),
         });
     }
-    let size = imagesize::blob_size(&data).map_err(|_| AttachmentError::NotDecodable {
+    let size = imagesize::size(source).map_err(|_| AttachmentError::NotDecodable {
         path: source.to_path_buf(),
     })?;
     let width = u32::try_from(size.width).map_err(|_| AttachmentError::DimensionsTooLarge {
@@ -193,17 +195,16 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     let height = u32::try_from(size.height).map_err(|_| AttachmentError::DimensionsTooLarge {
         path: source.to_path_buf(),
     })?;
-    let bytes = u32::try_from(data.len()).map_err(|_| AttachmentError::TooLarge {
+    let bytes = u32::try_from(length).map_err(|_| AttachmentError::TooLarge {
         path: source.to_path_buf(),
     })?;
-    let sha256 = sha256_hex(&data);
 
     fs::create_dir_all(attachments_dir).map_err(|source_error| AttachmentError::CreateDir {
         path: attachments_dir.to_path_buf(),
         source: source_error,
     })?;
     let stored = attachments_dir.join(format!("{sha256}.{}", format.ext()));
-    write_once(&stored, &data)?;
+    write_once(&stored, source)?;
 
     Ok(ImportedImage {
         sha256,
@@ -212,6 +213,40 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
         width,
         height,
     })
+}
+
+/// Hash a file and keep just its leading bytes for format sniffing.
+fn hash_and_header(path: &Path) -> Result<(String, Vec<u8>, u64), AttachmentError> {
+    let mut file = File::open(path).map_err(|source| AttachmentError::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut hasher = Sha256::new();
+    let mut header = Vec::with_capacity(HEADER_BYTES);
+    let mut buffer = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|source| AttachmentError::Read {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        if read == 0 {
+            break;
+        }
+        if header.len() < HEADER_BYTES {
+            let take = (HEADER_BYTES - header.len()).min(read);
+            header.extend_from_slice(&buffer[..take]);
+        }
+        hasher.update(&buffer[..read]);
+        total = total
+            .checked_add(read as u64)
+            .ok_or_else(|| AttachmentError::TooLarge {
+                path: path.to_path_buf(),
+            })?;
+    }
+    Ok((hex_digest(&hasher.finalize()), header, total))
 }
 
 /// Read a stored image by hash and extension.
@@ -273,15 +308,19 @@ fn is_sha256(value: &str) -> bool {
 }
 
 /// Format a digest as lowercase hex without an extra dependency.
-fn sha256_hex(data: &[u8]) -> String {
+fn hex_digest(digest: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let digest = Sha256::digest(data);
     let mut text = String::with_capacity(digest.len() * 2);
     for byte in digest {
         text.push(HEX[usize::from(byte >> 4)] as char);
         text.push(HEX[usize::from(byte & 0x0F)] as char);
     }
     text
+}
+
+#[cfg(test)]
+fn sha256_hex(data: &[u8]) -> String {
+    hex_digest(&Sha256::digest(data))
 }
 
 /// Write the file only if it does not exist yet.
@@ -291,8 +330,8 @@ fn sha256_hex(data: &[u8]) -> String {
 /// accepted only when it is a regular file holding exactly the expected bytes; a
 /// process that crashes mid-write leaves a partial file that the next import
 /// reports as a conflict instead of trusting.
-fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
-    match compare_entry(path, data) {
+fn write_once(path: &Path, source: &Path) -> Result<(), AttachmentError> {
+    match compare_entry(path, source) {
         Ok(ExistingEntry::SameBytes) => return Ok(()),
         Ok(ExistingEntry::OtherBytes) => {
             return Err(AttachmentError::Conflict {
@@ -317,10 +356,14 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
         .create_new(true)
         .open(path)
     {
-        Ok(mut file) => {
-            let written = file.write_all(data).and_then(|()| file.sync_all());
-            if let Err(source) = written {
-                drop(file);
+        Ok(mut destination) => {
+            let copied = (|| -> io::Result<()> {
+                let mut input = File::open(source)?;
+                io::copy(&mut input, &mut destination)?;
+                destination.sync_all()
+            })();
+            if let Err(source) = copied {
+                drop(destination);
                 let _ = fs::remove_file(path);
                 return Err(AttachmentError::Write {
                     path: path.to_path_buf(),
@@ -329,7 +372,7 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
             }
             Ok(())
         }
-        Err(source) => recovery_after_create(path, data, source),
+        Err(error) => recovery_after_create(path, source, error),
     }
 }
 
@@ -339,17 +382,17 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
 /// failure is a real write error.
 fn recovery_after_create(
     path: &Path,
-    data: &[u8],
-    source: io::Error,
+    source: &Path,
+    error: io::Error,
 ) -> Result<(), AttachmentError> {
     // Only "the target appeared" is recoverable; a permission failure is real.
-    if source.kind() != io::ErrorKind::AlreadyExists {
+    if error.kind() != io::ErrorKind::AlreadyExists {
         return Err(AttachmentError::Write {
             path: path.to_path_buf(),
-            source,
+            source: error,
         });
     }
-    match compare_entry(path, data) {
+    match compare_entry(path, source) {
         Ok(ExistingEntry::SameBytes) => Ok(()),
         Ok(ExistingEntry::OtherBytes) => Err(AttachmentError::Conflict {
             path: path.to_path_buf(),
@@ -374,18 +417,42 @@ enum ExistingEntry {
     NotRegular,
 }
 
-/// Compare the directory entry at `path` with `data`.
+/// Compare the directory entry at `path` with `source`.
 ///
 /// `symlink_metadata` judges the entry itself, so a symlink is never followed.
-fn compare_entry(path: &Path, data: &[u8]) -> io::Result<ExistingEntry> {
+fn compare_entry(path: &Path, source: &Path) -> io::Result<ExistingEntry> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.file_type().is_file() {
         return Ok(ExistingEntry::NotRegular);
     }
-    if fs::read(path)? == data {
+    if metadata.len() != fs::metadata(source)?.len() {
+        return Ok(ExistingEntry::OtherBytes);
+    }
+    if files_equal(path, source)? {
         Ok(ExistingEntry::SameBytes)
     } else {
         Ok(ExistingEntry::OtherBytes)
+    }
+}
+
+/// Whether two files hold the same bytes, compared in fixed-size chunks.
+fn files_equal(left: &Path, right: &Path) -> io::Result<bool> {
+    let mut left = File::open(left)?;
+    let mut right = File::open(right)?;
+    let mut left_buffer = [0u8; 64 * 1024];
+    let mut right_buffer = [0u8; 64 * 1024];
+    loop {
+        let left_read = left.read(&mut left_buffer)?;
+        let right_read = right.read(&mut right_buffer)?;
+        if left_read != right_read {
+            return Ok(false);
+        }
+        if left_read == 0 {
+            return Ok(true);
+        }
+        if left_buffer[..left_read] != right_buffer[..right_read] {
+            return Ok(false);
+        }
     }
 }
 
@@ -587,11 +654,10 @@ mod tests {
     #[test]
     fn refuses_a_directory_at_the_stored_path() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
-        let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
         fs::create_dir(&stored)?;
 
-        let error = match write_once(&stored, &data) {
+        let error = match write_once(&stored, &fixture("tiny.png")) {
             Ok(()) => panic!("a directory should be reported"),
             Err(error) => error,
         };
@@ -607,26 +673,26 @@ mod tests {
     #[test]
     fn writing_the_same_bytes_twice_is_a_no_op() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
-        let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
+        let source = fixture("tiny.png");
 
-        write_once(&stored, &data)?;
-        write_once(&stored, &data)?;
+        write_once(&stored, &source)?;
+        write_once(&stored, &source)?;
 
-        assert_eq!(fs::read(&stored)?, data);
+        assert_eq!(fs::read(&stored)?, fs::read(&source)?);
         Ok(())
     }
 
     #[test]
     fn a_matching_concurrent_write_is_accepted() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
-        let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
-        fs::write(&stored, &data)?;
+        let source = fixture("tiny.png");
+        fs::copy(&source, &stored)?;
 
         recovery_after_create(
             &stored,
-            &data,
+            &source,
             io::Error::from(io::ErrorKind::AlreadyExists),
         )?;
         Ok(())
@@ -635,13 +701,12 @@ mod tests {
     #[test]
     fn a_create_error_with_different_bytes_is_reported() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
-        let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
         fs::write(&stored, b"other")?;
 
         let error = match recovery_after_create(
             &stored,
-            &data,
+            &fixture("tiny.png"),
             io::Error::from(io::ErrorKind::AlreadyExists),
         ) {
             Ok(()) => panic!("different bytes should not be accepted"),
@@ -658,12 +723,12 @@ mod tests {
     #[test]
     fn a_create_error_with_unrelated_kind_is_not_masked() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
-        let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
-        fs::write(&stored, &data)?;
+        let source = fixture("tiny.png");
+        fs::copy(&source, &stored)?;
 
         let error =
-            match recovery_after_create(&stored, &data, io::Error::from(io::ErrorKind::Other)) {
+            match recovery_after_create(&stored, &source, io::Error::from(io::ErrorKind::Other)) {
                 Ok(()) => panic!("an unrelated create error should surface"),
                 Err(error) => error,
             };
@@ -677,13 +742,13 @@ mod tests {
     #[test]
     fn a_permission_error_is_not_masked() -> Result<(), Box<dyn Error>> {
         let directory = store()?;
-        let data = fs::read(fixture("tiny.png"))?;
         let stored = directory.path().join("stored.png");
-        fs::write(&stored, &data)?;
+        let source = fixture("tiny.png");
+        fs::copy(&source, &stored)?;
 
         let error = match recovery_after_create(
             &stored,
-            &data,
+            &source,
             io::Error::from(io::ErrorKind::PermissionDenied),
         ) {
             Ok(()) => panic!("a permission error should surface"),
