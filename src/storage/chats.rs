@@ -101,20 +101,7 @@ impl Store {
 
     /// Load one chat, or `None` when it does not exist.
     pub fn chat(&self, id: ChatId) -> Result<Option<Chat>> {
-        let raw = self
-            .conn
-            .query_row(
-                "SELECT id, title, provider, model, prompt_path, params, headers,
-                        preview_before_send, pinned, created_at, updated_at
-                 FROM chats WHERE id = ?1",
-                [id],
-                raw_chat,
-            )
-            .optional()?;
-        match raw {
-            Some(raw) => Ok(Some(raw.into_chat()?)),
-            None => Ok(None),
-        }
+        load_chat(&self.conn, id)
     }
 
     /// List chats for the sidebar: pinned first, then most recently updated.
@@ -162,9 +149,11 @@ impl Store {
     /// Copy a chat's settings, and optionally its messages, into a new chat.
     ///
     /// The copy shares the original prompt file and attachment files. The
-    /// exchange log is not copied. Returns `None` when the original is gone.
+    /// exchange log is not copied. The original is read and the copy written in
+    /// one transaction. Returns `None` when the original is gone.
     pub fn duplicate_chat(&mut self, id: ChatId, copy_history: bool) -> Result<Option<ChatId>> {
-        let Some(original) = self.chat(id)? else {
+        let tx = self.conn.transaction()?;
+        let Some(original) = load_chat(&tx, id)? else {
             return Ok(None);
         };
         let now = now_millis();
@@ -179,7 +168,6 @@ impl Store {
             pinned: original.pinned,
         };
 
-        let tx = self.conn.transaction()?;
         let copy_id = insert_chat(&tx, &new, now)?;
         if copy_history {
             super::messages::copy_history(&tx, id, copy_id)?;
@@ -228,6 +216,23 @@ impl Store {
             chats.push(row?);
         }
         Ok(chats)
+    }
+}
+
+/// Load one chat on `conn`, which may be a transaction.
+fn load_chat(conn: &Connection, id: ChatId) -> Result<Option<Chat>> {
+    let raw = conn
+        .query_row(
+            "SELECT id, title, provider, model, prompt_path, params, headers,
+                    preview_before_send, pinned, created_at, updated_at
+             FROM chats WHERE id = ?1",
+            [id],
+            raw_chat,
+        )
+        .optional()?;
+    match raw {
+        Some(raw) => Ok(Some(raw.into_chat()?)),
+        None => Ok(None),
     }
 }
 

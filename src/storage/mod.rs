@@ -225,7 +225,9 @@ impl Store {
     /// missing is not an error.
     ///
     /// This method does blocking file I/O on top of SQLite work, so callers must
-    /// run it outside the async runtime (or behind `spawn_blocking`).
+    /// run it outside the async runtime (or behind `spawn_blocking`). The store
+    /// is single-writer: finish recording and linking a new attachment before
+    /// vacuuming, or its unlinked row and file are treated as garbage.
     pub fn vacuum_attachments(&mut self) -> Result<VacuumReport> {
         let orphans = self.unreferenced_attachments()?;
         let mut report = VacuumReport::default();

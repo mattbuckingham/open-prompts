@@ -225,6 +225,8 @@ pub struct MessageAttachment {
 
 impl Store {
     /// Append a message to the end of `chat_id` and return its ID.
+    ///
+    /// The chat is also marked as updated so it moves to the top of the list.
     pub fn append_message(&mut self, chat_id: ChatId, new: &NewMessage) -> Result<MessageId> {
         let native = match &new.native {
             Some(value) => Some(serde_json::to_string(value)?),
