@@ -139,12 +139,9 @@ impl ProviderConfig {
         if let Some(key) = non_empty(self.api_key.clone()) {
             return Some(key);
         }
-        // Only a provider that is still Gemini gets the extra fallback: when a
-        // user routes the `gemini` entry through another type, its named env
-        // var is the only source.
         // docs/PROVIDERS.md gives Gemini two key env vars: GEMINI_API_KEY and,
-        // as a fallback, GOOGLE_API_KEY. Other provider types only use the env
-        // var the user names, so there is no provider-specific guess to hide.
+        // as a fallback, GOOGLE_API_KEY. Only a provider that is still Gemini
+        // gets this second source; other types use only the var the user names.
         if self.provider_type == ProviderType::Gemini
             && let Some(key) = non_empty(env("GOOGLE_API_KEY"))
         {
@@ -546,19 +543,20 @@ fn finish_provider(
 /// A plain `starts_with` would also match lookalike hosts such as
 /// `api.openai.com.example`, which speak a different API.
 fn is_openai_cloud(base_url: &str) -> bool {
-    let rest = match base_url.strip_prefix("https://") {
-        Some(rest) => rest,
-        None => match base_url.strip_prefix("http://") {
-            Some(rest) => rest,
-            None => return false,
-        },
+    let Some(rest) = base_url
+        .strip_prefix("https://")
+        .or_else(|| base_url.strip_prefix("http://"))
+    else {
+        return false;
     };
-    // Take the authority (up to the first path, query or fragment), drop any
-    // userinfo, then drop the port.
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = authority.rsplit('@').next().unwrap_or_default();
-    let host = host.split(':').next().unwrap_or_default();
-    host.eq_ignore_ascii_case("api.openai.com")
+    // The authority runs to the first path, query or fragment; drop any
+    // userinfo, then the port.
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .and_then(|authority| authority.rsplit('@').next())
+        .and_then(|host| host.split(':').next());
+    matches!(host, Some(host) if host.eq_ignore_ascii_case("api.openai.com"))
 }
 
 /// Merge the `[settings]` table over the defaults. Paths are taken literally;
@@ -870,6 +868,7 @@ fn write_temp_config(temp_file: &Path) -> Result<(), ConfigError> {
         source,
     })?;
     file.write_all(SAMPLE_CONFIG.as_bytes())
+        .and_then(|()| file.sync_all())
         .map_err(|source| ConfigError::Write {
             path: temp_file.to_path_buf(),
             source,
