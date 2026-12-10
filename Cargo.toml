@@ -11,6 +11,9 @@ readme = "README.md"
 name = "open-prompts"
 path = "src/main.rs"
 
+# Versions are the published stable releases on crates.io as of 2026-12-10 and
+# match the stack table in AGENTS.md. `Cargo.lock` pins the exact builds
+# (generated with `cargo generate-lockfile`); every entry below resolves.
 [dependencies]
 anyhow = "1"
 base64 = "0.23"
@@ -37,6 +40,8 @@ toml = "1"
 [dev-dependencies]
 insta = "1"
 tempfile = "3"
+# T1 asks for tokio in dev-deps so tests can use #[tokio::test]. Cargo unions
+# these features with the dependency above, so this documents test usage only.
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 wiremock = "0.6"
 
@@ -54,5 +59,7 @@ unwrap_used = "warn"
 expect_used = "warn"
 
 [lints.cargo]
-# T1 declares the whole dependency stack up front; later tasks start using it.
+# `cargo::unused_dependencies` is Cargo's manifest lint (Cargo 1.100). Without
+# this line `cargo clippy` reports all 12 crates the skeleton does not use yet;
+# with it the report is empty. Later tasks start using the stack.
 unused_dependencies = "allow"
