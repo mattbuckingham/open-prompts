@@ -44,7 +44,7 @@ pub struct Turn {
     pub parts: Vec<Part>,
     /// Provider-native content to replay verbatim. The engine sets this only
     /// for an assistant turn from the same provider and model that the user has
-    /// not edited.
+    /// not edited; adapters ignore it on a user turn.
     pub native: Option<Value>,
 }
 

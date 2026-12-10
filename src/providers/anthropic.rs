@@ -86,11 +86,13 @@ impl Adapter for AnthropicAdapter {
     }
 }
 
-/// One message object. Native content is replayed exactly as stored.
+/// One message object. Native content is replayed exactly as stored, and only
+/// for an assistant turn: a user turn is always built from its parts, so a
+/// `$attachment:` placeholder can never enter replayed history.
 fn message_for(turn: &Turn) -> Value {
-    let content = match &turn.native {
-        Some(native) => native.clone(),
-        None => Value::Array(content_blocks(&turn.parts)),
+    let content = match (&turn.native, turn.role) {
+        (Some(native), Role::Assistant) => native.clone(),
+        _ => Value::Array(content_blocks(&turn.parts)),
     };
     let mut message = Map::new();
     message.insert(
@@ -173,6 +175,11 @@ pub struct AnthropicAccumulator {
 
 impl AnthropicAccumulator {
     /// Feed one complete SSE frame and return what it produced.
+    /// Feed one complete SSE frame and return what it produced.
+    ///
+    /// The JSON `type` field is authoritative, not the SSE `event:` name: the
+    /// name repeats the same value for Anthropic, and a frame with no JSON
+    /// type is ignored rather than guessed at.
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
         // A frame that is not JSON stays in the raw log; there is nothing to
         // accumulate.
@@ -254,7 +261,11 @@ impl AnthropicAccumulator {
                 let Some(text) = delta.get("text").and_then(Value::as_str) else {
                     return Vec::new();
                 };
-                append_to_block(&mut self.blocks, index, "text", text);
+                // A malformed delta must not put text on screen that the
+                // replayed native blocks do not contain.
+                if !append_to_block(&mut self.blocks, index, "text", text) {
+                    return Vec::new();
+                }
                 self.text.push_str(text);
                 vec![StreamEvent::TextDelta(text.to_string())]
             }
@@ -262,7 +273,9 @@ impl AnthropicAccumulator {
                 let Some(thinking) = delta.get("thinking").and_then(Value::as_str) else {
                     return Vec::new();
                 };
-                append_to_block(&mut self.blocks, index, "thinking", thinking);
+                if !append_to_block(&mut self.blocks, index, "thinking", thinking) {
+                    return Vec::new();
+                }
                 self.thinking.push_str(thinking);
                 vec![StreamEvent::ThinkingDelta(thinking.to_string())]
             }
@@ -282,9 +295,8 @@ impl AnthropicAccumulator {
     fn finish_message(&mut self, data: &Value) -> Vec<StreamEvent> {
         if let Some(reason) = data.pointer("/delta/stop_reason").and_then(Value::as_str) {
             self.stop_reason = Some(reason.to_string());
-        }
-        if let Some(details) = data.pointer("/delta/stop_details") {
-            self.stop_details = Some(details.clone());
+            // Details describe the reason, so they are kept only with one.
+            self.stop_details = data.pointer("/delta/stop_details").cloned();
         }
         if let Some(output_tokens) = data.pointer("/usage/output_tokens").and_then(Value::as_u64) {
             self.output_tokens = Some(output_tokens);
@@ -306,7 +318,7 @@ impl AnthropicAccumulator {
             self.stop_reported = true;
             events.push(StreamEvent::Stop {
                 reason: reason.clone(),
-                details: self.stop_details.clone(),
+                details: self.stop_details.take(),
             });
         }
         events
@@ -320,20 +332,30 @@ fn block_index(data: &Value) -> Option<usize> {
 
 /// Append text to a string field of the block at `index`.
 ///
-/// A delta for an index with no block start, or for a field that is not a
-/// string, is ignored rather than fabricating a block the provider never sent.
-fn append_to_block(blocks: &mut BTreeMap<usize, Value>, index: usize, field: &str, text: &str) {
+/// Returns false when there is no block at that index or the field is not a
+/// string, so the caller can drop the delta instead of letting visible text
+/// drift away from the replayed native blocks.
+fn append_to_block(
+    blocks: &mut BTreeMap<usize, Value>,
+    index: usize,
+    field: &str,
+    text: &str,
+) -> bool {
     let Some(block) = blocks.get_mut(&index) else {
-        return;
+        return false;
     };
     let Some(object) = block.as_object_mut() else {
-        return;
+        return false;
     };
     match object.get_mut(field) {
-        Some(Value::String(existing)) => existing.push_str(text),
-        Some(_) => {}
+        Some(Value::String(existing)) => {
+            existing.push_str(text);
+            true
+        }
+        Some(_) => false,
         None => {
             object.insert(field.to_string(), Value::String(text.to_string()));
+            true
         }
     }
 }

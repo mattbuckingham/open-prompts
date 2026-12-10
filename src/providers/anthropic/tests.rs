@@ -146,6 +146,40 @@ fn native_assistant_blocks_are_replayed_verbatim() {
 }
 
 #[test]
+fn native_on_a_user_turn_is_ignored() {
+    let sha256 = "ef".repeat(32);
+    let input = BuildInput {
+        model: "claude-opus-5-5".to_string(),
+        system: None,
+        turns: vec![Turn {
+            role: Role::User,
+            parts: vec![Part::Text("hi".to_string())],
+            // A caller must never be able to replay user-native content, so the
+            // adapter builds a user turn from its parts instead.
+            native: Some(json!([{
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": format!("$attachment:{sha256}"),
+                },
+            }])),
+        }],
+    };
+
+    let body = build(&input).body;
+
+    assert_eq!(
+        body.get("messages"),
+        Some(&json!([{
+            "role": "user",
+            "content": [{"type": "text", "text": "hi"}],
+        }]))
+    );
+    assert!(!body.to_string().contains("$attachment:"));
+}
+
+#[test]
 fn an_assistant_turn_without_native_is_sent_as_text() {
     let input = BuildInput {
         model: "claude-opus-5-5".to_string(),
@@ -320,10 +354,12 @@ fn usage_without_token_counts_is_not_reported() {
 fn a_repeated_stop_reason_is_reported_once() {
     let stream = concat!(
         "event: message_delta\n",
-        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{",
+        "\"stop_reason\":\"refusal\",\"stop_details\":{\"type\":\"refusal\"}}}\n",
         "\n",
         "event: message_delta\n",
-        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{",
+        "\"stop_reason\":\"refusal\",\"stop_details\":{\"type\":\"other\"}}}\n",
         "\n",
     );
 
@@ -332,10 +368,60 @@ fn a_repeated_stop_reason_is_reported_once() {
     assert_eq!(
         events,
         vec![StreamEvent::Stop {
-            reason: "end_turn".to_string(),
-            details: None,
+            reason: "refusal".to_string(),
+            details: Some(json!({"type": "refusal"})),
         }]
     );
+}
+
+#[test]
+fn the_json_type_decides_when_the_sse_event_name_disagrees() {
+    let stream = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,",
+        "\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n",
+        "\n",
+        "event: ping\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,",
+        "\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n",
+        "\n",
+    );
+
+    let (events, finished) = run(stream);
+
+    assert_eq!(events, vec![StreamEvent::TextDelta("hi".to_string())]);
+    assert_eq!(finished.text, "hi");
+}
+
+#[test]
+fn a_delta_without_a_block_start_is_ignored() {
+    let stream = concat!(
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,",
+        "\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n",
+        "\n",
+    );
+
+    let (events, finished) = run(stream);
+
+    assert!(events.is_empty());
+    assert_eq!(finished.text, "");
+    assert_eq!(finished.native, None);
+}
+
+#[test]
+fn stop_details_without_a_reason_is_ignored() {
+    let stream = concat!(
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",",
+        "\"delta\":{\"stop_details\":{\"type\":\"refusal\"}}}\n",
+        "\n",
+    );
+
+    let (events, finished) = run(stream);
+
+    assert!(events.is_empty());
+    assert_eq!(finished.stop_reason, None);
 }
 
 #[test]
