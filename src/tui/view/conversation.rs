@@ -51,7 +51,8 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Vec
 
 /// Append one message's role line, thinking, content, images and status.
 fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line<'static>>) {
-    lines.push(role_line(message));
+    let selected = app.selected_message_id() == Some(message.id);
+    lines.push(role_line(message, selected));
 
     if let Some(thinking) = &message.thinking
         && !thinking.trim().is_empty()
@@ -156,8 +157,8 @@ fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>
 }
 
 /// The "You" or "Assistant · provider:model" heading for a message.
-fn role_line(message: &Message) -> Line<'static> {
-    match message.role {
+fn role_line(message: &Message, selected: bool) -> Line<'static> {
+    let mut line = match message.role {
         Role::User => Line::from(Span::styled(
             "You",
             Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
@@ -179,7 +180,17 @@ fn role_line(message: &Message) -> Line<'static> {
             }
             Line::from(spans)
         }
+    };
+    if selected {
+        line.spans.insert(
+            0,
+            Span::styled(
+                "▌ ",
+                Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            ),
+        );
     }
+    line
 }
 
 /// The collapsed "Thinking" summary shown above a reply.
@@ -445,6 +456,20 @@ mod tests {
         let other_width = conversation_lines(&app, conversation, 50);
         assert_eq!(app.cached_entries(), 4);
         assert!(other_width.len() <= first.len());
+    }
+
+    #[test]
+    fn the_selected_message_gets_a_marker() {
+        let mut app = sample_app();
+        let first = app
+            .conversation()
+            .unwrap_or_else(|| panic!("the sample app should have a conversation"))
+            .messages[0]
+            .id;
+        app.select_message_for_test(Some(first));
+        let screen = render(&app, 80, 24);
+        assert!(screen.contains("▌ You"), "screen:\n{screen}");
+        assert!(!screen.contains("▌ Assistant"), "screen:\n{screen}");
     }
 
     #[test]

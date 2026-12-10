@@ -125,6 +125,9 @@ impl App {
             messages,
             prompt,
         });
+        self.selected_message = None;
+        self.edit = None;
+        self.pending_rewind = None;
         self.clear_render_cache();
         self.scroll_back = 0;
         self.focus = Focus::Conversation;
@@ -269,9 +272,14 @@ impl App {
     }
 
     /// Perform a confirmed destructive action.
-    pub(super) fn confirm_action(&mut self, kind: ConfirmKind) {
+    pub(super) fn confirm_action(&mut self, kind: ConfirmKind) -> Vec<Effect> {
         match kind {
-            ConfirmKind::DeleteChat(chat_id) => self.delete_chat(chat_id),
+            ConfirmKind::DeleteChat(chat_id) => {
+                self.delete_chat(chat_id);
+                Vec::new()
+            }
+            ConfirmKind::DeleteMessage(id) => self.confirm_delete_message(id),
+            ConfirmKind::Rewind(action) => self.confirm_rewind(action),
         }
     }
 
@@ -285,6 +293,9 @@ impl App {
                     .is_some_and(|conversation| conversation.chat.id == chat_id)
                 {
                     self.conversation = None;
+                    self.selected_message = None;
+                    self.edit = None;
+                    self.pending_rewind = None;
                     self.clear_render_cache();
                     self.scroll_back = 0;
                 }

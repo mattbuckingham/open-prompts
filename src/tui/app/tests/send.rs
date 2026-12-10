@@ -23,7 +23,8 @@ use crate::tui::view;
 use super::super::{App, Focus, Screen};
 use super::{key, test_context};
 
-const TEXT_FIXTURE: &str = include_str!("../../../../tests/fixtures/sse/anthropic_text.txt");
+pub(super) const TEXT_FIXTURE: &str =
+    include_str!("../../../../tests/fixtures/sse/anthropic_text.txt");
 
 /// The beginning of an Anthropic text stream, ending with "Hello".
 const STREAM_HEAD: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\n";
@@ -32,13 +33,13 @@ const STREAM_HEAD: &str = "event: message_start\ndata: {\"type\":\"message_start
 const STREAM_TAIL: &str = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\", world\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":12}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 
 /// An app, its effect context and the receiving end of its generation reports.
-struct Harness {
-    app: App,
-    context: Context,
-    generations: UnboundedReceiver<AppEvent>,
+pub(super) struct Harness {
+    pub(super) app: App,
+    pub(super) context: Context,
+    pub(super) generations: UnboundedReceiver<AppEvent>,
 }
 
-fn harness(config: crate::config::Config, store: Store, chat_id: ChatId) -> Harness {
+pub(super) fn harness(config: crate::config::Config, store: Store, chat_id: ChatId) -> Harness {
     let client = match engine::new_client() {
         Ok(client) => client,
         Err(error) => panic!("failed to build an HTTP client: {error}"),
@@ -64,7 +65,7 @@ fn key_with(code: KeyCode, modifiers: KeyModifiers) -> Event {
 }
 
 /// Send `text` through the prompt and start the generation effect.
-fn send(harness: &mut Harness, text: &str) {
+pub(super) fn send(harness: &mut Harness, text: &str) {
     for character in text.chars() {
         harness.app.update(key(KeyCode::Char(character)));
     }
@@ -80,7 +81,7 @@ async fn next_event(receiver: &mut UnboundedReceiver<AppEvent>) -> AppEvent {
     }
 }
 
-async fn drain_until_finished(harness: &mut Harness) {
+pub(super) async fn drain_until_finished(harness: &mut Harness) {
     loop {
         let event = next_event(&mut harness.generations).await;
         let finished = matches!(event, AppEvent::Finished { .. });
@@ -127,7 +128,7 @@ fn switch_to(harness: &mut Harness, chat_id: ChatId) {
 }
 
 /// A configuration whose Anthropic provider points at `base_url`.
-fn config_at(base_url: &str) -> crate::config::Config {
+pub(super) fn config_at(base_url: &str) -> crate::config::Config {
     let mut config = crate::test_support::test_config("anthropic");
     if let Some(provider) = config.providers.get_mut("anthropic") {
         provider.base_url = base_url.to_string();

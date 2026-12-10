@@ -6,7 +6,7 @@ use ratatui::widgets::{Block, Clear, Paragraph};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-use crate::storage::ChatId;
+use crate::storage::{ChatId, MessageId};
 
 use super::text_input::centred_popup;
 
@@ -15,6 +15,20 @@ use super::text_input::centred_popup;
 pub(crate) enum ConfirmKind {
     /// Delete the chat with this ID and everything it contains.
     DeleteChat(ChatId),
+    /// Delete one message and renumber the messages after it.
+    DeleteMessage(MessageId),
+    /// Replace the message at the pending rewind's position, or regenerate
+    /// from it, once the user confirms.
+    Rewind(RewindAction),
+}
+
+/// The two history rewrites that need a confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RewindAction {
+    /// Replace a user message with the edited text and delete what followed.
+    ReplaceUser,
+    /// Delete an assistant message and what followed, then request a new reply.
+    Regenerate,
 }
 
 /// What the user did in the dialog.
@@ -30,15 +44,27 @@ pub(crate) enum ConfirmEvent {
 pub(crate) struct Confirm {
     title: String,
     message: String,
+    verb: &'static str,
     kind: ConfirmKind,
 }
 
 impl Confirm {
     /// Build a confirmation with an explicit message.
     pub(crate) fn new(title: &str, message: String, kind: ConfirmKind) -> Confirm {
+        Confirm::with_verb(title, message, "delete", kind)
+    }
+
+    /// Build a confirmation whose yes key says what it does.
+    pub(crate) fn with_verb(
+        title: &str,
+        message: String,
+        verb: &'static str,
+        kind: ConfirmKind,
+    ) -> Confirm {
         Confirm {
             title: title.to_string(),
             message,
+            verb,
             kind,
         }
     }
@@ -46,6 +72,11 @@ impl Confirm {
     /// Which action a confirmation will perform.
     pub(crate) fn kind(&self) -> ConfirmKind {
         self.kind
+    }
+
+    /// The exact consequence the dialog states, for tests.
+    pub(crate) fn message(&self) -> &str {
+        &self.message
     }
 
     /// Apply one key press, or return what the user chose.
@@ -63,8 +94,9 @@ impl Confirm {
         frame.render_widget(Clear, popup);
         frame.render_widget(
             Paragraph::new(format!(
-                " {}\n\n Enter/y delete · Esc/n cancel",
-                self.message
+                " {}\n\n Enter/y {} · Esc/n cancel",
+                self.message(),
+                self.verb
             ))
             .block(Block::bordered().title(format!(" {} ", self.title))),
             popup,

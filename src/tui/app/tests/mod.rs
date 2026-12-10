@@ -17,6 +17,7 @@ use super::{App, Conversation, Focus, PromptState, Screen};
 
 mod chat_list;
 mod effects_tests;
+mod history;
 mod params;
 mod preview;
 mod prompt_file;
@@ -67,6 +68,11 @@ impl App {
     /// The open modal screen, for tests that type into it.
     pub(crate) fn screen_mut_for_test(&mut self) -> Option<&mut Screen> {
         self.screen.as_mut()
+    }
+
+    /// Select a message without going through the keyboard.
+    pub(crate) fn select_message_for_test(&mut self, id: Option<crate::storage::MessageId>) {
+        self.selected_message = id;
     }
 }
 

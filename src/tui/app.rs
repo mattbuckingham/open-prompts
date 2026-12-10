@@ -3,8 +3,9 @@
 //! The state lives here; input handling is in `input`, chat-list commands in
 //! `chat_list`, target changes in `target`, prompt-file changes in
 //! `prompt_file`, params changes in `params`, the request preview in `preview`,
-//! the exchange log in `exchange_log` and exports in `export`. `update` never
-//! performs HTTP, and the app's one `Store` is used only on the UI loop.
+//! the exchange log in `exchange_log`, message history edits in `history` and
+//! regeneration in `rewind`, and exports in `export`. `update` never performs
+//! HTTP, and the app's one `Store` is used only on the UI loop.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -17,7 +18,7 @@ use ratatui_textarea::TextArea;
 use crate::config::Config;
 use crate::generation::{Generation, Generations};
 use crate::prompts::PromptFileInfo;
-use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Store};
+use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Role, Store};
 
 use super::screens::confirm::Confirm;
 use super::screens::exchange_log::ExchangeLog;
@@ -29,10 +30,12 @@ use super::screens::text_input::TextInput;
 mod chat_list;
 pub(crate) mod exchange_log;
 pub(crate) mod export;
+mod history;
 mod input;
 mod params;
 mod preview;
 mod prompt_file;
+mod rewind;
 mod send;
 mod target;
 
@@ -132,6 +135,12 @@ pub(crate) struct App {
     help_visible: bool,
     /// The open conversation, or `None` before a chat is opened.
     conversation: Option<Conversation>,
+    /// The selected message in the open conversation, by database ID.
+    selected_message: Option<MessageId>,
+    /// The message being edited in the prompt, with the position it will replace.
+    edit: Option<history::EditTarget>,
+    /// A rewind waiting for confirmation or for the request preview to send.
+    pending_rewind: Option<rewind::PendingRewind>,
     /// The prompt text box.
     prompt: TextArea<'static>,
     /// Set when the terminal was left and re-entered (external editor), so the
@@ -186,6 +195,9 @@ impl App {
             focus: Focus::Sidebar,
             help_visible: false,
             conversation: None,
+            selected_message: None,
+            edit: None,
+            pending_rewind: None,
             prompt: new_prompt(),
             full_redraw: false,
             screen: None,
@@ -229,6 +241,31 @@ impl App {
     /// The open conversation, if a chat is open.
     pub(crate) fn conversation(&self) -> Option<&Conversation> {
         self.conversation.as_ref()
+    }
+
+    /// The selected message's ID, when one is selected.
+    pub(crate) fn selected_message_id(&self) -> Option<MessageId> {
+        self.selected_message
+    }
+
+    /// The selected message, when it is still in the open conversation.
+    pub(crate) fn selected_message(&self) -> Option<&Message> {
+        let conversation = self.conversation.as_ref()?;
+        let id = self.selected_message?;
+        conversation
+            .messages
+            .iter()
+            .find(|message| message.id == id)
+    }
+
+    /// The role of the message being edited in the prompt, if any.
+    pub(crate) fn editing_role(&self) -> Option<Role> {
+        self.edit.as_ref().map(|edit| edit.role)
+    }
+
+    /// Whether the prompt is editing a message instead of a new one.
+    pub(crate) fn editing_message(&self) -> bool {
+        self.edit.is_some()
     }
 
     /// The chats currently listed in the sidebar.
@@ -316,10 +353,20 @@ impl App {
 
     /// Drop every cached rendering.
     ///
-    /// Called when something the renderings depend on changes: the pane width,
-    /// raw mode, the messages, or the lazy highlighting assets becoming ready.
+    /// Called when something every rendering depends on changes: the pane
+    /// width, raw mode, or the messages being replaced wholesale.
     pub(crate) fn clear_render_cache(&mut self) {
         self.render_cache.borrow_mut().clear();
+    }
+
+    /// Drop one message's cached renderings at every width.
+    ///
+    /// Called when a message's text changes, so an edited reply cannot show its
+    /// old rendering.
+    pub(crate) fn clear_cached_markdown(&mut self, id: MessageId) {
+        self.render_cache
+            .borrow_mut()
+            .retain(|(message_id, _), _| *message_id != id);
     }
 
     /// Which pane owns the keyboard.

@@ -7,7 +7,7 @@ use ratatui::widgets::{Block, Clear, Paragraph};
 /// Draw a small centred placeholder until T22 adds the full help content.
 pub(crate) fn draw(frame: &mut Frame, area: Rect) {
     let width = area.width.saturating_sub(4).clamp(1, 50);
-    let height = area.height.saturating_sub(2).clamp(1, 8);
+    let height = area.height.saturating_sub(2).clamp(1, 11);
     let rows = Layout::vertical([
         Constraint::Fill(1),
         Constraint::Length(height),
@@ -27,7 +27,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect) {
         return;
     };
 
-    let text = "Ctrl+F   Search chats\nr p c d x  rename, pin, dup, delete, export\nCtrl+L   Exchange log\nCtrl+Q   Quit\nF1       Close help\nFull help arrives with the palette.";
+    let text = "Ctrl+F   Search chats\nr p c d x  rename, pin, dup, delete, export\nCtrl+↑/↓  Select a message\n e r d y  Edit, regenerate, delete, copy\n l        Open the reply's exchange\nCtrl+L   Exchange log\nCtrl+Q   Quit\nF1       Close help\nFull help arrives with the palette.";
     frame.render_widget(Clear, popup);
     frame.render_widget(
         Paragraph::new(text).block(Block::bordered().title(" Help ")),
