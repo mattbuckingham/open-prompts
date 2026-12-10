@@ -12,8 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Edit `initial` in the user's editor and return the saved text.
 ///
 /// The terminal is restored before the editor starts and re-entered afterwards,
-/// even when the editor fails. A non-zero editor exit is an error, but the file
-/// is still read so a save followed by a failure is not lost.
+/// even when the editor fails. A non-zero editor exit is returned as an error.
 pub(crate) fn edit(initial: &str) -> io::Result<String> {
     let path = temp_path()?;
     fs::write(&path, initial)?;

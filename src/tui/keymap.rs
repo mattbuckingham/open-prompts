@@ -97,13 +97,14 @@ mod tests {
         KeyEvent::new(code, modifiers)
     }
 
+    fn mapped(code: KeyCode, modifiers: KeyModifiers, focus: Focus) -> Option<Action> {
+        action_for_key(key(code, modifiers), focus)
+    }
+
     #[test]
     fn ctrl_q_quits() {
         assert_eq!(
-            action_for_key(
-                key(KeyCode::Char('q'), KeyModifiers::CONTROL),
-                Focus::Prompt
-            ),
+            mapped(KeyCode::Char('q'), KeyModifiers::CONTROL, Focus::Prompt),
             Some(Action::Quit)
         );
     }
@@ -111,20 +112,15 @@ mod tests {
     #[test]
     fn ctrl_q_with_extra_modifiers_or_uppercase_still_quits() {
         assert_eq!(
-            action_for_key(
-                key(
-                    KeyCode::Char('q'),
-                    KeyModifiers::CONTROL | KeyModifiers::SHIFT
-                ),
+            mapped(
+                KeyCode::Char('q'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
                 Focus::Conversation
             ),
             Some(Action::Quit)
         );
         assert_eq!(
-            action_for_key(
-                key(KeyCode::Char('Q'), KeyModifiers::CONTROL),
-                Focus::Prompt
-            ),
+            mapped(KeyCode::Char('Q'), KeyModifiers::CONTROL, Focus::Prompt),
             Some(Action::Quit)
         );
     }
@@ -132,7 +128,7 @@ mod tests {
     #[test]
     fn f1_toggles_help() {
         assert_eq!(
-            action_for_key(key(KeyCode::F(1), KeyModifiers::NONE), Focus::Sidebar),
+            mapped(KeyCode::F(1), KeyModifiers::NONE, Focus::Sidebar),
             Some(Action::ToggleHelp)
         );
     }
@@ -140,18 +136,96 @@ mod tests {
     #[test]
     fn ctrl_r_toggles_the_raw_view() {
         assert_eq!(
-            action_for_key(
-                key(KeyCode::Char('r'), KeyModifiers::CONTROL),
-                Focus::Prompt
+            mapped(KeyCode::Char('r'), KeyModifiers::CONTROL, Focus::Prompt),
+            Some(Action::ToggleRawView)
+        );
+        assert_eq!(
+            mapped(
+                KeyCode::Char('R'),
+                KeyModifiers::CONTROL,
+                Focus::Conversation
             ),
             Some(Action::ToggleRawView)
         );
         assert_eq!(
-            action_for_key(
-                key(KeyCode::Char('r'), KeyModifiers::NONE),
+            mapped(KeyCode::Char('r'), KeyModifiers::NONE, Focus::Conversation),
+            None
+        );
+    }
+
+    #[test]
+    fn scrolling_keys_are_mapped_in_the_conversation() {
+        let cases = [
+            (KeyCode::Up, Action::ScrollUp),
+            (KeyCode::Down, Action::ScrollDown),
+            (KeyCode::PageUp, Action::ScrollPageUp),
+            (KeyCode::PageDown, Action::ScrollPageDown),
+            (KeyCode::Home, Action::ScrollTop),
+            (KeyCode::End, Action::ScrollBottom),
+        ];
+        for (code, action) in cases {
+            assert_eq!(
+                mapped(code, KeyModifiers::NONE, Focus::Conversation),
+                Some(action)
+            );
+            // The prompt needs the arrows and Home/End for the cursor.
+            assert_eq!(mapped(code, KeyModifiers::NONE, Focus::Prompt), None);
+        }
+    }
+
+    #[test]
+    fn chat_commands_are_mapped() {
+        assert_eq!(
+            mapped(KeyCode::Tab, KeyModifiers::NONE, Focus::Conversation),
+            Some(Action::FocusNext)
+        );
+        assert_eq!(
+            mapped(
+                KeyCode::Char('n'),
+                KeyModifiers::CONTROL,
                 Focus::Conversation
             ),
-            None
+            Some(Action::NewChat)
+        );
+        assert_eq!(
+            mapped(
+                KeyCode::Char('o'),
+                KeyModifiers::CONTROL,
+                Focus::Conversation
+            ),
+            Some(Action::ChangeTarget)
+        );
+        assert_eq!(
+            mapped(
+                KeyCode::Char('p'),
+                KeyModifiers::CONTROL,
+                Focus::Conversation
+            ),
+            Some(Action::TogglePin)
+        );
+        assert_eq!(
+            mapped(
+                KeyCode::Char('d'),
+                KeyModifiers::CONTROL,
+                Focus::Conversation
+            ),
+            Some(Action::DuplicateChat)
+        );
+        assert_eq!(
+            mapped(
+                KeyCode::Char('x'),
+                KeyModifiers::CONTROL,
+                Focus::Conversation
+            ),
+            Some(Action::ExportChat)
+        );
+        assert_eq!(
+            mapped(KeyCode::F(2), KeyModifiers::NONE, Focus::Conversation),
+            Some(Action::RenameChat)
+        );
+        assert_eq!(
+            mapped(KeyCode::Delete, KeyModifiers::NONE, Focus::Sidebar),
+            Some(Action::DeleteChat)
         );
     }
 
@@ -169,15 +243,12 @@ mod tests {
                 Action::InsertNewline
             };
             assert_eq!(
-                action_for_key(key(KeyCode::Enter, modifiers), Focus::Prompt),
+                mapped(KeyCode::Enter, modifiers, Focus::Prompt),
                 Some(expected)
             );
         }
         assert_eq!(
-            action_for_key(
-                key(KeyCode::Char('j'), KeyModifiers::CONTROL),
-                Focus::Prompt
-            ),
+            mapped(KeyCode::Char('j'), KeyModifiers::CONTROL, Focus::Prompt),
             Some(Action::InsertNewline)
         );
     }
@@ -185,7 +256,7 @@ mod tests {
     #[test]
     fn typing_a_character_has_no_action() {
         assert_eq!(
-            action_for_key(key(KeyCode::Char('a'), KeyModifiers::NONE), Focus::Prompt),
+            mapped(KeyCode::Char('a'), KeyModifiers::NONE, Focus::Prompt),
             None
         );
     }
@@ -193,52 +264,23 @@ mod tests {
     #[test]
     fn tab_switches_focus() {
         assert_eq!(
-            action_for_key(key(KeyCode::Tab, KeyModifiers::NONE), Focus::Prompt),
+            mapped(KeyCode::Tab, KeyModifiers::NONE, Focus::Prompt),
             Some(Action::FocusNext)
         );
         assert_eq!(
-            action_for_key(
-                key(KeyCode::BackTab, KeyModifiers::SHIFT),
-                Focus::Conversation
-            ),
+            mapped(KeyCode::BackTab, KeyModifiers::SHIFT, Focus::Conversation),
             Some(Action::FocusNext)
-        );
-    }
-
-    #[test]
-    fn scrolling_keys_are_mapped_only_in_the_conversation() {
-        assert_eq!(
-            action_for_key(key(KeyCode::Up, KeyModifiers::NONE), Focus::Conversation),
-            Some(Action::ScrollUp)
-        );
-        assert_eq!(
-            action_for_key(
-                key(KeyCode::PageDown, KeyModifiers::NONE),
-                Focus::Conversation
-            ),
-            Some(Action::ScrollPageDown)
-        );
-        assert_eq!(
-            action_for_key(key(KeyCode::Up, KeyModifiers::NONE), Focus::Prompt),
-            None
         );
     }
 
     #[test]
     fn delete_is_a_chat_command_only_outside_the_prompt() {
         assert_eq!(
-            action_for_key(key(KeyCode::Delete, KeyModifiers::NONE), Focus::Prompt),
+            mapped(KeyCode::Delete, KeyModifiers::NONE, Focus::Prompt),
             None
         );
         assert_eq!(
-            action_for_key(key(KeyCode::Delete, KeyModifiers::NONE), Focus::Sidebar),
-            Some(Action::DeleteChat)
-        );
-        assert_eq!(
-            action_for_key(
-                key(KeyCode::Delete, KeyModifiers::NONE),
-                Focus::Conversation
-            ),
+            mapped(KeyCode::Delete, KeyModifiers::NONE, Focus::Conversation),
             Some(Action::DeleteChat)
         );
     }
@@ -246,12 +288,28 @@ mod tests {
     #[test]
     fn esc_stops_and_f4_edits_the_prompt() {
         assert_eq!(
-            action_for_key(key(KeyCode::Esc, KeyModifiers::NONE), Focus::Prompt),
+            mapped(KeyCode::Esc, KeyModifiers::NONE, Focus::Prompt),
             Some(Action::StopSend)
         );
         assert_eq!(
-            action_for_key(key(KeyCode::F(4), KeyModifiers::NONE), Focus::Conversation),
+            mapped(KeyCode::F(4), KeyModifiers::NONE, Focus::Conversation),
             Some(Action::EditPrompt)
+        );
+    }
+
+    #[test]
+    fn other_keys_have_no_action() {
+        assert_eq!(
+            mapped(KeyCode::Char('q'), KeyModifiers::NONE, Focus::Prompt),
+            None
+        );
+        assert_eq!(
+            mapped(
+                KeyCode::Char('z'),
+                KeyModifiers::CONTROL,
+                Focus::Conversation
+            ),
+            None
         );
     }
 }
