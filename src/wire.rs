@@ -13,9 +13,10 @@ use thiserror::Error;
 
 /// The placeholder adapters write where image bytes will be inserted.
 ///
-/// It is followed by the attachment's 64 hex SHA-256. The preview and the
-/// exchange log keep the placeholder; only [`WireRequest::body_for_sending`]
-/// expands it.
+/// It is followed by the attachment's 64 hex SHA-256. The syntax is reserved:
+/// a string containing a full 64-hex placeholder is expanded whether the
+/// adapter or the user wrote it. The preview and the exchange log keep the
+/// placeholder; only [`WireRequest::body_for_sending`] expands it.
 pub const ATTACHMENT_PREFIX: &str = "$attachment:";
 
 /// A provider request exactly as it will be sent.
@@ -106,20 +107,25 @@ impl WireRequest {
     /// command that emits no env reference is valid with any name.
     ///
     /// `key` is used as in [`Self::to_curl`]. The exact key must not appear in
-    /// the body or in a non-secret header: that is a misconfiguration, and the
-    /// command is refused rather than silently rewritten. Secret headers are
-    /// substituted or masked, so they never expose it. Keys shorter than eight
-    /// bytes are ignored by this check, matching storage's redaction rule; real
-    /// provider keys are far longer. The check is conservative: for an image
-    /// request with an expanded body, a key that happens to occur inside the
-    /// base64 data is refused too.
+    /// the URL, in the placeholder body or in a non-secret header: that is a
+    /// misconfiguration, and the command is refused rather than silently
+    /// rewritten. Secret headers are substituted or masked, so they never
+    /// expose it. Keys shorter than eight bytes are ignored by this check,
+    /// matching storage's redaction rule; real provider keys are far longer.
+    /// The body check runs on the placeholder body, so expanded base64 data
+    /// cannot produce a false positive.
     pub fn to_curl_with_body(
         &self,
         key_env: &str,
         key: &str,
         body: &str,
     ) -> Result<String, WireError> {
-        if contains_key(body, key) {
+        if contains_key(&self.url, key) {
+            return Err(WireError::KeyInUrl);
+        }
+        // Check the placeholder body, not the rendered one: expanded base64
+        // could contain the key by coincidence and must not refuse the command.
+        if value_contains_key(&self.body, key) {
             return Err(WireError::KeyInBody);
         }
 
@@ -177,6 +183,9 @@ pub enum WireError {
     /// The exact API key appears in the body.
     #[error("the body contains the API key; remove it from params before copying as curl")]
     KeyInBody,
+    /// The exact API key appears in the URL.
+    #[error("the URL contains the API key; remove it before copying as curl")]
+    KeyInUrl,
     /// The exact API key appears in a header that is not treated as a credential.
     #[error("header `{name}` contains the API key; remove it before copying as curl")]
     KeyInHeader {
@@ -250,6 +259,16 @@ fn key_header_prefix(name: &str, value: &str, key: &str) -> Option<String> {
 /// Storage uses the same threshold when it replaces secrets in a response.
 pub(crate) const MIN_SECRET_LEN: usize = 8;
 
+/// Whether any string in the value repeats the key.
+fn value_contains_key(value: &serde_json::Value, key: &str) -> bool {
+    match value {
+        serde_json::Value::String(text) => contains_key(text, key),
+        serde_json::Value::Array(items) => items.iter().any(|item| value_contains_key(item, key)),
+        serde_json::Value::Object(map) => map.values().any(|item| value_contains_key(item, key)),
+        _ => false,
+    }
+}
+
 /// Whether `text` repeats the key.
 ///
 /// Very short values are ignored, matching storage's redaction rule: treating a
@@ -259,6 +278,10 @@ fn contains_key(text: &str, key: &str) -> bool {
 }
 
 /// The shell form of an env var reference, validating the name first.
+///
+/// The result is a double-quoted word. The header prefix before it is a
+/// single-quoted word; adjacent quoted words concatenate into one argument, so
+/// the prefix never goes through the shell's expansion rules.
 ///
 /// This is the only place `key_env` is written into a command.
 fn env_reference(name: &str) -> Result<String, WireError> {
@@ -686,7 +709,41 @@ mod tests {
         let Err(WireError::InvalidEnvName { .. }) = result else {
             panic!("expected the used env name to be rejected, got {result:?}");
         };
+
+        // A different credential means the env var is not used, so the name is
+        // not validated.
+        let other = request_with(&[("x-api-key", "other-secret")], json!({}));
+        assert!(other.to_curl("not a valid name", "sk-provider-key").is_ok());
         Ok(())
+    }
+
+    #[test]
+    fn an_expanded_attachment_cannot_trigger_the_body_key_check()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // "ABCDEF" encodes to "QUJDREVG", so the expanded body contains the key
+        // by coincidence; the check runs on the placeholder body instead.
+        let sha256 = hash('e');
+        let mut attachments = HashMap::new();
+        attachments.insert(sha256.clone(), b"ABCDEF".to_vec());
+        let wire = request_with(
+            &[],
+            json!({"image": format!("{ATTACHMENT_PREFIX}{sha256}")}),
+        );
+        let body = wire.body_for_sending(&attachments)?;
+        assert!(body.contains("QUJDREVG"));
+        let command = wire.to_curl_with_body("PROVIDER_API_KEY", "QUJDREVG", &body)?;
+        assert!(command.contains(&body));
+        Ok(())
+    }
+
+    #[test]
+    fn curl_refuses_a_url_that_contains_the_key() {
+        let mut wire = request_with(&[], json!({}));
+        wire.url = "https://api.example.com?key=sk-12345".to_string();
+        match wire.to_curl("PROVIDER_API_KEY", "sk-12345") {
+            Err(WireError::KeyInUrl) => {}
+            other => panic!("expected the URL key to be refused, got {other:?}"),
+        }
     }
 
     #[test]

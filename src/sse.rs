@@ -15,14 +15,14 @@ use thiserror::Error;
 /// A provider that streams megabytes without a line terminator is broken; the
 /// cap keeps a bad stream from consuming all memory. It bounds the buffered
 /// bytes, so a held-back `\r` counts too.
-pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 
 /// Why a stream could not be parsed.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SseError {
     /// No line terminator arrived before the buffer limit.
     #[error("an SSE line exceeded {limit} bytes")]
-    LineTooLong {
+    BufferLimit {
         /// The limit that was exceeded.
         limit: usize,
     },
@@ -78,19 +78,19 @@ impl SseParser {
     /// Feed a network chunk and return the frames it completed.
     ///
     /// Events completed earlier keep their order, and several events in one
-    /// chunk come back together. A line longer than [`MAX_LINE_BYTES`] is
+    /// chunk come back together. A line longer than [`MAX_BUFFER_BYTES`] is
     /// refused and the parser resets, so a broken stream cannot exhaust memory.
     /// On that error the buffered bytes and any in-progress frame are discarded.
     pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<SseEvent>, SseError> {
         // Refuse before buffering, so one huge chunk cannot allocate past the
         // cap. Network chunks are far below this size, so a chunk this large is
         // already a broken stream.
-        if chunk.len() > MAX_LINE_BYTES.saturating_sub(self.pending.len()) {
+        if chunk.len() > MAX_BUFFER_BYTES.saturating_sub(self.pending.len()) {
             self.pending.clear();
             self.started = false;
             self.clear_frame();
-            return Err(SseError::LineTooLong {
-                limit: MAX_LINE_BYTES,
+            return Err(SseError::BufferLimit {
+                limit: MAX_BUFFER_BYTES,
             });
         }
         self.pending.extend_from_slice(chunk);
@@ -408,12 +408,12 @@ mod tests {
     #[test]
     fn the_buffer_limit_is_inclusive() {
         let mut parser = SseParser::new();
-        assert!(parser.feed(&vec![b'a'; MAX_LINE_BYTES]).is_ok());
+        assert!(parser.feed(&vec![b'a'; MAX_BUFFER_BYTES]).is_ok());
         let result = parser.feed(b"a");
         assert_eq!(
             result,
-            Err(SseError::LineTooLong {
-                limit: MAX_LINE_BYTES
+            Err(SseError::BufferLimit {
+                limit: MAX_BUFFER_BYTES
             })
         );
     }
@@ -421,11 +421,11 @@ mod tests {
     #[test]
     fn a_line_that_never_ends_is_refused() {
         let mut parser = SseParser::new();
-        let result = parser.feed(&vec![b'a'; MAX_LINE_BYTES + 1]);
+        let result = parser.feed(&vec![b'a'; MAX_BUFFER_BYTES + 1]);
         assert_eq!(
             result,
-            Err(SseError::LineTooLong {
-                limit: MAX_LINE_BYTES
+            Err(SseError::BufferLimit {
+                limit: MAX_BUFFER_BYTES
             })
         );
         // The parser recovers for the next stream.
