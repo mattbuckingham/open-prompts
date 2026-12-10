@@ -96,9 +96,12 @@ impl WireRequest {
 
     /// A runnable `curl` command with an already-rendered body.
     ///
-    /// `key` is used as in [`Self::to_curl`]. A masked credential header makes
-    /// the command non-runnable; that is the safe outcome when the request does
-    /// not carry the key the caller passed.
+    /// `key` is used as in [`Self::to_curl`]. Any occurrence of the exact key in
+    /// the body is masked too, because a credential typed into a param must not
+    /// reach the clipboard; that makes the command differ from the wire in that
+    /// (misconfigured) case. A masked credential header makes the command
+    /// non-runnable; that is the safe outcome when the request does not carry
+    /// the key the caller passed.
     pub fn to_curl_with_body(
         &self,
         key_env: &str,
@@ -138,7 +141,7 @@ impl WireRequest {
         }
 
         command.push_str(" \\\n  --data-raw ");
-        command.push_str(&shell_quote(body));
+        command.push_str(&shell_quote(&redact_key(body, key)));
         Ok(command)
     }
 }
@@ -216,6 +219,17 @@ fn key_header_prefix(name: &str, value: &str, key: &str) -> Option<String> {
         Some((before, token)) if token == key => Some(format!("{name}: {before} ")),
         _ => None,
     }
+}
+
+/// Mask the exact key wherever it appears in the rendered body.
+///
+/// Very short values are ignored, as in storage: replacing a one-character key
+/// would rewrite ordinary prose without protecting anything.
+fn redact_key(body: &str, key: &str) -> String {
+    if key.len() < 8 {
+        return body.to_string();
+    }
+    body.replace(key, &mask_secret(key))
 }
 
 /// Whether `name` can be written as `$name` without the shell changing it.
@@ -568,6 +582,29 @@ mod tests {
             wire.to_curl_with_body("ANTHROPIC_API_KEY", "secret", r#"{"text":"expanded"}"#)?;
         assert!(command.contains(r#"--data-raw '{"text":"expanded"}'"#));
         assert!(!command.contains("placeholder"));
+        Ok(())
+    }
+
+    #[test]
+    fn curl_never_contains_the_key_even_when_the_body_does()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for key in ["sk-12345", "sk-abcd-1234", "sk-0123456789abcdef"] {
+            let header = format!("Bearer {key}");
+            let wire = request_with(&[("authorization", header.as_str())], json!({"param": key}));
+            let command = wire.to_curl("PROVIDER_API_KEY", key)?;
+            assert!(!command.contains(key), "the key leaked for {key:?}");
+            assert!(command.contains("$PROVIDER_API_KEY"));
+            assert!(command.contains(&mask_secret(key)));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_key_inside_a_longer_credential_is_not_a_match() -> Result<(), Box<dyn std::error::Error>> {
+        let wire = request_with(&[("authorization", "Bearer xsk-123y")], json!({}));
+        let command = wire.to_curl("PROVIDER_API_KEY", "sk-123")?;
+        assert!(!command.contains("sk-123"));
+        assert!(!command.contains("$PROVIDER_API_KEY"));
         Ok(())
     }
 

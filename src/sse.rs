@@ -125,18 +125,14 @@ impl SseParser {
     /// type either way.
     fn dispatch(&mut self, events: &mut Vec<SseEvent>) {
         let data = self.data.join("\n");
-        if !data.is_empty() {
-            events.push(SseEvent {
-                event: self.event.take(),
-                data,
-                id: self.id.take(),
-            });
-        }
-        // The event type and id belong to this dispatch, so they are reset even
-        // for a data-less keep-alive (per the SSE spec).
+        // `take` clears the event type and id, which is what the SSE spec does
+        // at the end of every dispatch, including a data-less keep-alive.
+        let event = self.event.take();
+        let id = self.id.take();
         self.data.clear();
-        self.event = None;
-        self.id = None;
+        if !data.is_empty() {
+            events.push(SseEvent { event, data, id });
+        }
     }
 }
 
@@ -296,6 +292,21 @@ mod tests {
         let events = parser.finish();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].data, "one");
+    }
+
+    #[test]
+    fn finish_keeps_lines_separated_by_a_lone_cr_in_one_event() {
+        // No blank line between them, so both data lines belong to one frame.
+        let mut parser = SseParser::new();
+        assert!(parser.feed(b"data: one\rdata: two").is_empty());
+        let events = parser.finish();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data, "one\ntwo");
+    }
+
+    #[test]
+    fn finish_on_a_fresh_parser_returns_nothing() {
+        assert!(SseParser::new().finish().is_empty());
     }
 
     #[test]
