@@ -125,14 +125,36 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
 /// Clone the params, replacing credential-looking header values inside them.
 fn redacted_params(chat: &Chat) -> Value {
     let mut params = Value::Object(chat.params.clone());
-    let secrets = chat
-        .headers
-        .iter()
-        .filter(|(name, value)| super::is_secret_header(name) && !value.is_empty())
-        .map(|(_, value)| value.clone())
-        .collect::<Vec<_>>();
+    let mut secrets = Vec::new();
+    for (name, value) in &chat.headers {
+        if super::is_secret_header(name) && !value.is_empty() {
+            secrets.extend(secret_parts(value));
+        }
+    }
     redact_header_values(&mut params, &secrets);
     params
+}
+
+/// The full header value plus the token or cookie value inside it.
+fn secret_parts(value: &str) -> Vec<String> {
+    let mut parts = vec![value.to_string()];
+    for token in value.split_whitespace() {
+        let lowered = token.to_ascii_lowercase();
+        if lowered != "bearer" && lowered != "basic" && lowered != "token" && token.len() >= 6 {
+            parts.push(token.to_string());
+        }
+    }
+    for segment in value.split(';') {
+        if let Some((_, part)) = segment.split_once('=') {
+            let part = part.trim();
+            if part.len() >= 6 {
+                parts.push(part.to_string());
+            }
+        }
+    }
+    parts.sort();
+    parts.dedup();
+    parts
 }
 
 /// Walk a JSON value and replace every occurrence of a header value.
@@ -188,6 +210,8 @@ mod tests {
         new.params.insert("temperature".to_string(), json!(0.2));
         new.params
             .insert("token".to_string(), json!("Bearer test-secret"));
+        new.params
+            .insert("only_token".to_string(), json!("test-secret"));
         new.params.insert("tenant".to_string(), json!("acme"));
         new.headers.insert(
             "authorization".to_string(),
@@ -269,6 +293,7 @@ mod tests {
         assert_eq!(parsed["chat"]["title"], "Trip plan");
         assert_eq!(parsed["chat"]["params"]["temperature"], 0.2);
         assert_eq!(parsed["chat"]["params"]["token"], "[redacted]");
+        assert_eq!(parsed["chat"]["params"]["only_token"], "[redacted]");
         assert_eq!(parsed["chat"]["params"]["tenant"], "acme");
         assert!(parsed["chat"].get("headers").is_none());
         assert_eq!(parsed["prompt_contents"], "# Be terse\n");

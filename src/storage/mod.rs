@@ -125,8 +125,11 @@ pub struct VacuumReport {
 
 /// An open SQLite database and the location of its attachment files.
 ///
-/// SQLite is only touched from the thread that owns the store; the app holds
-/// one store in its UI loop.
+/// Every method here is synchronous. Call it from the thread that owns the
+/// store, never from inside a tokio task; if a caller is in an async task, move
+/// the call to `spawn_blocking`. Methods that touch attachment files
+/// ([`Store::vacuum_attachments`], [`Store::link_attachment`]) do file I/O on
+/// top of SQLite work.
 pub struct Store {
     conn: Connection,
     attachments_dir: Option<PathBuf>,

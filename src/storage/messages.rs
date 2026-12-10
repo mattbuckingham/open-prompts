@@ -376,22 +376,22 @@ impl Store {
         let Some((chat_id, position)) = found else {
             return Ok(false);
         };
-        let maximum: Option<i64> = self.conn.query_row(
-            "SELECT MAX(position) FROM messages WHERE chat_id = ?1",
+        let stats: (i64, Option<i64>) = self.conn.query_row(
+            "SELECT COUNT(*), MAX(position) FROM messages WHERE chat_id = ?1",
             [chat_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let maximum = match maximum {
-            Some(maximum) => maximum,
-            None => position,
+        let Some(maximum) = stats.1 else {
+            return Ok(false);
         };
-        if position < 0 || maximum < 0 {
-            return Err(StorageError::NonContiguousPositions { chat_id });
-        }
-        let offset = match maximum.checked_add(1) {
-            Some(offset) => offset,
+        let expected = match maximum.checked_add(1) {
+            Some(expected) => expected,
             None => return Err(StorageError::NonContiguousPositions { chat_id }),
         };
+        if maximum < 0 || stats.0 != expected {
+            return Err(StorageError::NonContiguousPositions { chat_id });
+        }
+        let offset = expected;
 
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
@@ -794,6 +794,31 @@ mod tests {
         let messages = store.messages(chat)?;
         let error = match store.delete_message(messages[1].id) {
             Ok(_) => panic!("negative positions should be refused"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StorageError::NonContiguousPositions { chat_id } if chat_id == chat),
+            "unexpected error: {error}"
+        );
+        assert_eq!(store.messages(chat)?.len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_from_gapped_history_is_refused() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = new_chat(&mut store, "Gapped")?;
+        for text in ["a", "b", "c"] {
+            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+        }
+        store.conn.execute(
+            "UPDATE messages SET position = 5 WHERE chat_id = ?1 AND position = 1",
+            [chat],
+        )?;
+
+        let messages = store.messages(chat)?;
+        let error = match store.delete_message(messages[0].id) {
+            Ok(_) => panic!("a gapped history should be refused"),
             Err(error) => error,
         };
         assert!(
