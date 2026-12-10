@@ -162,6 +162,10 @@ pub struct Message {
     /// Assistant only: the model that produced it.
     pub model: Option<String>,
     /// Assistant only: provider-native content replayed verbatim.
+    ///
+    /// Kept out of exported JSON: it is provider-internal replay data and can
+    /// contain signed reasoning the user did not write.
+    #[serde(skip_serializing)]
     pub native: Option<Value>,
     /// Assistant only: visible reasoning text.
     pub thinking: Option<String>,
@@ -330,7 +334,10 @@ impl Store {
             params![chat_id, position],
             |row| row.get(0),
         )?;
-        Ok(count as usize)
+        usize::try_from(count).map_err(|_| StorageError::InvalidValue {
+            column: "count",
+            value: count.to_string(),
+        })
     }
 
     /// Delete every message after `position` and return how many were removed.

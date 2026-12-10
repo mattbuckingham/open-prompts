@@ -96,9 +96,11 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
     out
 }
 
-/// Render a chat as pretty-printed JSON, including params and native content.
+/// Render a chat as pretty-printed JSON, including params and visible content.
 ///
-/// Chat headers are left out because they may hold credentials; see [`JsonChat`].
+/// Chat headers are left out because they may hold credentials; assistant
+/// native replay content is left out because it is provider-internal. See
+/// [`JsonChat`].
 pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> Result<String> {
     let params = redacted_params(chat);
     let export = JsonExport {
@@ -220,14 +222,13 @@ mod tests {
             height: Some(1),
         })?;
         store.link_attachment(user, 0, &sha256, "map.png")?;
-        store.append_message(
-            chat_id,
-            &NewMessage::assistant(
-                "Try Lisbon.".to_string(),
-                "anthropic".to_string(),
-                "claude-opus-5-5".to_string(),
-            ),
-        )?;
+        let mut assistant = NewMessage::assistant(
+            "Try Lisbon.".to_string(),
+            "anthropic".to_string(),
+            "claude-opus-5-5".to_string(),
+        );
+        assistant.native = Some(json!({"content": [{"type": "text", "text": "native-only"}]}));
+        store.append_message(chat_id, &assistant)?;
         let chat = match store.chat(chat_id)? {
             Some(chat) => chat,
             None => panic!("the chat should exist"),
@@ -276,6 +277,7 @@ mod tests {
         let (_store, chat, messages) = exported_chat()?;
         let json = to_json(&chat, &messages, Some("# Be terse\n"))?;
         assert!(!json.contains("test-secret"));
+        assert!(!json.contains("native-only"));
         let parsed: Value = serde_json::from_str(&json)?;
 
         assert_eq!(parsed["chat"]["title"], "Trip plan");
@@ -292,6 +294,7 @@ mod tests {
         );
         assert_eq!(parsed["messages"][1]["role"], "assistant");
         assert_eq!(parsed["messages"][1]["content"], "Try Lisbon.");
+        assert!(parsed["messages"][1].get("native").is_none());
         Ok(())
     }
 }
