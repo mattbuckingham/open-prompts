@@ -48,6 +48,11 @@ pub(crate) enum Effect {
     },
     /// Assemble and start sending the prompt.
     Send,
+    /// Copy text with OSC 52 through the terminal.
+    CopyToClipboard {
+        /// The text to put on the clipboard.
+        text: String,
+    },
     /// Suspend the terminal and edit the prompt in `$VISUAL`/`$EDITOR`.
     EditPrompt,
     /// Suspend the terminal and edit this system prompt file in the editor.
@@ -75,6 +80,7 @@ pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
             Effect::ExportChat { chat_id } => start_export(app, context, chat_id),
             Effect::ListModels { provider } => start_model_list(app, context, provider),
             Effect::Send => start_send(app, context),
+            Effect::CopyToClipboard { text } => copy_to_clipboard(app, &text),
             Effect::EditPrompt => edit_prompt(app),
             Effect::EditPromptFile { path } => edit_prompt_file(app, &path),
         }
@@ -82,9 +88,16 @@ pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
 }
 
 /// Prepare the request on the UI loop, then spawn the streaming task.
+///
+/// A send from the request preview was already prepared and checked; anything
+/// else is assembled here from the prompt.
 fn start_send(app: &mut App, context: &Context) {
-    let Some(prepared) = app.prepare_send() else {
-        return;
+    let prepared = match app.take_pending_send() {
+        Some(prepared) => prepared,
+        None => match app.prepare_send() {
+            Some(prepared) => prepared,
+            None => return,
+        },
     };
     let task = GenerationTask {
         client: context.client.clone(),
@@ -97,6 +110,14 @@ fn start_send(app: &mut App, context: &Context) {
     };
     if let Err(error) = generation::start(task, app.generations_mut()) {
         app.set_status(error.to_string());
+    }
+}
+
+/// Copy through OSC 52 and say so in the footer.
+fn copy_to_clipboard(app: &mut App, text: &str) {
+    match super::clipboard::copy(text) {
+        Ok(()) => app.set_status("Copied to the clipboard".to_string()),
+        Err(error) => app.set_status(format!("Cannot copy: {error}")),
     }
 }
 

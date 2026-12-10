@@ -1,8 +1,10 @@
 //! Turning the prompt into a stored user message and a running generation.
 //!
 //! The request is assembled before the user message is saved, so a blocked send
-//! (missing prompt file, reserved param) leaves no half-written exchange.
-//! `effects.rs` spawns the HTTP task; this module never performs it.
+//! (missing prompt file, reserved param) leaves no half-written exchange. A send
+//! reviewed in the preview is prepared the same way, with the edited body and
+//! `edited = true` in its exchange. `effects.rs` spawns the HTTP task; this
+//! module never performs it.
 
 use std::collections::HashMap;
 
@@ -11,6 +13,7 @@ use crate::providers::Accumulator;
 use crate::storage::{Chat, ChatId, ExchangeId, NewExchange, NewMessage};
 use crate::wire::WireRequest;
 
+use super::super::effects::Effect;
 use super::App;
 
 /// Everything an effect needs to spawn one send.
@@ -28,8 +31,34 @@ pub(crate) struct PreparedSend {
 }
 
 impl App {
-    /// Assemble, validate and save the prompt, ready for `effects` to send.
-    pub(crate) fn prepare_send(&mut self) -> Option<PreparedSend> {
+    /// Handle Enter: preview the request first, or send it immediately.
+    pub(super) fn request_send(&mut self) -> Vec<Effect> {
+        let Some((chat, draft)) = self.current_draft() else {
+            return Vec::new();
+        };
+        if !self.preview_enabled(&chat) {
+            return vec![Effect::Send];
+        }
+        match engine::assemble_request(&self.config, &self.store, &chat, Some(&draft)) {
+            Ok(wire) => {
+                self.open_preview(&chat, wire, Some(draft));
+                Vec::new()
+            }
+            Err(error) => {
+                self.set_status(error.to_string());
+                Vec::new()
+            }
+        }
+    }
+
+    /// Whether this chat asks for the request preview before sending.
+    fn preview_enabled(&self, chat: &Chat) -> bool {
+        chat.preview_before_send
+            .unwrap_or(self.config.settings.preview_before_send)
+    }
+
+    /// The chat and draft to send, after the checks every send path shares.
+    fn current_draft(&mut self) -> Option<(Chat, UserDraft)> {
         let Some(conversation) = self.conversation.as_ref() else {
             self.set_status("No chat open".to_string());
             return None;
@@ -44,13 +73,18 @@ impl App {
             self.set_status("Type a message before sending".to_string());
             return None;
         }
-
-        // The draft is included by the assembler, so the request and the saved
-        // history are the same turn. Nothing is written if this is blocked.
         let draft = UserDraft {
-            text: text.clone(),
+            text,
             images: Vec::new(),
         };
+        Some((chat, draft))
+    }
+
+    /// Assemble, validate and save the prompt, ready for `effects` to send.
+    pub(crate) fn prepare_send(&mut self) -> Option<PreparedSend> {
+        let (chat, draft) = self.current_draft()?;
+        // The draft is included by the assembler, so the request and the saved
+        // history are the same turn. Nothing is written if this is blocked.
         let wire = match engine::assemble_request(&self.config, &self.store, &chat, Some(&draft)) {
             Ok(wire) => wire,
             Err(error) => {
@@ -58,15 +92,49 @@ impl App {
                 return None;
             }
         };
-        if let Err(error) = self.store.append_message(chat.id, &NewMessage::user(text)) {
-            self.set_status(format!("Cannot save the message: {error}"));
+        self.finish_send(&chat, Some(&draft), wire, false)
+    }
+
+    /// Send the body the user reviewed in the preview, once.
+    pub(crate) fn prepare_edited_send(
+        &mut self,
+        wire: WireRequest,
+        draft: Option<UserDraft>,
+    ) -> Option<PreparedSend> {
+        let Some(conversation) = self.conversation.as_ref() else {
+            self.set_status("No chat open".to_string());
+            return None;
+        };
+        let chat = conversation.chat.clone();
+        if self.generations.is_streaming(chat.id) {
+            self.set_status("This chat is already replying; Esc stops it".to_string());
             return None;
         }
+        self.finish_send(&chat, draft.as_ref(), wire, true)
+    }
+
+    /// Save the user turn, start the exchange and render the body to send.
+    fn finish_send(
+        &mut self,
+        chat: &Chat,
+        draft: Option<&UserDraft>,
+        wire: WireRequest,
+        edited: bool,
+    ) -> Option<PreparedSend> {
+        if let Some(draft) = draft {
+            if let Err(error) = self
+                .store
+                .append_message(chat.id, &NewMessage::user(draft.text.clone()))
+            {
+                self.set_status(format!("Cannot save the message: {error}"));
+                return None;
+            }
+            self.prompt = super::new_prompt();
+        }
         self.status = None;
-        self.prompt = super::new_prompt();
         self.reload_open_messages();
 
-        let exchange_id = self.start_exchange(&chat, &wire)?;
+        let exchange_id = self.start_exchange(chat, &wire, edited)?;
         let body = match wire.body_for_sending(&HashMap::new()) {
             Ok(body) => body,
             Err(error) => {
@@ -88,7 +156,12 @@ impl App {
     }
 
     /// Record the exchange row before the send starts.
-    fn start_exchange(&mut self, chat: &Chat, wire: &WireRequest) -> Option<ExchangeId> {
+    fn start_exchange(
+        &mut self,
+        chat: &Chat,
+        wire: &WireRequest,
+        edited: bool,
+    ) -> Option<ExchangeId> {
         let request = match wire.to_log_json() {
             Ok(request) => request,
             Err(error) => {
@@ -100,7 +173,7 @@ impl App {
             chat_id: chat.id,
             message_id: None,
             request,
-            edited: false,
+            edited,
         }) {
             Ok(id) => Some(id),
             Err(error) => {

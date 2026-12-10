@@ -42,6 +42,8 @@ pub(crate) enum Action {
     ExportChat,
     /// Send the prompt to the open chat.
     Send,
+    /// Show the assembled request for the current prompt without sending it.
+    PreviewRequest,
     /// Insert a newline in the prompt instead of sending.
     InsertNewline,
     /// Stop the open chat's running reply.

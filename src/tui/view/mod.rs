@@ -43,6 +43,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
             Screen::Text(input) => input.draw(frame, area),
             Screen::Confirm(confirm) => confirm.draw(frame, area),
             Screen::Params(editor) => editor.draw(frame, area),
+            Screen::Preview(preview) => preview.draw(frame, area),
         }
     }
 
@@ -134,6 +135,19 @@ mod tests {
         assert!(screen.contains("Params · anthropic"), "screen:\n{screen}");
         assert!(screen.contains("\"params\""), "screen:\n{screen}");
         assert!(screen.contains("Ctrl+S save"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn request_preview_draws_the_url_headers_and_body() {
+        use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+        let mut app = App::with_conversation(Vec::new());
+        app.update(Event::Key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE)));
+
+        let screen = render_app(&app, 80, 24);
+        assert!(screen.contains("Request preview"), "screen:\n{screen}");
+        assert!(screen.contains("POST"), "screen:\n{screen}");
+        assert!(screen.contains("Ctrl+S send"), "screen:\n{screen}");
     }
 
     #[test]

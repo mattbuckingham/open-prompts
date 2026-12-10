@@ -2,8 +2,9 @@
 //!
 //! The state lives here; input handling is in `input`, chat-list commands in
 //! `chat_list`, target changes in `target`, prompt-file changes in
-//! `prompt_file`, params changes in `params` and exports in `export`. `update`
-//! never performs HTTP, and the app's one `Store` is used only on the UI loop.
+//! `prompt_file`, params changes in `params`, the request preview in `preview`
+//! and exports in `export`. `update` never performs HTTP, and the app's one
+//! `Store` is used only on the UI loop.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -21,12 +22,14 @@ use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Store};
 use super::screens::confirm::Confirm;
 use super::screens::model_picker::ModelPicker;
 use super::screens::params_editor::ParamsEditor;
+use super::screens::request_preview::RequestPreview;
 use super::screens::text_input::TextInput;
 
 mod chat_list;
 pub(crate) mod export;
 mod input;
 mod params;
+mod preview;
 mod prompt_file;
 mod send;
 mod target;
@@ -75,6 +78,10 @@ pub(crate) enum Screen {
     ///
     /// Boxed because its text area is much larger than the other screens.
     Params(Box<ParamsEditor>),
+    /// The assembled request, with an editable body.
+    ///
+    /// Boxed for the same reason as the params editor: it dwarfs the rest.
+    Preview(Box<RequestPreview>),
 }
 
 /// Rows outside the conversation's inner area: header, attachment chips,
@@ -115,6 +122,11 @@ pub(crate) struct App {
     full_redraw: bool,
     /// The modal screen, if one is open.
     screen: Option<Screen>,
+    /// A send the preview prepared, waiting for its `Effect::Send`.
+    ///
+    /// The screen returns the checked request, but spawning needs the HTTP
+    /// client that only `effects` holds. This is cleared in the same iteration.
+    pending_send: Option<send::PreparedSend>,
     /// A one-line message for the footer, such as an error or export path.
     status: Option<String>,
     /// Running generations, for the sidebar's live indicator.
@@ -159,6 +171,7 @@ impl App {
             prompt: new_prompt(),
             full_redraw: false,
             screen: None,
+            pending_send: None,
             status: None,
             generations: Generations::new(),
             raw_view: false,
@@ -321,6 +334,11 @@ impl App {
     /// The generation registry, for effects that start a send.
     pub(crate) fn generations_mut(&mut self) -> &mut Generations {
         &mut self.generations
+    }
+
+    /// Take the send the preview prepared, if there is one.
+    pub(crate) fn take_pending_send(&mut self) -> Option<send::PreparedSend> {
+        self.pending_send.take()
     }
 
     /// Whether the next draw must clear the terminal first.
