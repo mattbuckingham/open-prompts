@@ -86,22 +86,23 @@ impl WireRequest {
     /// value is the key, or ends with ` <key>`, references `$key_env`; every
     /// other credential-looking header is masked.
     ///
-    /// The body is serialized exactly as [`Self::body_for_sending`] does, so it
-    /// still carries attachment placeholders. Callers that have the image bytes
-    /// should expand them first and use [`Self::to_curl_with_body`].
+    /// A body that still has an attachment placeholder is an error: sending
+    /// the literal placeholder would fail at the provider. Expand it with
+    /// [`Self::body_for_sending`] first and use [`Self::to_curl_with_body`].
     pub fn to_curl(&self, key_env: &str, key: &str) -> Result<String, WireError> {
         let body = serde_json::to_string(&self.body)?;
+        if body.contains(ATTACHMENT_PREFIX) {
+            return Err(WireError::UnexpandedAttachment);
+        }
         self.to_curl_with_body(key_env, key, &body)
     }
 
     /// A runnable `curl` command with an already-rendered body.
     ///
-    /// `key` is used as in [`Self::to_curl`]. Any occurrence of the exact key in
-    /// the body is masked too, because a credential typed into a param must not
-    /// reach the clipboard; that makes the command differ from the wire in that
-    /// (misconfigured) case. A masked credential header makes the command
-    /// non-runnable; that is the safe outcome when the request does not carry
-    /// the key the caller passed.
+    /// `key` is used as in [`Self::to_curl`]. The exact key must not appear in
+    /// the body or in a non-secret header: that is a misconfiguration, and the
+    /// command is refused rather than silently rewritten. Secret headers are
+    /// substituted or masked, so they never expose it.
     pub fn to_curl_with_body(
         &self,
         key_env: &str,
@@ -117,6 +118,9 @@ impl WireRequest {
             return Err(WireError::InvalidEnvName {
                 name: key_env.to_string(),
             });
+        }
+        if contains_key(body, key) {
+            return Err(WireError::KeyInBody);
         }
 
         let mut command = String::new();
@@ -136,14 +140,15 @@ impl WireRequest {
                 let shown = format!("{name}: {}", mask_secret(value));
                 command.push_str(&shell_quote(&shown));
             } else {
-                // No key match, but a non-secret header could still repeat it.
-                let shown = redact_key(value, key);
-                command.push_str(&shell_quote(&format!("{name}: {shown}")));
+                if contains_key(value, key) {
+                    return Err(WireError::KeyInHeader { name: name.clone() });
+                }
+                command.push_str(&shell_quote(&format!("{name}: {value}")));
             }
         }
 
         command.push_str(" \\\n  --data-raw ");
-        command.push_str(&shell_quote(&redact_key(body, key)));
+        command.push_str(&shell_quote(body));
         Ok(command)
     }
 }
@@ -164,6 +169,18 @@ pub enum WireError {
     #[error("`{name}` is not a valid environment variable name")]
     InvalidEnvName {
         /// The rejected name.
+        name: String,
+    },
+    /// The body still carries an attachment placeholder.
+    #[error("the body still has an attachment placeholder; expand it with body_for_sending first")]
+    UnexpandedAttachment,
+    /// The exact API key appears in the body.
+    #[error("the body contains the API key; remove it from params before copying as curl")]
+    KeyInBody,
+    /// The exact API key appears in a header that is not treated as a credential.
+    #[error("header `{name}` contains the API key; remove it before copying as curl")]
+    KeyInHeader {
+        /// The header that repeats the key.
         name: String,
     },
 }
@@ -210,9 +227,10 @@ pub(crate) fn mask_secret(value: &str) -> String {
 
 /// The header text before the key, if this header carries that key.
 ///
-/// Any secret header qualifies when its value is the key or ends with ` <key>`,
-/// so a provider key in a custom header still becomes `$KEY_ENV`. Without a
-/// match, `authorization` may hold a proxy or Basic credential and is masked.
+/// Any secret header qualifies when its value is exactly the key or
+/// `<scheme> <key>` (one space), so a provider key in a custom header still
+/// becomes `$KEY_ENV`. Other layouts (cookies, multi-token values, Basic with a
+/// base64 payload) are masked rather than risking a wrong substitution.
 fn key_header_prefix(name: &str, value: &str, key: &str) -> Option<String> {
     if key.is_empty() || !is_secret_header(name) {
         return None;
@@ -226,15 +244,12 @@ fn key_header_prefix(name: &str, value: &str, key: &str) -> Option<String> {
     }
 }
 
-/// Mask the exact key wherever it appears in the rendered body.
+/// Whether `text` repeats the key.
 ///
-/// Very short values are ignored, as in storage: replacing a one-character key
-/// would rewrite ordinary prose without protecting anything.
-fn redact_key(body: &str, key: &str) -> String {
-    if key.len() < 8 {
-        return body.to_string();
-    }
-    body.replace(key, &mask_secret(key))
+/// Very short values are ignored, matching storage's redaction rule: treating a
+/// one-character key as present everywhere would refuse nearly every command.
+fn contains_key(text: &str, key: &str) -> bool {
+    key.len() >= 8 && text.contains(key)
 }
 
 /// Whether `name` can be written as `$name` without the shell changing it.
@@ -292,12 +307,10 @@ fn expand_placeholders(
 
         // A hash is 64 ASCII bytes. Anything else is ordinary text, not a
         // placeholder, so it is copied through untouched.
-        let candidate = match after_prefix.as_bytes().get(..64) {
-            Some(bytes) if bytes.iter().all(|byte| byte.is_ascii_hexdigit()) => {
-                std::str::from_utf8(bytes).ok().map(str::to_ascii_lowercase)
-            }
-            _ => None,
-        };
+        let candidate = after_prefix
+            .get(..64)
+            .filter(|candidate| candidate.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .map(str::to_ascii_lowercase);
         let Some(sha256) = candidate else {
             expanded.push_str(ATTACHMENT_PREFIX);
             rest = after_prefix;
@@ -591,17 +604,36 @@ mod tests {
     }
 
     #[test]
-    fn curl_never_contains_the_key_even_when_the_body_does()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn curl_refuses_a_body_that_contains_the_key() {
         for key in ["sk-12345", "sk-abcd-1234", "sk-0123456789abcdef"] {
             let header = format!("Bearer {key}");
             let wire = request_with(&[("authorization", header.as_str())], json!({"param": key}));
-            let command = wire.to_curl("PROVIDER_API_KEY", key)?;
-            assert!(!command.contains(key), "the key leaked for {key:?}");
-            assert!(command.contains("$PROVIDER_API_KEY"));
-            assert!(command.contains(&mask_secret(key)));
+            match wire.to_curl("PROVIDER_API_KEY", key) {
+                Err(WireError::KeyInBody) => {}
+                other => panic!("expected the key in the body to be refused, got {other:?}"),
+            }
         }
-        Ok(())
+    }
+
+    #[test]
+    fn a_key_repeated_in_the_body_and_a_header_is_refused() {
+        let wire = request_with(
+            &[("x-request-id", "sk-12345")],
+            json!({"first": "sk-12345", "second": "sk-12345"}),
+        );
+        match wire.to_curl("PROVIDER_API_KEY", "sk-12345") {
+            Err(WireError::KeyInBody) => {}
+            other => panic!("expected the body key to be refused first, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn curl_refuses_a_non_secret_header_that_contains_the_key() {
+        let wire = request_with(&[("x-request-id", "id-sk-12345-abc")], json!({}));
+        match wire.to_curl("PROVIDER_API_KEY", "sk-12345") {
+            Err(WireError::KeyInHeader { name }) => assert_eq!(name, "x-request-id"),
+            other => panic!("expected the key in a header to be refused, got {other:?}"),
+        }
     }
 
     #[test]
@@ -609,16 +641,6 @@ mod tests {
         let wire = request_with(&[("authorization", "Bearer xsk-123y")], json!({}));
         let command = wire.to_curl("PROVIDER_API_KEY", "sk-123")?;
         assert!(!command.contains("sk-123"));
-        assert!(!command.contains("$PROVIDER_API_KEY"));
-        Ok(())
-    }
-
-    #[test]
-    fn a_non_secret_header_that_contains_the_key_is_redacted()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let wire = request_with(&[("x-request-id", "id-sk-12345-abc")], json!({}));
-        let command = wire.to_curl("PROVIDER_API_KEY", "sk-12345")?;
-        assert!(!command.contains("sk-12345"));
         assert!(!command.contains("$PROVIDER_API_KEY"));
         Ok(())
     }
@@ -646,12 +668,13 @@ mod tests {
     }
 
     #[test]
-    fn to_curl_keeps_attachment_placeholders() -> Result<(), Box<dyn std::error::Error>> {
+    fn to_curl_refuses_unexpanded_placeholders() {
         let sha256 = hash('d');
         let wire = request_with(&[], json!({"text": format!("{ATTACHMENT_PREFIX}{sha256}")}));
-        let command = wire.to_curl("SOME_KEY", "unused-key")?;
-        assert!(command.contains(&format!("{ATTACHMENT_PREFIX}{sha256}")));
-        Ok(())
+        match wire.to_curl("SOME_KEY", "unused-key") {
+            Err(WireError::UnexpandedAttachment) => {}
+            other => panic!("expected unexpanded placeholders to be refused, got {other:?}"),
+        }
     }
 
     #[test]
