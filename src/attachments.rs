@@ -126,6 +126,12 @@ pub enum AttachmentError {
         /// The path that is already occupied.
         path: PathBuf,
     },
+    /// The content-addressed name is occupied by a directory, symlink or device.
+    #[error("the attachment path `{}` is not a regular file", path.display())]
+    NotRegularFile {
+        /// The path that is already occupied.
+        path: PathBuf,
+    },
     /// The copied file could not be written.
     #[error("cannot write attachment `{}`: {source}", path.display())]
     Write {
@@ -287,12 +293,17 @@ fn sha256_hex(data: &[u8]) -> String {
 /// `rename` replaces an existing target on Unix. On Windows it fails when the
 /// target exists, so a concurrent import of the same bytes is accepted through
 /// the recovery branch below rather than treated as an error. An existing entry
-/// is only accepted when its bytes are exactly the bytes we would store.
+/// is only accepted when it is a regular file holding exactly the expected bytes.
 fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
-    match same_contents(path, data) {
-        Ok(true) => return Ok(()),
-        Ok(false) => {
+    match compare_entry(path, data) {
+        Ok(ExistingEntry::SameBytes) => return Ok(()),
+        Ok(ExistingEntry::OtherBytes) => {
             return Err(AttachmentError::Conflict {
+                path: path.to_path_buf(),
+            });
+        }
+        Ok(ExistingEntry::NotRegular) => {
+            return Err(AttachmentError::NotRegularFile {
                 path: path.to_path_buf(),
             });
         }
@@ -310,9 +321,10 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
         Ok(()) => Ok(()),
         Err(source) => {
             let _ = fs::remove_file(&temporary);
-            // The target can only appear here when a concurrent import of the
-            // same bytes won the race; its contents are identical to ours.
-            if matches!(same_contents(path, data), Ok(true)) {
+            // On Windows the rename fails instead of replacing an existing
+            // target. Only a concurrent import of the same bytes is recoverable;
+            // every other failure is a real write error.
+            if cfg!(windows) && matches!(compare_entry(path, data), Ok(ExistingEntry::SameBytes)) {
                 return Ok(());
             }
             Err(AttachmentError::Write {
@@ -323,16 +335,29 @@ fn write_once(path: &Path, data: &[u8]) -> Result<(), AttachmentError> {
     }
 }
 
-/// Whether the directory entry at `path` is a regular file with exactly `data`.
+/// What already occupies a content-addressed path.
+enum ExistingEntry {
+    /// A regular file with exactly the bytes we would store.
+    SameBytes,
+    /// A regular file with different bytes.
+    OtherBytes,
+    /// A directory, symlink or other non-regular entry.
+    NotRegular,
+}
+
+/// Compare the directory entry at `path` with `data`.
 ///
-/// `symlink_metadata` judges the entry itself, so a dangling symlink is a
-/// conflict rather than a missing file that could be replaced.
-fn same_contents(path: &Path, data: &[u8]) -> io::Result<bool> {
+/// `symlink_metadata` judges the entry itself, so a symlink is never followed.
+fn compare_entry(path: &Path, data: &[u8]) -> io::Result<ExistingEntry> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.file_type().is_file() {
-        return Ok(false);
+        return Ok(ExistingEntry::NotRegular);
     }
-    Ok(fs::read(path)? == data)
+    if fs::read(path)? == data {
+        Ok(ExistingEntry::SameBytes)
+    } else {
+        Ok(ExistingEntry::OtherBytes)
+    }
 }
 
 /// A unique sibling used while writing an attachment.
@@ -545,7 +570,7 @@ mod tests {
         };
 
         assert!(
-            matches!(error, AttachmentError::Conflict { ref path } if path == &stored),
+            matches!(error, AttachmentError::NotRegularFile { ref path } if path == &stored),
             "unexpected error: {error}"
         );
         assert!(
@@ -553,6 +578,32 @@ mod tests {
             "the import replaced the symlink"
         );
         Ok(())
+    }
+
+    #[test]
+    fn temporary_names_are_unique_and_siblings() -> Result<(), Box<dyn Error>> {
+        let path = Path::new("/tmp/attachment.png");
+
+        let first = temporary_sibling(path)?;
+        let second = temporary_sibling(path)?;
+
+        assert_ne!(first, second);
+        assert_eq!(first.parent(), path.parent());
+        assert_eq!(second.parent(), path.parent());
+        Ok(())
+    }
+
+    #[test]
+    fn a_path_without_a_file_name_is_refused() {
+        let error = match temporary_sibling(Path::new("")) {
+            Ok(path) => panic!("a path without a file name should fail: {path:?}"),
+            Err(error) => error,
+        };
+
+        assert!(
+            matches!(error, AttachmentError::Write { ref source, .. } if source.kind() == io::ErrorKind::InvalidInput),
+            "unexpected error: {error}"
+        );
     }
 
     #[test]

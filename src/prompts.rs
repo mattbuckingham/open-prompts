@@ -192,7 +192,8 @@ fn write_new(path: &Path, contents: &[u8]) -> Result<bool, PromptError> {
         .open(path)
     {
         Ok(mut file) => {
-            if let Err(source) = file.write_all(contents) {
+            let written = file.write_all(contents).and_then(|()| file.sync_all());
+            if let Err(source) = written {
                 drop(file);
                 // `create_new` proved the file did not exist, so this removes
                 // only our own partial write and never a user's prompt.
@@ -320,15 +321,22 @@ mod tests {
         assert_eq!(slug("!!!***"), "chat");
         assert_eq!(slug("日本語"), "chat");
         assert_eq!(slug(""), "chat");
+        assert_eq!(slug("../etc/passwd"), "etc-passwd");
     }
 
     #[test]
     fn long_titles_are_capped_without_a_trailing_hyphen() {
-        let slug = slug(&"word ".repeat(40));
+        let capped = slug(&"word ".repeat(40));
 
-        assert!(slug.len() <= MAX_SLUG_LENGTH, "slug was {slug:?}");
-        assert!(!slug.ends_with('-'), "slug was {slug:?}");
-        assert!(!slug.is_empty());
+        assert!(capped.len() <= MAX_SLUG_LENGTH, "slug was {capped:?}");
+        assert!(!capped.ends_with('-'), "slug was {capped:?}");
+        assert!(!capped.is_empty());
+
+        // The separator after 47 characters falls exactly on the cap, so the
+        // trailing hyphen must be removed after truncation.
+        let capped_after_separator = slug(&format!("{} extra", "a".repeat(47)));
+        assert_eq!(capped_after_separator, "a".repeat(47));
+        assert!(!capped_after_separator.ends_with('-'));
     }
 
     #[test]
