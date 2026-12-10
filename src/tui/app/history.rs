@@ -192,17 +192,18 @@ impl App {
 
     /// Copy the selected message's text.
     pub(super) fn copy_selected_message(&mut self) -> Vec<Effect> {
-        let Some(message) = self.selected_message() else {
-            self.set_status("Select a message first".to_string());
-            return Vec::new();
+        let text = {
+            let Some(message) = self.selected_message() else {
+                self.set_status("Select a message first".to_string());
+                return Vec::new();
+            };
+            if message.content.is_empty() {
+                self.set_status("That message is empty".to_string());
+                return Vec::new();
+            }
+            message.content.clone()
         };
-        if message.content.is_empty() {
-            self.set_status("That message is empty".to_string());
-            return Vec::new();
-        }
-        vec![Effect::CopyToClipboard {
-            text: message.content.clone(),
-        }]
+        vec![Effect::CopyToClipboard { text }]
     }
 
     /// Open the exchange log at the selected reply's exchange.
