@@ -18,6 +18,7 @@ pub struct Paths {
     #[allow(dead_code)] // Read by storage (T3); remove the allow then.
     pub data_dir: PathBuf,
     /// State directory for data that is useful between runs but never precious.
+    /// On Windows this is the same path as `data_dir`.
     #[allow(dead_code)] // Read by the TUI (T12); remove the allow then.
     pub state_dir: PathBuf,
     /// `OPEN_PROMPTS_CONFIG` when it is set and non-empty.

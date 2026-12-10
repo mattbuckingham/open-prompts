@@ -93,7 +93,7 @@ impl fmt::Debug for ProviderConfig {
             .field("base_url", &self.base_url)
             .field("default_model", &self.default_model)
             .field("models", &self.models)
-            .field("default_params", &self.default_params)
+            .field("default_params", &masked_params(&self.default_params))
             .field("headers", &masked_headers(&self.headers))
             .field("system_role", &self.system_role)
             .field("local", &self.local)
@@ -108,6 +108,17 @@ impl fmt::Debug for ProviderConfig {
 /// print in a diagnostic dump.
 fn masked_headers(headers: &BTreeMap<String, String>) -> BTreeMap<String, &'static str> {
     headers
+        .keys()
+        .map(|name| (name.clone(), "<masked>"))
+        .collect()
+}
+
+/// A `Debug` view of default params with every value redacted.
+///
+/// Params are user-supplied body fields, and a compatible server may accept a
+/// token there, so no value is safe to print either.
+fn masked_params(params: &Map<String, Value>) -> BTreeMap<String, &'static str> {
+    params
         .keys()
         .map(|name| (name.clone(), "<masked>"))
         .collect()
@@ -763,21 +774,17 @@ default_target = "anthropic:claude-opus-5-5"
 # theme = "dark"
 
 [providers.anthropic]
-type = "anthropic"
 api_key_env = "ANTHROPIC_API_KEY"
 default_params = { max_tokens = 16000 }
 
 [providers.openai]
-type = "openai"
 api_key_env = "OPENAI_API_KEY"
 system_role = "developer"
 
 [providers.gemini]
-type = "gemini"
 api_key_env = "GEMINI_API_KEY"
 
 [providers.ollama]
-type = "openai"
 base_url = "http://localhost:11434/v1"
 local = true
 default_model = "llama3.3"
@@ -1178,6 +1185,7 @@ api_key_env = "MY_ANTHROPIC_KEY"
         let text = r#"
 [providers.anthropic]
 api_key = "test-secret-value"
+default_params = { token = "test-param-secret" }
 
 [providers.anthropic.headers]
 authorization = "Bearer test-header-secret"
@@ -1193,6 +1201,10 @@ x-mode = "fast"
         assert!(
             !debug.contains("test-header-secret"),
             "leaked a header value: {debug}"
+        );
+        assert!(
+            !debug.contains("test-param-secret"),
+            "leaked a param value: {debug}"
         );
         assert!(
             debug.contains("<masked>"),
