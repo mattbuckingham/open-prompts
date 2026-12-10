@@ -227,6 +227,7 @@ it covers is deliberately removed, and the PR lists each deleted test with the r
 ### [x] T21. Images in the TUI
 - Ctrl+A path input with completion, bracketed-paste path detection, chips with remove, size
   warning, `o` opens an image, images restored when editing a user message.
+  (`o` and the restore were deferred in PR #32 and moved to T25.)
 - **Tests:** attach → send → native image block in the request; remove chip; F9.4.
 
 ## Milestone 5 — Polish and release
@@ -293,7 +294,8 @@ the rewound replacement is saved **without** its images and nothing tells the us
   (`storage/messages/positions.rs`) and `append_message` / `append_message_with_attachments`
   (`storage/messages/writes.rs`) each become one function taking `&[(Attachment, String)]`
   (callers without images pass `&[]`).
-- **Long functions:** bring these under ~50 lines: `tui/screens/attach_path.rs:164` (71),
+- **Long functions:** re-run `clippy::too_many_lines` (threshold 50) after T25, since this
+  list will drift. At review time it named: `tui/screens/attach_path.rs:164` (71),
   `tui/app/input.rs` `handle_screen_key` (58) and `apply_outcome` (51),
   `tui/app/send.rs:37` (56), `tui/screens/model_picker.rs:178` (56),
   `tui/markdown/render.rs:117` (55), `tui/screens/palette.rs:95` (54),

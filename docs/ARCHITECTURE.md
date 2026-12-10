@@ -400,7 +400,7 @@ modal screen stack, the prompt `TextArea`, pending attachments, `Generations`, s
 messages. `App::update` maps keys through `keymap` to an `Action`, then each `Action` to
 state changes and `Effect`s. Today they are `Send`, `ListModels { provider }`,
 `ExportChat { chat_id }`, `EditPrompt`, `EditPromptFile { path }` and `Quit`; later tasks add
-`CopyToClipboard(text)` (T20) and `OpenImage(path)` (T21). Stopping a stream needs no effect:
+`CopyToClipboard(text)` (T20) and `OpenImage(path)` (T25). Stopping a stream needs no effect:
 `update` cancels the chat's `Generation` token directly. This keeps every
 behaviour testable without a terminal.
 
