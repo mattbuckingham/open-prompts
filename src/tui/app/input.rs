@@ -15,6 +15,7 @@ use super::super::effects::Effect;
 use super::super::keymap;
 use super::super::screens::confirm::{ConfirmEvent, ConfirmKind};
 use super::super::screens::model_picker::{ModelPicker, PickerEvent, PickerPurpose};
+use super::super::screens::params_editor::{ParamsEdits, ParamsEvent};
 use super::super::screens::text_input::{TextEvent, TextPurpose};
 use super::{App, Focus, NON_CONVERSATION_ROWS, Screen};
 
@@ -33,6 +34,8 @@ enum ScreenOutcome {
     Text(TextPurpose, String),
     /// Perform a confirmed destructive action.
     Confirmed(ConfirmKind),
+    /// Save the params editor's validated contents.
+    Params(ParamsEdits),
 }
 
 impl App {
@@ -207,6 +210,11 @@ impl App {
                 Some(ConfirmEvent::Cancel) => ScreenOutcome::Close,
                 Some(ConfirmEvent::Confirmed) => ScreenOutcome::Confirmed(confirm.kind()),
             },
+            Screen::Params(editor) => match editor.handle_key(key) {
+                None => ScreenOutcome::Keep,
+                Some(ParamsEvent::Cancel) => ScreenOutcome::Close,
+                Some(ParamsEvent::Save(edits)) => ScreenOutcome::Params(edits),
+            },
         };
 
         match outcome {
@@ -215,6 +223,7 @@ impl App {
             ScreenOutcome::Target(purpose, target) => self.choose_target(purpose, &target),
             ScreenOutcome::Text(purpose, value) => self.apply_text(purpose, &value),
             ScreenOutcome::Confirmed(kind) => self.confirm_action(kind),
+            ScreenOutcome::Params(edits) => self.save_params(edits),
         }
         self.needs_redraw = true;
     }
@@ -315,6 +324,10 @@ impl App {
                 Vec::new()
             }
             Action::EditPrompt => vec![Effect::EditPrompt],
+            Action::EditParams => {
+                self.open_params_editor();
+                Vec::new()
+            }
             Action::EditPromptFile => self.edit_prompt_file(),
             Action::ChoosePromptFile => {
                 self.open_prompt_file_dialog();

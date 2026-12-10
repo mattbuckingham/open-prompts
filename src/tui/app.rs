@@ -2,8 +2,8 @@
 //!
 //! The state lives here; input handling is in `input`, chat-list commands in
 //! `chat_list`, target changes in `target`, prompt-file changes in
-//! `prompt_file` and exports in `export`. `update` never performs HTTP, and the
-//! app's one `Store` is used only on the UI loop.
+//! `prompt_file`, params changes in `params` and exports in `export`. `update`
+//! never performs HTTP, and the app's one `Store` is used only on the UI loop.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -20,11 +20,13 @@ use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Store};
 
 use super::screens::confirm::Confirm;
 use super::screens::model_picker::ModelPicker;
+use super::screens::params_editor::ParamsEditor;
 use super::screens::text_input::TextInput;
 
 mod chat_list;
 pub(crate) mod export;
 mod input;
+mod params;
 mod prompt_file;
 mod send;
 mod target;
@@ -69,6 +71,10 @@ pub(crate) enum Screen {
     Text(TextInput),
     /// Destructive-action confirmation.
     Confirm(Confirm),
+    /// Params and extra-headers editor for the open chat.
+    ///
+    /// Boxed because its text area is much larger than the other screens.
+    Params(Box<ParamsEditor>),
 }
 
 /// Rows outside the conversation's inner area: header, attachment chips,

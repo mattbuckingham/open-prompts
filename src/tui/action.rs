@@ -48,6 +48,8 @@ pub(crate) enum Action {
     StopSend,
     /// Edit the prompt in the external editor.
     EditPrompt,
+    /// Edit the open chat's params and extra headers as JSON.
+    EditParams,
     /// Edit the open chat's system prompt file in the external editor.
     EditPromptFile,
     /// Point the open chat at another existing system prompt file.

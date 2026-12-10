@@ -42,6 +42,9 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('e' | 'E') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::EditPromptFile)
         }
+        KeyCode::Char('t' | 'T') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            Some(Action::EditParams)
+        }
         KeyCode::Char('p' | 'P') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::TogglePin)
         }
@@ -315,6 +318,24 @@ mod tests {
                 Focus::Prompt
             ),
             Some(Action::EditPromptFile)
+        );
+    }
+
+    #[test]
+    fn ctrl_t_edits_the_chat_params() {
+        for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
+            assert_eq!(
+                mapped(KeyCode::Char('t'), KeyModifiers::CONTROL, focus),
+                Some(Action::EditParams)
+            );
+        }
+        assert_eq!(
+            mapped(
+                KeyCode::Char('T'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                Focus::Prompt
+            ),
+            Some(Action::EditParams)
         );
     }
 
