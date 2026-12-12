@@ -85,7 +85,8 @@ open-prompts                          # open the app
 ```
 
 No config file is needed: every provider has built-in defaults. In the app, press **Ctrl+N**
-for a new chat, pick a model, type, and press **Enter**. **F1** shows every key.
+for a new chat and pick a model, press **Tab** to move to the prompt box, then type and press
+**Enter**. **F1** shows every key.
 
 To customise providers and defaults, write a starter config:
 
