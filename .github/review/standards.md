@@ -49,7 +49,7 @@ Each item needs the evidence described under "How to review".
 
 - Code that is hard to read: clever generics, trait gymnastics, macros where a function would do, or long functions (AGENTS.md aims for files under ~400 lines and functions under ~50). Readability is a requirement for this project. Name the structure that hurts, not a preference.
 - Added code that is clearly more complex than the task needs, such as defensive branches for inputs the spec rules out. Simpler code that meets the checks wins.
-- Missing doc comments on public items or modules.
+- A file with no `//!` line, or a comment the diff makes wrong (quote the comment and the code it contradicts). Don't ask for doc comments on items whose name and signature already say what they do: AGENTS.md makes `///` optional and asks for comments only where names and types can't say it.
 - Missing tests for edge cases the task or spec lists (streaming errors, cancelled requests, malformed responses). An edge case neither one asks for is a follow-up, not a finding.
 - Duplication of existing code (point to the existing function).
 - Blocking work on the UI thread.
@@ -59,7 +59,7 @@ Each item needs the evidence described under "How to review".
 At most 3 per review, never blocking, and only on lines this PR changed.
 
 - Small readability polish that would make the next reader's life easier.
-- Comments that restate the code instead of explaining why.
+- Comments the PR adds that restate the code (the item's name or type, or the next line) instead of explaining why. Deleting such comments is never a finding.
 - Stale TODOs or leftover debug output.
 
 ## Output
