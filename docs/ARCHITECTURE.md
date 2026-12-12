@@ -82,8 +82,11 @@ src/
                        sequences, screen snapshots with cursor/focus/status (T27a)
     clipboard.rs       OSC 52 copy
     markdown/          mod.rs, render.rs (pulldown-cmark → ratatui Text), wrap.rs
-    highlight.rs       lazy syntect (OnceLock) for fenced code blocks
-    theme.rs           dark and light colour themes, chosen from `Settings::theme`
+    highlight.rs       lazy syntect (OnceLock) for fenced code blocks; one syntect theme
+                       per app theme (bundled, or vendored from themes/, T33)
+    theme.rs           Theme enum + one const Palette per theme (dark, light,
+                       gruvbox-dark, catppuccin-mocha, solarized-light), from `Settings::theme`
+    themes/            vendored .tmTheme files (MIT, notice in each file), include_bytes!
     view/
       mod.rs           layout() -> PaneAreas (shared with mouse hit-testing), draw()
       sidebar.rs  header.rs  conversation.rs  prompt.rs  attachments.rs  footer.rs
@@ -136,7 +139,7 @@ pub struct Settings {
     pub preview_before_send: bool,             // false
     pub log_bodies: bool,                      // true
     pub image_warn_bytes: u64,                 // 5_000_000
-    pub theme: String,                         // "dark" | "light"
+    pub theme: String,                         // "dark" | "light" | "gruvbox-dark" | … (F10)
 }
 ```
 

@@ -38,6 +38,11 @@ can run in parallel; each still starts from the latest `main`.
   tasks**: it starts once T26, T29 and T31 have merged. It changes input routing and focus
   (T29), adds a handler beside the key handlers T26 reshapes, and adds clicks for the
   thinking key from T31.
+- **Themes:** T33 needs T28 (it extends T28's light syntect fix) and T27a (its tests are
+  scenarios). It touches `tui/theme.rs`, `tui/highlight.rs`, `tui/markdown/render.rs`, the
+  config sample and `Cargo.toml`, so it can run alongside T29–T32. If another open task adds a
+  colour to `tui/theme.rs` (T29's focused border, for example), whichever merges second adds
+  that colour to every palette.
 
 ---
 
@@ -638,6 +643,94 @@ reachable only by mouse. Check file names against `main` first: T26 and T28–T3
 - **Checks:** CI checks pass. No `unsafe`, no new crate (crossterm already has the mouse
   events). Every mouse path ends in a method the keyboard path also calls; the PR says which
   scenario covers which bullet of F10 "Mouse".
+
+## Themes
+
+### [ ] T33. More colour themes: Gruvbox Dark, Catppuccin Mocha, Solarized Light (F1, F10)
+Today `tui/theme.rs` has two themes, `dark` and `light`, each colour a `match` arm, and an
+unknown `theme` value silently falls back to dark. Code blocks use one syntect theme
+(`tui/highlight.rs`; T28 makes it follow dark/light), and the Markdown renderer
+(`tui/markdown/render.rs`) uses the terminal's named ANSI colours (`Color::Cyan`, `Yellow`,
+`Blue`, `DarkGray`, `White`) for headings, inline code, links and quotes, so those ignore the
+theme (an H4 in `Color::White` is unreadable on the light theme). Add three themes from
+PRODUCT_SPEC F10 "Themes", give every theme its own code-block colours, and move the Markdown
+colours into the theme. Check file names against `main` first: T26 and T28–T31 move code.
+
+- **One palette per theme** (`tui/theme.rs`). Replace the per-colour `match` arms with a plain
+  `struct Palette` of `Color` fields (background, foreground, muted, accent, error, warning,
+  success, heading, inline_code, link, quote) and one `const` palette per theme;
+  `Theme::palette(self) -> &'static Palette` is the only `match`. Keep the existing style
+  methods (`base`, `muted`, `accent`, …) and add `heading`, `inline_code`, `link` and `quote`.
+  Keep `dark` and `light` looking as they do today (their T22 snapshots change only where the
+  Markdown colours move into the theme). New variants and colours:
+
+  | Setting | Variant | Background | Foreground | Muted | Accent | Error | Warning | Success |
+  |---|---|---|---|---|---|---|---|---|
+  | `gruvbox-dark` | `GruvboxDark` | `#282828` bg0 | `#ebdbb2` fg1 | `#a89984` fg4 | `#83a598` blue | `#fb4934` red | `#fabd2f` yellow | `#b8bb26` green |
+  | `catppuccin-mocha` | `CatppuccinMocha` | `#1e1e2e` base | `#cdd6f4` text | `#9399b2` overlay2 | `#89b4fa` blue | `#f38ba8` red | `#f9e2af` yellow | `#a6e3a1` green |
+  | `solarized-light` | `SolarizedLight` | `#fdf6e3` base3 | `#586e75` base01 | `#657b83` base00 | `#268bd2` blue | `#dc322f` red | `#cb4b16` orange | `#859900` green |
+
+  Markdown colours, from the same palettes: headings H1/H2/H3 use accent, success and warning
+  (as today's cyan, green, yellow), H4+ use the foreground; inline code uses warning for
+  `dark`/`light` (today's yellow) and Gruvbox orange `#fe8019`, Catppuccin peach `#fab387`,
+  Solarized yellow `#b58900` for the new ones; links use accent; quotes and rules use muted.
+  Solarized Light deliberately uses base01/base00 for text and hints rather than the canonical
+  base00/base1, because base1 on base3 is too faint for hints (contrast 2.5:1).
+- **Choosing a theme** (`Theme::from_setting`, `tui/app.rs`). Accept the five names, trimmed
+  and case-insensitive. An unknown name falls back to `dark` and sets the startup status to
+  `Unknown theme "<value>"; using dark. Themes: dark, light, gruvbox-dark, catppuccin-mocha,
+  solarized-light` (if T31's first-run notice also applies, show both: join them, or show the
+  notice first, whichever the status line can hold). Add `Theme::ALL` and `Theme::name(self)`
+  and build that list from them, so a new theme can't be left out. The config loader still
+  stores the string (no config error: a typo in a colour name shouldn't stop the app). Update
+  the commented line in `config/sample.rs` to list the names.
+- **Code-block themes** (`tui/highlight.rs`). Load every syntect theme the app needs in the
+  one background load, and pick by app theme at highlight time (`highlight_code(language,
+  code, theme)` or whatever seam T28 added). Mapping:
+
+  | App theme | syntect theme | Source |
+  |---|---|---|
+  | `dark` | `base16-ocean.dark` | bundled |
+  | `light` | whatever T28 chose | bundled |
+  | `gruvbox-dark` | `gruvbox` | vendored `src/tui/themes/gruvbox-dark.tmTheme`, from [peaceant/gruvbox](https://github.com/peaceant/gruvbox) `gruvbox.tmTheme` (MIT) |
+  | `catppuccin-mocha` | `Catppuccin Mocha` | vendored `src/tui/themes/catppuccin-mocha.tmTheme`, from [catppuccin/bat](https://github.com/catppuccin/bat) `themes/Catppuccin Mocha.tmTheme` (MIT) |
+  | `solarized-light` | `Solarized (light)` | bundled |
+
+  Vendored files are embedded with `include_bytes!` and parsed with
+  `ThemeSet::load_from_reader`, which needs syntect's **`plist-load`** feature. That adds the
+  `plist` and `quick-xml` crates (and `time-macros`; `time` is already in the tree), so per
+  AGENTS.md it needs Bucky's OK: **don't start this task until this bullet says it was given.**
+  Put each upstream MIT licence and the upstream commit it was copied from in an XML comment at
+  the top of its `.tmTheme`, so the embedded copy carries its notice; change nothing else in
+  the files. Parsing stays on the background thread, off the startup path. If a vendored file
+  fails to parse, fall back to `base16-ocean.dark` rather than panic, and test that both parse
+  so that never ships. The Gruvbox file's default foreground has an alpha channel
+  (`#fdf4c1aa`): in `style_for`, blend a colour whose alpha is below 255 over the app
+  background (one small function, per channel `fg * a + bg * (1 - a)`), instead of dropping
+  the alpha as today.
+- **Help** (F1) shows the current theme's name and the setting that changes it, on one line.
+- **Scenario harness** (`tui/scenario.rs`, extends T27a): a way to start with a given theme.
+  If `Scenario::with_settings` exists (T32), use it; otherwise add it as the smallest seam
+  that edits `Config::settings` before `App` is built.
+- **Tests:**
+  - one scenario per theme (all five) with the same chat: a reply holding an H1, an H2, an H4,
+    a paragraph with inline code and a link, a quote, a fenced Rust block, a pinned chat in the
+    list, a selected message and an error reply. Snapshot the screen text once and, per theme,
+    the cell-colour summary (reuse `style_summary` from `tui/view/mod.rs`, moved where the
+    scenario tests can call it). Assert with `cell_style` that a code keyword's colour differs
+    between every pair of themes and that the code block's background is the theme's;
+  - contrast: a unit test computes the WCAG contrast ratio (one small function, no crate) of
+    every palette colour against its theme background, and asserts foreground ≥ 4.5 and every
+    other colour ≥ 3.0, for all of `Theme::ALL`;
+  - `from_setting`: each name, ` Gruvbox-Dark ` (trim and case), and an unknown name → dark;
+    the unknown-name status lists every theme in `Theme::ALL`;
+  - both vendored `.tmTheme` files parse and their names match the table;
+  - `style_for` blends a half-transparent colour over the background.
+- **tmux smoke test** (`tests/tmux.rs`): start with `theme = "gruvbox-dark"`, capture with
+  `capture-pane -e`, and check the background escape is `48;2;40;40;40` (`#282828`).
+- **Checks:** CI checks pass. `cargo tree -i plist` shows it only under `syntect`. No crate
+  besides what `plist-load` brings. After merge, the README's settings line and feature table
+  list the new themes (a `docs/` change).
 
 ---
 
