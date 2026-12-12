@@ -595,8 +595,9 @@ reachable only by mouse. Check file names against `main` first: T26 and T28–T3
   - while a pop-up is open, mouse events go only to it: the wheel scrolls it (request
     preview, exchange log, help, params editor, palette, picker lists), a click on a list row
     highlights it, and a click on the row that is already highlighted chooses it (same as
-    Enter). Clicks outside the pop-up and clicks in confirm dialogs do nothing (no click
-    dismisses or confirms anything, so a stray click can't lose an edit or delete a chat).
+    Enter, so choosing a palette or picker row closes the pop-up as Enter does). Clicks outside
+    the pop-up and clicks in confirm dialogs do nothing: no click confirms a dialog or
+    dismisses a pop-up, so a stray click can't lose an edit or delete a chat.
   Add a `handle_mouse` method beside `handle_key` on the screens that take it; screens that
   don't use the mouse need no change.
 - **Help** (F1): add a short "Mouse" section, including "hold Shift (Option on macOS

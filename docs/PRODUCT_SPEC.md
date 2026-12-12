@@ -270,7 +270,8 @@ marked *(manual)*.
   - Click in the prompt to put the cursor there. Click an attachment chip to select it.
   - The scroll wheel scrolls the pane or pop-up under the pointer without moving focus.
   - In a pop-up list (palette, model picker, exchange log), click a row to highlight it and
-    click it again to choose it. Clicks never confirm a dialog or close a pop-up.
+    click it again to choose it (same as Enter, which may close the pop-up). Clicks never
+    confirm a dialog, and a click outside a pop-up never closes it.
   - Mouse capture hides the terminal's own text selection; most terminals still select text
     with Shift (Option on macOS) held. `mouse = false` turns capture off. The terminal's mouse
     mode is switched off on exit, on a crash, and while `$EDITOR` runs.
