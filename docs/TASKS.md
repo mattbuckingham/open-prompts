@@ -34,6 +34,10 @@ can run in parallel; each still starts from the latest `main`.
   `tui/view/` and `tui/app/` files as T28, so it starts once T28 has merged. T30 touches only
   `cli/` and `wire.rs`, so it can run alongside T28 and T29 once T27a has merged. T31 starts
   once T29 has merged. **T26 waits for T28 and T29** (all three reshape the same TUI code).
+- **Mouse support:** T32 needs T27a (its tests are scenarios) and goes **last among the TUI
+  tasks**: it starts once T26, T29 and T31 have merged. It changes input routing and focus
+  (T29), adds a handler beside the key handlers T26 reshapes, and adds clicks for the
+  thinking key from T31.
 
 ---
 
@@ -548,6 +552,91 @@ work today, so later fixes can't break them.
   shows with no keys and the built-in Ollama; the copy status text; F5.4: a provider switch with
   differing params opens the dialog, `r` sets the new defaults, `k` keeps the params, Esc keeps
   the old target, and a model-only switch opens no dialog.
+
+
+## Mouse support
+
+### [ ] T32. Mouse: click to focus and select, wheel to scroll (F10.4–F10.7)
+Today `App::update` (`tui/app/input.rs`) ignores every `Event::Mouse` and `tui/mod.rs` never
+enables mouse capture. Add the mouse actions in PRODUCT_SPEC F10 ("Mouse"). Every mouse action
+does something the keyboard can already do, through the same code path; no new behaviour is
+reachable only by mouse. Check file names against `main` first: T26 and T28–T31 move code.
+
+- **Setting.** Add `mouse` to `[settings]` (bool, default `true`) in `config/`, with a
+  commented line in the starter config (`config/sample.rs`) that says what turning it off is
+  for (the terminal's own text selection without holding Shift).
+- **Terminal modes** (`tui/mod.rs`). When `mouse` is on, enable `EnableMouseCapture` in
+  `enable_terminal_modes` with its own restore flag (like `BRACKETED_PASTE`), and disable it
+  in `restore_modes`, on panic, and in `editor.rs` while `$EDITOR` runs (re-enable after). A
+  terminal left in mouse mode prints escape codes into the shell on every click, so the
+  restore paths matter more than the clicks.
+- **Where things are.** Hit-testing needs the same rectangles `view::draw` uses. Move the
+  layout into one function, `view::layout(area, &App) -> PaneAreas` (a plain struct of
+  `Rect`s: header, sidebar (`Option`), conversation, chips, prompt, footer), and use it in
+  both `draw` and the mouse handler, so the two can't disagree. `App` already records the
+  terminal height on `Event::Resize`; record the width too. For the rows inside a pane, have
+  the views record what they drew the same way `conversation.rs` records
+  `max_scroll_back` (a `Cell`/`RefCell` on `App`): the conversation records the first line of
+  each message after scrolling, the sidebar records its list offset, and the chips record each
+  chip's columns. No hit-testing from guessed sizes.
+- **Mouse handler** (`tui/app/mouse.rs`, called from `update` for `Event::Mouse`). Act on
+  `Down(Left)`, `ScrollUp` and `ScrollDown`; ignore drags, releases, moves, right and middle
+  buttons. Map each to an existing `Action` or method where one exists:
+  - click in a pane focuses it (sidebar, conversation, chips, prompt);
+  - click on a chat in the list opens it (same as Enter there); click on the search line
+    starts search (same as Ctrl+F);
+  - click on a message in the conversation selects it (same as Ctrl+Up/Down, so `e r d y l o t`
+    then act on it); click on a reply's "Thinking · N lines" line toggles it (same as **t**);
+  - click in the prompt focuses it and moves the cursor to the clicked cell, clamped to the
+    text (ratatui-textarea's `move_cursor(CursorMove::Jump(row, col))`, allowing for the
+    box's border and the textarea's own scroll); click on a chip selects it;
+  - the wheel scrolls the pane **under the pointer** by 3 lines (chat list: 3 rows) and does
+    **not** move focus or the selected message;
+  - while a pop-up is open, mouse events go only to it: the wheel scrolls it (request
+    preview, exchange log, help, params editor, palette, picker lists), a click on a list row
+    highlights it, and a click on the row that is already highlighted chooses it (same as
+    Enter). Clicks outside the pop-up and clicks in confirm dialogs do nothing (no click
+    dismisses or confirms anything, so a stray click can't lose an edit or delete a chat).
+  Add a `handle_mouse` method beside `handle_key` on the screens that take it; screens that
+  don't use the mouse need no change.
+- **Help** (F1): add a short "Mouse" section, including "hold Shift (Option on macOS
+  terminals) to select text with the terminal" and the `mouse = false` setting.
+- **Scenario harness** (`tui/scenario.rs`, extends T27a): `click(col, row)` (sends `Down(Left)`
+  then `Up(Left)`), `wheel_up(col, row)` and `wheel_down(col, row)`, each fed through
+  `App::update` and followed by a draw, like `keys`. Add `click_text("Second chat")`, which
+  finds the text on the current screen and clicks its first cell (panics with the screen if
+  it isn't there), so tests don't hard-code coordinates that change with the layout. Use
+  `Scenario::with_settings` (or the smallest seam that sets `mouse = false`) for the
+  disabled case.
+- **Scenario tests** (`src/tui/scenario/tests.rs`, snapshots with the cursor/focus/status
+  lines):
+  - clicking each pane moves `focus:` to it, and the focused border follows (T29);
+  - clicking the second chat in the list opens it; clicking the search line starts search;
+  - clicking a message selects it, then **e** edits that message (the effect is recorded);
+  - clicking the middle of the second line of a multi-line prompt puts the cursor there, and
+    typing inserts at that point; a click past the end of a line puts it at the line's end;
+  - the wheel over the conversation scrolls it while focus stays on the prompt, and the wheel
+    over the chat list scrolls the list without opening a chat;
+  - wheel over a long request preview scrolls it; a click on a palette row highlights it and
+    a second click runs it; a click outside a pop-up and a click in a confirm dialog change
+    nothing (the screen snapshot is unchanged);
+  - with `mouse = false`, `App::update` still ignores mouse events (a click changes nothing);
+  - one at 80×24 with the sidebar hidden (F10.2): clicks land on the right panes.
+  Plus unit tests for `view::layout` (sidebar shown and hidden) and the prompt click-to-cursor
+  arithmetic with a scrolled textarea.
+- **tmux smoke tests** (`tests/tmux.rs`, extends T27a). tmux passes escape sequences typed with
+  `send-keys -l` to the app, and reports the pane's mouse modes as format variables, so:
+  - after startup, `tmux display -p -t <pane> '#{mouse_sgr_flag}'` prints `1`; after Ctrl+Q
+    exits it prints `0` (capture restored); with `mouse = false` in the config it prints `0`;
+  - send an SGR click on the second chat in the list (`send-keys -l $'\e[<0;COL;ROWM'` then
+    `$'\e[<0;COL;ROWm'`, 1-based, coordinates found from `capture-pane`) and see its title in
+    the header; send SGR wheel-ups (`\e[<64;…M`) over the conversation of a long chat and see
+    earlier text appear;
+  - with `EDITOR` set to the T28 script, press F4: `#{mouse_sgr_flag}` is `0` while the editor
+    runs (the script can wait on a file the test creates) and `1` again after.
+- **Checks:** CI checks pass. No `unsafe`, no new crate (crossterm already has the mouse
+  events). Every mouse path ends in a method the keyboard path also calls; the PR says which
+  scenario covers which bullet of F10 "Mouse".
 
 ---
 
