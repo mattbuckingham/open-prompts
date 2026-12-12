@@ -77,6 +77,8 @@ src/
     keymap.rs          key → Action per focus/screen
     effects.rs         Effect enum and perform(): send, list models, export, editor
     editor.rs          suspend terminal, run $VISUAL/$EDITOR, resume
+    scenario.rs        #[cfg(test)] scenario harness: App + TestBackend + wiremock, key
+                       sequences, screen snapshots with cursor/focus/status (T27a)
     clipboard.rs       OSC 52 copy
     markdown/          mod.rs, render.rs (pulldown-cmark → ratatui Text), wrap.rs
     highlight.rs       lazy syntect (OnceLock) for fenced code blocks
@@ -96,6 +98,7 @@ tests/
   cli.rs               runs the built binary against wiremock (F11)
   live.rs              #[ignore] live provider tests (T24)
   startup.rs           `--bench-startup` and the first-frame budget (T23)
+  tmux.rs              #[ignore] real-terminal smoke tests in tmux against wiremock (T27a)
 ```
 
 Unit tests live next to the code: in `#[cfg(test)] mod tests` for a small file, or in a
@@ -435,6 +438,14 @@ by substring as you type. Adding an `Action` variant without a palette entry is 
   and feed its `AppEvent`s into `update()`.
 - **Rendering:** `ratatui::backend::TestBackend` at 120×40 and 80×24, snapshot the buffer with
   `insta::assert_snapshot!`.
+- **Scenarios** (`tui/scenario.rs`, T27a): the real `App` on a `TestBackend`, with wiremock as
+  every provider, driven by key sequences (`keys("ctrl+n enter")`, `type_text`), then snapshot
+  `screen()`: the buffer plus the cursor position, the focused pane and the status line. Use
+  this for anything a user does in more than one key press. **A TUI bug fix comes with a
+  scenario that fails before the fix.**
+- **Real terminal** (`tests/tmux.rs`, `#[ignore]`, Linux, needs tmux): the built binary in a
+  detached tmux session against wiremock, for what a `TestBackend` can't show (startup and
+  restore, suspending for `$EDITOR`). Run with `cargo test --test tmux -- --ignored`.
 - **Live tests:** `tests/live.rs` with `#[ignore]`, run by the user with
   `OPEN_PROMPTS_LIVE=1 cargo test -- --ignored`: one text request and one image request per
   provider. Use the output to refresh SSE fixtures if formats change.
