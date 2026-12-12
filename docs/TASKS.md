@@ -447,18 +447,18 @@ still there before changing it. Every fix needs a test (a `TestBackend` snapshot
   `-p '{"max_tokens":5}'` overrides it; `log --exchange` output has no `Some(`; bearer
   masking keeps the scheme; curl output contains `-N`.
 
-### [ ] T31. Chat behaviour (F2, F3, F5, F10)
+### [ ] T31. Chat behaviour (F2, F3.7, F5.4, F10.3)
 - **New chats are never auto-titled** in the TUI (F2): they stay "New chat". After the first
   user message is saved, set the title from it (≤ 48 characters, cut at a word, "…"), unless
   the user has renamed the chat. `ask` has its own `title_for` (`cli/ask.rs`, 60 characters, no
   word cut): move one function to a shared place and use it for both.
 - **Thinking can't be expanded** (`tui/view/conversation.rs`, "Thinking · N lines (collapsed)"):
-  no key shows the text. Add a key on the selected reply (for example `t`, listed in help and the
-  palette) that expands and collapses it; raw view (Ctrl+R) shows it expanded.
+  no key shows the text. Add **t** on the selected reply (F3, AC F3.7; listed in help and
+  the palette) that expands and collapses it; raw view (Ctrl+R) shows it expanded.
 - **No first-run notice by default** (`tui/app/target.rs`, `no_provider_notice`, and
   `App::new`): the built-in `ollama` is `local = true`, so it always counts as configured and
   the notice never appears, even with no keys and no Ollama running. Show the notice when no
-  non-local provider has a key, and say Ollama is assumed at its base URL.
+  non-local provider has a key, and say Ollama is assumed at its base URL (F10, AC F10.3).
 - **"Copied to the clipboard" is shown even when nothing reached it** (`tui/clipboard.rs` uses
   OSC 52 only, which many terminals and tmux's default ignore). Say "Sent to the terminal
   clipboard (OSC 52)" and mention in help that the terminal must allow OSC 52.

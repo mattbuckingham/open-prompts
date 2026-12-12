@@ -86,7 +86,8 @@ marked *(manual)*.
 - Replies stream token by token and render as Markdown with highlighted code blocks.
   **Ctrl+R** toggles raw (unrendered) view of the conversation.
 - Thinking/reasoning text returned by a provider (e.g. Anthropic `thinking` with summarized
-  display) is shown in a collapsed "Thinking" section above the reply.
+  display) is shown in a collapsed "Thinking" section above the reply. **t** on a selected
+  reply expands or collapses it; the raw view (Ctrl+R) shows it expanded.
 - **Esc** stops the current chat's stream; the partial reply is kept and marked stopped.
 - Errors (HTTP status + the provider's error body verbatim, or the network error) appear
   inline as an error reply, are saved with the error flag, and never crash the app.
@@ -100,6 +101,7 @@ marked *(manual)*.
 - F3.4 Esc mid-stream saves the partial text with `stopped` status.
 - F3.5 An HTTP 400 produces a saved error reply whose text includes the status and body.
 - F3.6 A failed request is not retried (the mock HTTP server receives exactly one request).
+- F3.7 **t** on a reply with thinking text shows the full text; **t** again collapses it.
 
 ### F4. System prompt files
 
@@ -244,7 +246,7 @@ marked *(manual)*.
 | Ctrl+A | Attach image |
 | Esc | Stop streaming (or leave edit mode / focus prompt) |
 | Ctrl+Up / Ctrl+Down | Select previous / next message |
-| e · r · d · y · l · o | Edit · regenerate · delete · copy · open log · open image (on the selected message) |
+| e · r · d · y · l · o · t | Edit · regenerate · delete · copy · open log · open image · expand thinking (on the selected message) |
 | Ctrl+L | Exchange log |
 | Ctrl+R | Toggle raw text view |
 | Ctrl+B | Toggle sidebar |
@@ -255,11 +257,15 @@ marked *(manual)*.
 | Ctrl+Q | Quit |
 
 - In the chat list: **r** rename, **p** pin, **c** duplicate, **d** delete, **x** export.
-- First run with no usable provider shows a notice naming the env vars to set.
+- First run with no usable provider shows a notice naming the env vars to set. For this notice,
+  a local provider (`local = true`, such as the built-in Ollama) does not count as usable,
+  because the app can't know a local server is running; the notice says Ollama is assumed at
+  its base URL. (F1.7 still treats local providers as configured for sending.)
 
 **AC**
 - F10.1 Every action in the table is reachable from the command palette.
 - F10.2 *(manual)* Usable at 100×30, and at 80×24 with the sidebar hidden.
+- F10.3 With no API keys set and only the built-in providers, the first-run notice is shown.
 
 ### F11. Command-line interface
 
