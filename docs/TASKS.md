@@ -447,7 +447,7 @@ still there before changing it. Every fix needs a test (a `TestBackend` snapshot
   `-p '{"max_tokens":5}'` overrides it; `log --exchange` output has no `Some(`; bearer
   masking keeps the scheme; curl output contains `-N`.
 
-### [ ] T31. Chat behaviour (F2, F3, F10)
+### [ ] T31. Chat behaviour (F2, F3, F5, F10)
 - **New chats are never auto-titled** in the TUI (F2): they stay "New chat". After the first
   user message is saved, set the title from it (≤ 48 characters, cut at a word, "…"), unless
   the user has renamed the chat. `ask` has its own `title_for` (`cli/ask.rs`, 60 characters, no
@@ -462,9 +462,20 @@ still there before changing it. Every fix needs a test (a `TestBackend` snapshot
 - **"Copied to the clipboard" is shown even when nothing reached it** (`tui/clipboard.rs` uses
   OSC 52 only, which many terminals and tmux's default ignore). Say "Sent to the terminal
   clipboard (OSC 52)" and mention in help that the terminal must allow OSC 52.
+- **Warn about params when switching provider** (F5, new AC F5.4; `tui/app/target.rs`, the
+  Ctrl+O path). Today a chat keeps its params when its target moves to another provider, so a
+  DeepSeek chat switched to Claude still sends `stream_options` (Anthropic rejects it) and has
+  no `max_tokens`. When the provider changes and the chat's params differ from the new
+  provider's `default_params`, show a confirm dialog (`tui/screens/confirm.rs`) that lists the
+  current params and the new defaults, with **k** keep current params, **r** replace with the
+  new provider's defaults, **Esc** cancel the target change. Changing only the model within a
+  provider, or params already equal to the new defaults, changes the target with no dialog.
+  Headers are left alone either way.
 - **Tests:** first message sets the title, and a renamed chat keeps its name; the shared title
   function cuts at a word; the thinking key toggles the expanded text (snapshot); the notice
-  shows with no keys and the built-in Ollama; the copy status text.
+  shows with no keys and the built-in Ollama; the copy status text; F5.4: a provider switch with
+  differing params opens the dialog, `r` sets the new defaults, `k` keeps the params, Esc keeps
+  the old target, and a model-only switch opens no dialog.
 
 ---
 

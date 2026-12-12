@@ -133,11 +133,17 @@ marked *(manual)*.
 - Changing a chat's target mid-conversation is allowed. History is sent as text; provider-
   specific stored blocks (e.g. Anthropic thinking signatures) are only replayed to the same
   provider and model (see ARCHITECTURE § Request assembly).
+- Params are not changed silently on a target change. When the new target is a **different
+  provider** and the chat's params differ from that provider's `default_params`, the app asks
+  first: keep the current params, replace them with the new provider's defaults, or cancel the
+  change. Changing only the model within the same provider never asks.
 
 **AC**
 - F5.1 Live-listed models merge with suggestions without duplicates.
 - F5.2 A free-text target with an unknown provider is rejected.
 - F5.3 Switching an Anthropic chat to OpenAI sends earlier Anthropic replies as plain text.
+- F5.4 Switching to another provider with params that differ from its defaults asks first;
+  "replace" sets the new provider's `default_params`, "keep" leaves them, "cancel" keeps the old target.
 
 ### F6. Full control over the request
 
