@@ -68,8 +68,9 @@ src/
   tui/
     mod.rs             run(): terminal setup/restore, panic hook, event loop
     app.rs             App state; update(AppEvent | key) -> Vec<Effect>
-    app/               input.rs (key → Action → state), chat_list.rs, target.rs, send.rs,
-                       prompt_file.rs, export.rs, params.rs, preview.rs, exchange_log.rs,
+    app/               input.rs (key → Action → state), mouse.rs (click/wheel → same
+                       methods, T32), chat_list.rs, target.rs, send.rs, prompt_file.rs,
+                       export.rs, params.rs, preview.rs, exchange_log.rs,
                        history.rs (message selection, edit mode), rewind.rs (rewind and
                        regenerate), images.rs (pending image chips), tests/ (one file per
                        submodule, shared helpers in tests/mod.rs)
@@ -84,7 +85,7 @@ src/
     highlight.rs       lazy syntect (OnceLock) for fenced code blocks
     theme.rs           dark and light colour themes, chosen from `Settings::theme`
     view/
-      mod.rs           draw(): layout
+      mod.rs           layout() -> PaneAreas (shared with mouse hit-testing), draw()
       sidebar.rs  header.rs  conversation.rs  prompt.rs  attachments.rs  footer.rs
     screens/           modal screens, each: state struct + handle_key + draw
       model_picker.rs  text_input.rs  confirm.rs  help.rs
@@ -381,7 +382,8 @@ pub struct Generations { by_chat: HashMap<ChatId, Generation> }
 
 **Event loop** (`tui::run`): enter raw mode + alternate screen; enable bracketed paste and,
 when supported, the kitty keyboard protocol (`PushKeyboardEnhancementFlags`) so Shift+Enter is
-detectable; install a panic hook that restores the terminal. Then:
+detectable; enable mouse capture unless `settings.mouse` is false (F10, T32); install a panic
+hook that restores the terminal. Then:
 
 ```rust
 loop {

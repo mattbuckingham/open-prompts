@@ -40,7 +40,8 @@ marked *(manual)*.
   (suggestions), `default_params` (copied into new chats), `headers` (sent on every request),
   `system_role` (OpenAI type only: `"system"` or `"developer"`), `enabled`, `local`.
 - Global settings: `default_target`, `prompts_dir`, `default_prompt_file`, `theme`,
-  `preview_before_send` (default false), `log_bodies` (default true), `image_warn_bytes`.
+  `preview_before_send` (default false), `log_bodies` (default true), `image_warn_bytes`,
+  `mouse` (default true; see F10).
 - `open-prompts init` writes a commented starter config (mode `0600`) and creates
   `prompts_dir` with a `default.md`.
 
@@ -261,11 +262,29 @@ marked *(manual)*.
   a local provider (`local = true`, such as the built-in Ollama) does not count as usable,
   because the app can't know a local server is running; the notice says Ollama is assumed at
   its base URL. (F1.7 still treats local providers as configured for sending.)
+- **Mouse** (when the `mouse` setting is on, the default). Every mouse action is a shortcut for
+  something the keyboard does; nothing needs the mouse.
+  - Click a pane to focus it. Click a chat in the list to open it, or the search line to search.
+  - Click a message to select it (then `e r d y l o t` act on it). Click a reply's thinking line
+    to expand or collapse it.
+  - Click in the prompt to put the cursor there. Click an attachment chip to select it.
+  - The scroll wheel scrolls the pane or pop-up under the pointer without moving focus.
+  - In a pop-up list (palette, model picker, exchange log), click a row to highlight it and
+    click it again to choose it (same as Enter, which may close the pop-up). Clicks never
+    confirm a dialog, and a click outside a pop-up never closes it.
+  - Mouse capture hides the terminal's own text selection; most terminals still select text
+    with Shift (Option on macOS) held. `mouse = false` turns capture off. The terminal's mouse
+    mode is switched off on exit, on a crash, and while `$EDITOR` runs.
 
 **AC**
 - F10.1 Every action in the table is reachable from the command palette.
 - F10.2 *(manual)* Usable at 100×30, and at 80×24 with the sidebar hidden.
 - F10.3 With no API keys set and only the built-in providers, the first-run notice is shown.
+- F10.4 Clicking a pane focuses it; clicking a chat opens it; clicking a message selects it.
+- F10.5 Clicking in the prompt moves the cursor to that position (clamped to the text).
+- F10.6 The wheel scrolls the pane or pop-up under the pointer and does not change focus.
+- F10.7 On exit (normal or panic) and while `$EDITOR` runs, mouse capture is off; with
+  `mouse = false` it is never on.
 
 ### F11. Command-line interface
 
