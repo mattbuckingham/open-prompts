@@ -28,10 +28,12 @@ can run in parallel; each still starts from the latest `main`.
   `tui/app/`, so run them in order: T25 first (it fixes a bug), then T26.
 - **Providers:** T27 (DeepSeek) needs T23. It touches no `tui/` or `storage/` file, so it can
   run alongside T25 and T26.
-- **Bug fixes (from the 2026-12-12 bug hunt):** T28–T31 need T27. T28 goes first: it unblocks
-  the README's pop-up screenshots. T29 touches the same `tui/view/` and `tui/app/` files as
-  T28, so it starts once T28 has merged. T30 touches only `cli/` and `wire.rs`, so it can run alongside T28 and T29. T31 starts once T29 has merged.
-  **T26 now waits for T28 and T29** (all three reshape the same TUI code); run it after them.
+- **Bug fixes (from the 2026-12-12 bug hunt):** T27a (UI scenario tests) needs T27 and goes
+  before all of them: T28–T31 need T27a, because each fix comes with a scenario test. T28 goes
+  first after T27a: it unblocks the README's pop-up screenshots. T29 touches the same
+  `tui/view/` and `tui/app/` files as T28, so it starts once T28 has merged. T30 touches only
+  `cli/` and `wire.rs`, so it can run alongside T28 and T29 once T27a has merged. T31 starts
+  once T29 has merged. **T26 waits for T28 and T29** (all three reshape the same TUI code).
 
 ---
 
@@ -360,9 +362,76 @@ need is in PROVIDERS.md, "DeepSeek"; trust it over what you remember (`deepseek-
 ## Bug fixes (from the 2026-12-12 bug hunt)
 
 Found by running the release build in a terminal against a local mock server for every
-provider. Each bullet names the file where the problem lives as of main 46f3656; check it is
-still there before changing it. Every fix needs a test (a `TestBackend` snapshot or an
-`App`-level test) that fails before the fix.
+provider. 510 unit tests passed, because nothing checked what the screen shows after a series
+of key presses. Each bullet names the file where the problem lives as of main 46f3656; check it
+is still there before changing it.
+
+**Every fix in T28–T31 comes with a scenario test (T27a) that fails before the fix and passes
+after it.** Say in the PR which scenario covers which bullet. Use a tmux smoke test only for
+what a `TestBackend` can't show (for example the redraw after `$EDITOR`).
+
+### [ ] T27a. UI scenario tests and tmux smoke tests (test-only)
+No behaviour change. This builds the harness T28–T31 use, plus a few scenarios for flows that
+work today, so later fixes can't break them.
+
+- **Scenario harness** (`src/tui/scenario.rs`, `#[cfg(test)]`, declared in `tui/mod.rs`; tests
+  in `src/tui/scenario/tests.rs`). A `Scenario` owns the real `App` (built with
+  `App::test_app_with` over a temp data dir and `Store::open_in_memory()`), a ratatui
+  `Terminal<TestBackend>` (120×40 by default, `Scenario::with_size` for 80×24), and a
+  `wiremock::MockServer` set as the `base_url` of every built-in provider in the test config
+  (keys are fake strings). Plain struct and methods, no traits, no macros:
+  - `keys("ctrl+n enter")`: parses space-separated key names (`enter`, `esc`, `tab`, `up`,
+    `pgup`, `f5`, `ctrl+n`, `shift+enter`, single characters) into `KeyEvent`s and feeds each
+    through the same path the event loop uses, then draws a frame.
+  - `type_text("hi there")`: one key event per character (spaces included).
+  - `run_effects()`: performs the returned `Effect`s the way `tui/effects.rs` does where that
+    works in a test (send, list models, export, copy), and **records** the ones that need a real
+    terminal or the OS (`EditPrompt`, `EditPromptFile`, `OpenImage`) so a test can assert on
+    them and optionally write a file as the editor would. Reuse `effects::perform` rather than
+    copying it; if it can't be called as is, add the smallest seam (a parameter or a split
+    function), not a mock framework.
+  - `wait_until(|app| …)`: pumps `AppEvent`s from the generation channel into the app (with a
+    timeout of a few seconds) until the condition holds, for streaming. `wait_idle()` waits
+    until no chat is streaming.
+  - `screen()`: the `TestBackend` buffer as text, followed by three lines:
+    `cursor: (x, y)` (or `cursor: hidden`), `focus: <Focus>` and `status: <text or none>`.
+    Snapshot it with `insta::assert_snapshot!`. The cursor and focus lines are the point:
+    most bugs in T28–T29 are about where input goes.
+  - `cell_style(x, y)` and `row(y)` for the few assertions a text snapshot can't make (border
+    colour of the focused pane, light-theme colours).
+  - Mock helpers: `mock_stream(provider_type, fixture)` mounts an SSE response from
+    `tests/fixtures/sse/`; `mock_slow_stream` streams a long reply with a delay between
+    chunks so a test can act mid-stream; `mock_error(status, body)`; `requests()` returns
+    what the server received, for asserting on bodies.
+- **Starter scenarios** (snapshots of today's behaviour that is right; don't snapshot the known
+  bugs as correct, leave those to T28–T31):
+  - open the first chat from the list, type a prompt, Enter: the reply streams in and the
+    request body has the prompt;
+  - Esc mid-stream keeps the partial reply marked stopped (F3.4);
+  - an HTTP 400 shows the provider's error body inline and the server got one request (F3.5,
+    F3.6);
+  - two chats streaming at once, switching between them (F3.2, F3.3);
+  - edit a user message: the confirm dialog's count and the new reply (F8.1);
+  - F5 preview then Ctrl+S sends the body shown (F6.1).
+- **tmux smoke tests** (`tests/tmux.rs`, Linux only, `#[ignore]` like `tests/startup.rs`). Each
+  test starts a wiremock server, writes a config with the providers' `base_url` pointing at it
+  into a temp `XDG_CONFIG_HOME` and an empty `XDG_DATA_HOME`, runs the built binary
+  (`env!("CARGO_BIN_EXE_open-prompts")`) in a detached `tmux new-session -x 120 -y 40`, sends
+  keys with `tmux send-keys`, and reads the screen with `tmux capture-pane -p` (add `-e` when a
+  test needs colours). Poll the capture until expected text appears (with a timeout) rather
+  than sleeping fixed times. Skip with a printed message when `tmux` isn't installed. Kill the
+  session in a guard so a failed test doesn't leave it running. Run the binary as
+  `sh -c '<binary>; echo EXITED $?; sleep 60'` so the pane survives its exit. Cover:
+  - startup: the chat list and the footer hints appear, and Ctrl+Q exits with status 0 and
+    restores the terminal (the capture shows `EXITED 0` and none of the app's borders);
+  - a send against the mock server streams a reply into the conversation pane.
+  (The `$EDITOR` redraw test belongs to T28, which fixes that bug.)
+  Run them with `cargo test --locked --test tmux -- --ignored`. CI doesn't run them yet (adding
+  tmux to `ci.yml` is a `human/` change); put the suggested CI step in the PR description.
+- **Checks:** CI checks pass. `cargo test` runs the scenario tests without network access or
+  keys (wiremock only) and without a terminal. The tmux tests pass locally with tmux installed
+  and are skipped cleanly without it. Document the harness in a `//!` comment at the top of
+  `scenario.rs` with a five-line example.
 
 ### [ ] T28. Rendering and layout (F3, F10)
 - **Pop-ups don't clear the screen behind them.** Nothing in `src/tui` renders
@@ -393,6 +462,9 @@ still there before changing it. Every fix needs a test (a `TestBackend` snapshot
 - **Image sizes disagree:** the chip row (`tui/app/images.rs`, decimal KB rounded) and the
   conversation (`tui/view/conversation.rs`, KiB rounded up) show 4 KB and 5 KB for the same
   4,182-byte file. Use one function for both.
+- **tmux test** (`tests/tmux.rs`): set `EDITOR` to a small script written by the test that
+  appends a line to the file it is given, press F4, and check the prompt shows the text
+  **without another key press**.
 - **Tests:** snapshot of each overlay drawn over a full conversation shows no text from behind
   it; a 3-line prompt shows 3 lines; a long word-wrapped paragraph breaks at spaces; a chat with
   a 40-character title still shows `~` while streaming; light theme uses the light syntect

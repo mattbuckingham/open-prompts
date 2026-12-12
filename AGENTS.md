@@ -126,6 +126,10 @@ The AI reviewer checks PRs against `.github/review/standards.md`; follow it as w
 
 ## Hard rules
 
+- **TUI changes are tested through scenarios.** A change to what the screen shows or where
+  keys go comes with a scenario test (`tui/scenario.rs`, see ARCHITECTURE §10) that snapshots
+  the screen, cursor and focus after the key presses a user would make. A bug fix's scenario
+  must fail before the fix.
 - **Never make real network calls in tests.** Use `wiremock` with SSE fixtures from
   `tests/fixtures/sse/`. No test may need an API key.
 - **Never reveal an API key.** Keys come from env vars or the config file only. Mask them
@@ -150,6 +154,7 @@ The AI reviewer checks PRs against `.github/review/standards.md`; follow it as w
 ```bash
 cargo build                                     # debug build
 cargo test --locked                             # all tests (as CI runs them)
+cargo test --locked --test tmux -- --ignored    # real-terminal smoke tests (needs tmux)
 cargo fmt && cargo clippy --all-targets -- -D warnings
 cargo run --                                    # launch the TUI
 cargo run -- ask -m anthropic:claude-opus-5-5 --dry-run "hello"   # print the exact request
