@@ -52,7 +52,7 @@ time does not matter. An earlier Python + Textual plan is **superseded**; ignore
 | Storage | **rusqlite 0.43** with the `bundled` feature (SQLite compiled in; nothing to install) |
 | Serialization / config | **serde 1** (+ derive), **serde_json 1** with `preserve_order` (previews keep key order), **toml 1** |
 | Markdown | **pulldown-cmark 0.13**, rendered to ratatui `Text` by our own `tui/markdown/` |
-| Syntax highlighting | **syntect 5.3** with `default-features = false`, features `default-syntaxes`, `default-themes`, `regex-fancy` (pure Rust). Loaded lazily, off the startup path. |
+| Syntax highlighting | **syntect 5.3** with `default-features = false`, features `default-syntaxes`, `default-themes`, `plist-load`, `regex-fancy` (pure Rust). `plist-load` reads the vendored `.tmTheme` files in `src/tui/themes/` (T33). Loaded lazily, off the startup path. |
 | CLI | **clap 4** (derive) |
 | Images | **sha2 0.11**, **base64 0.23**, **imagesize 0.15** (dimensions from headers), **open 5** (system viewer) |
 | Errors | **thiserror 2** for module error enums; **anyhow 1** only in `main.rs` and `cli/` |

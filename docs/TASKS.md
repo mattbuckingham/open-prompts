@@ -698,8 +698,8 @@ colours into the theme. Check file names against `main` first: T26 and T28–T31
 
   Vendored files are embedded with `include_bytes!` and parsed with
   `ThemeSet::load_from_reader`, which needs syntect's **`plist-load`** feature. That adds the
-  `plist` and `quick-xml` crates (and `time-macros`; `time` is already in the tree), so per
-  AGENTS.md it needs Bucky's OK: **don't start this task until this bullet says it was given.**
+  `plist` and `quick-xml` crates (and `time-macros`; `time` is already in the tree). Bucky
+  approved this feature on 2026-12-12 (PR #44); it is listed in AGENTS.md's stack table.
   Put each upstream MIT licence and the upstream commit it was copied from in an XML comment at
   the top of its `.tmTheme`, so the embedded copy carries its notice; change nothing else in
   the files. Parsing stays on the background thread, off the startup path. If a vendored file
