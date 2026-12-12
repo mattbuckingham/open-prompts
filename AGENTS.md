@@ -78,13 +78,26 @@ library when it is just as clear.
   that line, with a comment saying why. Use `?` and typed errors.
 - **Avoid explicit lifetimes** in our own types; clone small data (strings, ids) instead of
   borrowing across structs.
-- **Document modules.** Every file starts with a `//!` comment saying what it does and what
-  it must not do. Every public item has a `///` doc comment.
+- **Short module docs.** Every file starts with one to three `//!` lines: what the file is
+  for and any rule it must keep ("never performs HTTP"). Don't list its submodules, types or
+  functions; the code shows those, and a list goes stale.
 - **Small files and functions.** Aim for files under ~400 lines and functions under ~50.
   Split by responsibility, following the module map in ARCHITECTURE.md.
 - **Names say what things are:** `assemble_request`, `ChatId`, `StreamEvent::TextDelta`.
   No abbreviations except `id`, `url`, `json`, `http`, `sse`, `db`.
-- **Comments explain why**, not what.
+- **Let names and types do the explaining; comment only what they can't say.** This is a
+  binary, so nobody reads rustdoc: a `///` comment is optional, on `pub` items too. Write one
+  (or a `//` line) only when a reader would otherwise have to ask:
+  - **why** the code is this way: a provider quirk, a spec rule (cite the F-number or the
+    SSE/HTTP spec), a bug it avoids, a choice that looks wrong but isn't;
+  - **a contract the signature hides:** units, ordering, what `None` or an error means, side
+    effects such as writing to disk or SQLite, or an invariant that justifies an `expect`.
+
+  Don't write comments that restate the name or type (`/// The chat's id.` on `chat_id`,
+  `/// PNG.` on `Png`, `/// An empty registry.` on `new`), narrate the next line, or describe
+  what a test checks when its name already says it. If a comment is needed to say *what* an
+  item is, rename the item instead. When you change code, fix or delete the comments on it:
+  a wrong comment is worse than none. Don't add comments to code your task doesn't touch.
 
 ## How to work (git, branches and PRs)
 

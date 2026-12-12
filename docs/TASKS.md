@@ -38,6 +38,13 @@ can run in parallel; each still starts from the latest `main`.
   tasks**: it starts once T26, T29 and T31 have merged. It changes input routing and focus
   (T29), adds a handler beside the key handlers T26 reshapes, and adds clicks for the
   thinking key from T31.
+- **Comment cleanup:** T34a (everything outside `tui/`, `cli/`, `wire.rs`,
+  `storage/messages/` and `config/sample.rs`) needs nothing and can run alongside any task
+  above, because no open task touches those files; if one in flight does, leave that file for
+  T34b. T34b (the rest) goes **after every other open task has merged** (T26, T28–T32, T33
+  and any later TUI task), since those all rewrite the same files. The matching
+  `.github/review/standards.md` change (a `human/` PR) must merge before T34a starts, or the
+  reviewer will ask for the deleted doc comments back.
 
 ---
 
@@ -640,6 +647,43 @@ reachable only by mouse. Check file names against `main` first: T26 and T28–T3
   scenario covers which bullet of F10 "Mouse".
 
 ---
+
+## Comment cleanup
+
+### [ ] T34a. Cut comments that restate the code, outside the TUI (comments only)
+The readability rules used to ask for a `///` doc comment on every public item, so almost
+everything has one: 622 of 663 non-test functions (94%), most struct fields and enum
+variants, about 2,100 `///` lines in `src/` against 17,500 lines of code. Most of them repeat
+the name (`/// The provider's stop reason.` on `stop_reason`, `/// WebP.` on `WebP`, `/// An empty registry.` on `Generations::new`). AGENTS.md "Readability rules" now asks
+for comments only where names and types can't say it. Bring the existing code in line.
+T34a covers every file outside `tui/`, `cli/`, `wire.rs`, `storage/messages/` and
+`config/sample.rs`, in `src/` and `tests/`; T34b does the same for those (see the dependency
+list for why they wait).
+
+- **Delete** a `///` or `//` comment that a reader would get from the item's name, type and
+  signature, or that narrates the next line. Most single-line `///` on fields, variants,
+  getters, `new` and test helpers go.
+- **Keep** comments that say why (a provider quirk, an F-number, an SSE/HTTP spec rule, a bug
+  avoided), or state a contract the signature hides (units, ordering, what `None` or an error
+  means, side effects, the invariant behind an `expect`). Where a multi-line doc mixes both,
+  keep only the lines that say why, shortened.
+- **Trim module docs** (`//!`) to one to three lines: what the file is for and any rule it
+  must keep. Drop lists of submodules or functions (`tui/app.rs` lists eleven).
+- **Fix, don't keep, a comment that is wrong** about the code. If you can't tell which one is
+  right, keep the code, delete the comment and say so in the PR.
+- **No renames and no code changes**, even where a better name would replace a comment; list
+  those in the PR description as follow-ups.
+- **Checks:** CI checks pass with the same tests (comments in tests are in scope). The diff removes or edits only comment
+  lines: `git diff -U0 main -- src tests | grep -E '^[-+]' | grep -vE '^(\+\+\+|---)' |
+  grep -vE '^[-+]\s*(//|$)'` prints nothing. No snapshot changes. The PR description gives
+  the comment line counts (`//!`, `///`, `//`) in the files it covers, before and after.
+  As a rough guide, expect the `///` lines in those files to fall by more than half.
+
+### [ ] T34b. Cut comments that restate the code in the TUI, CLI and wire (comments only)
+T34a's steps and checks, for `tui/`, `cli/`, `wire.rs`, `storage/messages/` and
+`config/sample.rs` (comments in the Rust source only; the commented lines of the starter
+config the user sees stay). Start from the latest `main`: by then T26 and T28–T33 have moved
+code, so recount before writing the PR's before/after numbers.
 
 ## Done log
 
