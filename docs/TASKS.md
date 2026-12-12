@@ -28,6 +28,10 @@ can run in parallel; each still starts from the latest `main`.
   `tui/app/`, so run them in order: T25 first (it fixes a bug), then T26.
 - **Providers:** T27 (DeepSeek) needs T23. It touches no `tui/` or `storage/` file, so it can
   run alongside T25 and T26.
+- **Bug fixes (from the 2026-12-12 bug hunt):** T28–T31 need T27. T28 goes first: it unblocks
+  the README's pop-up screenshots. T29 touches the same `tui/view/` and `tui/app/` files as
+  T28, so it starts once T28 has merged. T30 touches only `cli/` and `wire.rs`, so it can run alongside T28 and T29. T31 starts once T29 has merged.
+  **T26 now waits for T28 and T29** (all three reshape the same TUI code); run it after them.
 
 ---
 
@@ -261,7 +265,7 @@ it covers is deliberately removed, and the PR lists each deleted test with the r
 
 ## Fix-ups (from the 2026-12-10 final review)
 
-### [ ] T25. Finish the deferred image work (F8, F9)
+### [x] T25. Finish the deferred image work (F8, F9)
 PR #32 (T21) deferred three things the spec asks for. Today, editing a user message that had
 images clears the chips (`tui/app/history.rs`, `clear_pending_images` in the edit setup), so
 the rewound replacement is saved **without** its images and nothing tells the user.
@@ -311,7 +315,7 @@ the rewound replacement is saved **without** its images and nothing tells the us
 
 ## Providers
 
-### [ ] T27. DeepSeek as a built-in provider (F1, F9)
+### [x] T27. DeepSeek as a built-in provider (F1, F9)
 DeepSeek speaks OpenAI Chat Completions, so this is **config, fixtures and tests only**: no new
 `Adapter`, no new `ProviderType`, no change to `providers/openai.rs` unless a test below fails
 (if one does, stop and say why in the PR instead of special-casing DeepSeek). Everything you
@@ -352,6 +356,127 @@ need is in PROVIDERS.md, "DeepSeek"; trust it over what you remember (`deepseek-
   DeepSeek to the T24 manual live run (`DEEPSEEK_API_KEY` is the key the AI review already
   uses).
 
+
+## Bug fixes (from the 2026-12-12 bug hunt)
+
+Found by running the release build in a terminal against a local mock server for every
+provider. Each bullet names the file where the problem lives as of main 46f3656; check it is
+still there before changing it. Every fix needs a test (a `TestBackend` snapshot or an
+`App`-level test) that fails before the fix.
+
+### [ ] T28. Rendering and layout (F3, F10)
+- **Pop-ups don't clear the screen behind them.** Nothing in `src/tui` renders
+  `ratatui::widgets::Clear`, so every overlay in `tui/screens/` (request preview, exchange log
+  list and detail, model picker, help, palette, params editor, text input, confirm, attach
+  path) shows text and borders from the panes behind it. Render `Clear` over each overlay's
+  area before drawing it. One shared helper is fine; no new trait.
+- **Blank screen after `$EDITOR`.** After Ctrl+E or F4 the edit is applied but the screen stays
+  blank until the next key press (`tui/editor.rs`, `tui/effects.rs`). Force a full redraw
+  (`terminal.clear()` and set `needs_redraw`) when the editor returns.
+- **The prompt box is always one line tall** (`tui/view/mod.rs`, `Constraint::Length(3)`), so
+  a multi-line prompt shows only the cursor's line. Grow it with its line count, up to about a
+  third of the screen, then scroll inside it.
+- **Conversation text wraps mid-word** (`tui/markdown/wrap.rs`): "…only after b│uffering".
+  Break at spaces; split a word only when it is longer than the line. Keep display-width
+  counting (T22).
+- **The `~` streaming marker is cut off** for titles longer than the sidebar
+  (`tui/view/sidebar.rs`, `chat_item`: the marker comes after the title). Show it where it is
+  always visible, for example before the title or on the model line.
+- **Light theme keeps dark code colours** (`tui/highlight.rs`, `THEME_NAME =
+  "base16-ocean.dark"`): code is pale grey on white. Pick the syntect theme from the app theme
+  (for example `InspiredGitHub` or `base16-ocean.light` for light), and check inline-code and
+  bold colours in `tui/theme.rs` read on a light background.
+- **Confirm dialogs cut long text off** ("…no later messages foll") in `tui/screens/confirm.rs`.
+  Wrap the message.
+- **Long status messages are cut off** at the screen edge (export paths, "Cannot open the image:
+  …"). Shorten them (for example only the file name and directory once) or wrap the status line.
+- **Image sizes disagree:** the chip row (`tui/app/images.rs`, decimal KB rounded) and the
+  conversation (`tui/view/conversation.rs`, KiB rounded up) show 4 KB and 5 KB for the same
+  4,182-byte file. Use one function for both.
+- **Tests:** snapshot of each overlay drawn over a full conversation shows no text from behind
+  it; a 3-line prompt shows 3 lines; a long word-wrapped paragraph breaks at spaces; a chat with
+  a 40-character title still shows `~` while streaming; light theme uses the light syntect
+  theme; a long confirm message wraps; chips and conversation show the same size for one image.
+
+### [ ] T29. Focus and navigation (F8, F10)
+- **No visible focus.** Pane borders look the same whatever has focus; only the footer hints
+  change (`tui/view/`). Draw the focused pane's border in the accent colour (and bold title).
+  This matters because letters typed in the conversation pane are commands (`e`, `r`, `d`).
+- **Status messages never clear** (`tui/app.rs` `set_status`; `status` is only reset when a
+  chat opens), so the footer keeps "Reply edited" etc. and hides the key hints. Clear the status
+  on the next key press (or after a few seconds), so the hints come back.
+- **Esc doesn't focus the prompt** from the conversation pane or the chat list (F10: "Esc stops
+  streaming, or leaves edit mode / focuses the prompt"). Order: stop a stream if the current
+  chat is streaming, else leave edit mode, else focus the prompt.
+- **Ctrl+N leaves focus off the prompt.** After the target is picked, focus the prompt so the
+  user can type straight away. Same after duplicating a chat (today focus moves to the
+  conversation). Once this is done, drop the "press Tab" step from the README quick start (on a
+  docs/ branch).
+- **Selecting a message doesn't scroll it into view** (`tui/view/conversation.rs` and the
+  selection actions): Ctrl+Up/Down and ↑/↓ move the ▌ marker off-screen. Scroll so the selected
+  message's header line is visible.
+- **Model picker: Enter takes the typed text, not the highlighted match**
+  (`tui/screens/model_picker.rs`). Typing `anthropic:claude-son` and pressing Enter set the
+  chat to `anthropic:claude-son`. Highlight the first match while filtering and let Enter choose
+  it; free text is used only when nothing matches (or with a separate key the footer names).
+- **The system prompt file input doesn't expand `~`** and has no Tab completion
+  (`tui/screens/text_input.rs` for "Choose system prompt file"). Reuse the attach-path
+  completion and `expand_home` from `tui/screens/attach_path.rs`.
+- **Tests:** focused border style per pane (snapshot); a status set by an action is gone after
+  the next key; Esc from the conversation focuses the prompt (and still stops a stream first);
+  Ctrl+N then picking a target leaves focus on the prompt; selecting the first message of a long
+  chat scrolls it into view; picker Enter with a filter returns the highlighted target;
+  `~/x.md` resolves to the home directory.
+
+### [ ] T30. CLI `ask` defaults, log output and wire masking (F1, F6, F11)
+- **`ask` ignores the provider's `default_params`** (`cli/ask.rs`): chats it creates (and its
+  `--save` chats) start with `{}`, so `ask -m anthropic:…` sends no `max_tokens` and the real
+  API rejects it, and OpenAI-type providers lose `stream_options.include_usage`. Start from the
+  provider's `default_params` and merge `-p` on top (same keys as the TUI's Ctrl+N,
+  `tui/app/target.rs`). `--dry-run` shows the result.
+- **`log --exchange N` prints Rust debug output** (`cli/report.rs`, `exchange_detail`):
+  `message: Some(8)`, `finished: Some(…)` and raw epoch milliseconds. Print plain values
+  (`message: 8`, `—` when missing) and local times. `log` lists `chat 4`: show the chat title and
+  start time.
+- **Bearer keys are masked as `Bearer…-key`** (`wire.rs`, `mask_secret`): the mask takes the
+  first 6 characters of the header value, which is the word "Bearer". Mask the token after the
+  scheme (`Bearer sk-dem…-key`).
+- **Copy as curl has no `-N`** (`wire.rs`, `to_curl`), so curl buffers the streamed reply. Add
+  `-N` (`--no-buffer`).
+- **Tests:** `ask --dry-run -m anthropic:…` without `-p` has `max_tokens` from the defaults, and
+  `-p '{"max_tokens":5}'` overrides it; `log --exchange` output has no `Some(`; bearer
+  masking keeps the scheme; curl output contains `-N`.
+
+### [ ] T31. Chat behaviour (F2, F3.7, F5.4, F10.3)
+- **New chats are never auto-titled** in the TUI (F2): they stay "New chat". After the first
+  user message is saved, set the title from it (≤ 48 characters, cut at a word, "…"), unless
+  the user has renamed the chat. `ask` has its own `title_for` (`cli/ask.rs`, 60 characters, no
+  word cut): move one function to a shared place and use it for both.
+- **Thinking can't be expanded** (`tui/view/conversation.rs`, "Thinking · N lines (collapsed)"):
+  no key shows the text. Add **t** on the selected reply (F3, AC F3.7; listed in help and
+  the palette) that expands and collapses it; raw view (Ctrl+R) shows it expanded.
+- **No first-run notice by default** (`tui/app/target.rs`, `no_provider_notice`, and
+  `App::new`): the built-in `ollama` is `local = true`, so it always counts as configured and
+  the notice never appears, even with no keys and no Ollama running. Show the notice when no
+  non-local provider has a key, and say Ollama is assumed at its base URL (F10, AC F10.3).
+- **"Copied to the clipboard" is shown even when nothing reached it** (`tui/clipboard.rs` uses
+  OSC 52 only, which many terminals and tmux's default ignore). Say "Sent to the terminal
+  clipboard (OSC 52)" and mention in help that the terminal must allow OSC 52.
+- **Warn about params when switching provider** (F5, new AC F5.4; `tui/app/target.rs`, the
+  Ctrl+O path). Today a chat keeps its params when its target moves to another provider, so a
+  DeepSeek chat switched to Claude still sends `stream_options` (Anthropic rejects it) and has
+  no `max_tokens`. When the provider changes and the chat's params differ from the new
+  provider's `default_params`, show a confirm dialog (`tui/screens/confirm.rs`) that lists the
+  current params and the new defaults, with **k** keep current params, **r** replace with the
+  new provider's defaults, **Esc** cancel the target change. Changing only the model within a
+  provider, or params already equal to the new defaults, changes the target with no dialog.
+  Headers are left alone either way.
+- **Tests:** first message sets the title, and a renamed chat keeps its name; the shared title
+  function cuts at a word; the thinking key toggles the expanded text (snapshot); the notice
+  shows with no keys and the built-in Ollama; the copy status text; F5.4: a provider switch with
+  differing params opens the dialog, `r` sets the new defaults, `k` keeps the params, Esc keeps
+  the old target, and a model-only switch opens no dialog.
+
 ---
 
 ## Done log
@@ -384,3 +509,5 @@ need is in PROVIDERS.md, "DeepSeek"; trust it over what you remember (`deepseek-
 - T21 — 2026-12-10 — PR #32 — Ctrl+A attach with completion, paste detection, chips, size warning. Deferred: `o` to open, images restored on edit (→ T25).
 - T22 — 2026-12-10 — PR #33 — Palette (Ctrl+P), full help, dark/light themes, Ctrl+B sidebar, display-width wrapping, duplicate with history.
 - T23 — 2026-12-10 — PR #34 — `--bench-startup` (1.9 ms first frame with 1,000 chats), `dist init`, `dist-workspace.toml`. `release.yml` is in the PR description, still to add on a `human/` branch.
+- T25 — 2026-12-10 — PR #38 — Images restored when editing a user message, `o` opens an image, size warning on rewind sends.
+- T27 — 2026-12-10 — PR #39 — DeepSeek built-in provider, fixture, live tests.
