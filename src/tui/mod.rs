@@ -38,6 +38,8 @@ mod effects;
 mod highlight;
 mod keymap;
 mod markdown;
+#[cfg(test)]
+mod scenario;
 pub(crate) mod screens;
 mod theme;
 pub(crate) mod view;

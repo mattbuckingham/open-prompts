@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: confirm
+---
+" Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
+"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││▌ You                                                                                       │"
+"│  Test chat             ││original message                                                                            │"
+"│   claude-opus-5-5      ││                                                                                            │"
+"│                        ││Assistant · anthropic:claude-opus-5-5                                                       │"
+"│                        ││Hello, world                                                                                │"
+"│                        ││stop: end_turn · 25 in / 12 out                                                             │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ┌ Replace message ───────────────────────────────────────────────────┐                        │"
+"│                        │ Replace this message and delete 1 later message?                   │                        │"
+"│                        ││                                                                   │                        │"
+"│                        │ Enter/y replace · Esc/n cancel                                     │                        │"
+"│                        ││                                                                   │                        │"
+"│                        ││                                                                   │                        │"
+"│                        └────────────────────────────────────────────────────────────────────┘                        │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Editing message ─────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│original message and a change                                                                                         │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" Editing the message. Enter replaces it after confirmation; Esc cancels.                                                "
+
+cursor: hidden
+focus: Prompt
+status: Editing the message. Enter replaces it after confirmation; Esc cancels.
