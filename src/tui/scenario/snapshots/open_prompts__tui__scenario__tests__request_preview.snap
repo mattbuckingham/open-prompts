@@ -9,7 +9,7 @@ expression: preview
 "│   c│ accept: text/event-stream                                                                                  │    │"
 "│    │ user-agent: open-prompts/0.1.0                                                                             │    │"
 "│    │ anthropic-version: 2026-10-21                                                                              │    │"
-"│    │ x-api-key: test-k…6789                                                                                     │    │"
+"│    │ x-api-key: …                                                                                               │    │"
 "│    │┌ Body · editable ─────────────────────────────────────────────────────────────────────────────────────────┐│    │"
 "│    ││{                                                                                                         ││    │"
 "│    ││  "model": "claude-opus-5-5",                                                                             ││    │"

@@ -24,10 +24,13 @@ fn masked_hides_every_credential_header_and_keeps_the_original() {
     let wire = request_with(
         &[
             ("content-type", "application/json"),
-            ("X-Api-Key", "sk-ant-1234567890abcdef"),
-            ("authorization", "Bearer sk-openai-1234567890"),
-            ("x-goog-api-key", "AIzaSyA1234567890abcdef"),
-            ("x-custom-token", "0123456789abcdef"),
+            ("X-Api-Key", "sk-ant-1234567890abcdefghijklmnopqrstuvwxyz"),
+            (
+                "authorization",
+                "Bearer sk-openai-1234567890abcdefghijklmnop",
+            ),
+            ("x-goog-api-key", "AIzaSyA1234567890abcdefghijklmnopqrstu"),
+            ("x-custom-token", "0123456789abcdef0123456789abcdef"),
         ],
         json!({"model": "test"}),
     );
@@ -38,11 +41,14 @@ fn masked_hides_every_credential_header_and_keeps_the_original() {
         masked.headers[0],
         ("content-type".to_string(), "application/json".to_string())
     );
-    assert_eq!(masked.headers[1].1, "sk-ant…cdef");
-    assert_eq!(masked.headers[2].1, "Bearer sk-ope…7890");
-    assert_eq!(masked.headers[3].1, "AIzaSy…cdef");
+    assert_eq!(masked.headers[1].1, "sk-ant…wxyz");
+    assert_eq!(masked.headers[2].1, "Bearer sk-ope…mnop");
+    assert_eq!(masked.headers[3].1, "AIzaSy…rstu");
     assert_eq!(masked.headers[4].1, "012345…cdef");
-    assert_eq!(wire.headers[1].1, "sk-ant-1234567890abcdef");
+    assert_eq!(
+        wire.headers[1].1,
+        "sk-ant-1234567890abcdefghijklmnopqrstuvwxyz"
+    );
 }
 
 #[test]
@@ -53,7 +59,7 @@ fn debug_does_not_print_auth_header_values() {
     );
     let shown = format!("{wire:?}");
     assert!(!shown.contains("sk-secret-1234567890"));
-    assert!(shown.contains("Bearer sk-sec…7890"));
+    assert!(shown.contains("Bearer …"));
 }
 
 #[test]
@@ -104,7 +110,7 @@ fn to_log_json_keeps_the_preview_shape_and_placeholders() {
     assert_eq!(logged["method"], json!("POST"));
     assert_eq!(logged["url"], json!(wire.url.clone()));
     assert!(!text.contains("sk-secret-1234567890"));
-    assert!(text.contains("Bearer sk-sec…7890"));
+    assert!(text.contains("Bearer …"));
     assert_eq!(logged["body"]["messages"][0]["content"], json!(placeholder));
 }
 
@@ -242,7 +248,7 @@ fn a_different_authorization_credential_is_masked_even_with_a_key()
 -> Result<(), Box<dyn std::error::Error>> {
     let wire = request_with(&[("authorization", "Basic dXNlcjpwYXNz")], json!({}));
     let command = wire.to_curl("PROVIDER_API_KEY", "sk-provider-key")?;
-    assert!(command.contains("authorization: Basic dXNlcj…YXNz"));
+    assert!(command.contains("authorization: Basic …"));
     assert!(!command.contains("$PROVIDER_API_KEY"));
     assert!(!command.contains("dXNlcjpwYXNz"));
     Ok(())
@@ -284,17 +290,20 @@ fn an_api_key_header_with_a_different_credential_is_masked()
 -> Result<(), Box<dyn std::error::Error>> {
     let wire = request_with(&[("x-api-key", "another-secret-123456")], json!({}));
     let command = wire.to_curl("PROVIDER_API_KEY", "sk-provider-key")?;
-    assert!(command.contains("x-api-key: anothe…3456"));
+    assert!(command.contains("x-api-key: …"));
     assert!(!command.contains("$PROVIDER_API_KEY"));
     Ok(())
 }
 
 #[test]
 fn curl_masks_other_secret_headers() -> Result<(), Box<dyn std::error::Error>> {
-    let wire = request_with(&[("x-custom-token", "0123456789abcdef")], json!({}));
+    let wire = request_with(
+        &[("x-custom-token", "0123456789abcdef0123456789abcdef")],
+        json!({}),
+    );
     let command = wire.to_curl("SOME_KEY", "some-other-key")?;
     assert!(command.contains("x-custom-token: 012345…cdef"));
-    assert!(!command.contains("0123456789abcdef"));
+    assert!(!command.contains("0123456789abcdef0123456789abcdef"));
     Ok(())
 }
 
@@ -429,20 +438,35 @@ fn to_curl_refuses_unexpanded_placeholders() {
 }
 
 #[test]
-fn mask_secret_keeps_six_and_four_characters() {
-    assert_eq!(mask_secret("abcdefghijkl"), "abcdef…ijkl");
+fn mask_secret_keeps_six_and_four_characters_of_a_long_secret() {
+    assert_eq!(
+        mask_secret("abcdefghijklmnopqrstuvwxyz0123456789"),
+        "abcdef…6789"
+    );
     assert_eq!(mask_secret("abcdefghij"), "…");
     assert_eq!(mask_secret(""), "…");
 }
 
 #[test]
+fn mask_secret_fully_hides_a_short_secret() {
+    // 6 + 4 of a 12-character Basic payload would show most of `user:pass`.
+    assert_eq!(mask_secret("dXNlcjpwYXNz"), "…");
+    assert_eq!(mask_secret("Bearer dXNlcjpwYXNz"), "Bearer …");
+
+    // The threshold is 24 characters: one below is hidden, one at it is not.
+    assert_eq!(mask_secret("0123456789abcdefghijklm"), "…");
+    assert_eq!(mask_secret("0123456789abcdefghijklmn"), "012345…klmn");
+}
+
+#[test]
 fn mask_secret_keeps_an_auth_scheme_and_masks_the_token() {
     assert_eq!(
-        mask_secret("Bearer sk-secret-1234567890"),
-        "Bearer sk-sec…7890"
+        mask_secret("Bearer sk-secret-1234567890abcdefghij"),
+        "Bearer sk-sec…ghij"
     );
-    assert_eq!(mask_secret("Basic dXNlcjpwYXNz"), "Basic dXNlcj…YXNz");
+    assert_eq!(mask_secret("Bearer sk-secret-1234567890"), "Bearer …");
+    assert_eq!(mask_secret("Basic dXNlcjpwYXNz"), "Basic …");
     assert_eq!(mask_secret("Bearer short"), "Bearer …");
     // A value that is not `<scheme> <token>` is masked as a whole.
-    assert_eq!(mask_secret("a=b; c=defghijkl"), "a=b; c…ijkl");
+    assert_eq!(mask_secret("a=b; c=defghijkl"), "…");
 }
