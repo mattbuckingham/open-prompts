@@ -206,7 +206,7 @@ pub(super) fn prepare_saved(
     let chat = store
         .chat(chat_id)?
         .ok_or_else(|| anyhow::anyhow!("chat {chat_id} disappeared after it was created"))?;
-    let user_message = store.append_message(chat.id, &NewMessage::user(prompt))?;
+    let user_message = store.append_message(chat.id, &NewMessage::user(prompt), &[])?;
     link_images(&mut store, user_message, &images)?;
 
     let exchange_id = store.start_exchange(&NewExchange {

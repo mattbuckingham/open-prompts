@@ -445,7 +445,7 @@ mod tests {
     fn an_exchange_round_trips_and_cascades_with_its_chat() -> Result<()> {
         let mut store = Store::open_in_memory()?;
         let chat = store.create_chat(&NewChat::default())?;
-        let message = store.append_message(chat, &NewMessage::user("hi".to_string()))?;
+        let message = store.append_message(chat, &NewMessage::user("hi".to_string()), &[])?;
         let id = store.start_exchange(&NewExchange {
             chat_id: chat,
             message_id: Some(message),

@@ -44,33 +44,11 @@ impl Store {
     /// `replacement` at that position when one is given.
     ///
     /// Used by rewind and regenerate. It runs in one transaction so a failure
-    /// cannot leave the chat with the tail deleted but no replacement.
+    /// cannot leave the chat with the tail deleted but no replacement. The
+    /// attachment rows and links are inserted in the same transaction; a
+    /// missing file is refused before anything is deleted, so a failed rewind
+    /// leaves the history untouched.
     pub fn rewind_from(
-        &mut self,
-        chat_id: ChatId,
-        position: i64,
-        replacement: Option<&NewMessage>,
-    ) -> Result<usize> {
-        self.rewrite_from(chat_id, position, replacement, &[])
-    }
-
-    /// Like [`Self::rewind_from`], but the replacement carries images.
-    ///
-    /// The attachment rows and links are inserted in the same transaction as
-    /// the replacement message. A missing file is refused before anything is
-    /// deleted, so a failed rewind leaves the history untouched.
-    pub fn rewind_from_with_attachments(
-        &mut self,
-        chat_id: ChatId,
-        position: i64,
-        replacement: Option<&NewMessage>,
-        attachments: &[(Attachment, String)],
-    ) -> Result<usize> {
-        self.rewrite_from(chat_id, position, replacement, attachments)
-    }
-
-    /// The transaction shared by the two `rewind_from` forms.
-    fn rewrite_from(
         &mut self,
         chat_id: ChatId,
         position: i64,
@@ -184,7 +162,7 @@ mod tests {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Positions")?;
         for text in ["one", "two", "three"] {
-            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+            store.append_message(chat, &NewMessage::user(text.to_string()), &[])?;
         }
         let messages = store.messages(chat)?;
         assert_eq!(
@@ -195,7 +173,7 @@ mod tests {
         assert_eq!(store.count_after(chat, 0)?, 2);
         assert_eq!(store.truncate_after(chat, 0)?, 2);
         assert_eq!(store.truncate_after(chat, 0)?, 0);
-        store.append_message(chat, &NewMessage::user("new".to_string()))?;
+        store.append_message(chat, &NewMessage::user("new".to_string()), &[])?;
         let messages = store.messages(chat)?;
         assert_eq!(
             messages.iter().map(|m| m.position).collect::<Vec<_>>(),
@@ -216,7 +194,7 @@ mod tests {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Middle")?;
         for text in ["a", "b", "c", "d"] {
-            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+            store.append_message(chat, &NewMessage::user(text.to_string()), &[])?;
         }
         let messages = store.messages(chat)?;
         assert!(store.delete_message(messages[1].id)?);
@@ -241,10 +219,10 @@ mod tests {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Rewind")?;
         for text in ["one", "two", "three", "four"] {
-            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+            store.append_message(chat, &NewMessage::user(text.to_string()), &[])?;
         }
 
-        assert_eq!(store.rewind_from(chat, 1, None)?, 3);
+        assert_eq!(store.rewind_from(chat, 1, None, &[])?, 3);
         let messages = store.messages(chat)?;
         assert_eq!(
             messages
@@ -255,7 +233,7 @@ mod tests {
         );
 
         let replacement = NewMessage::user("edited two".to_string());
-        assert_eq!(store.rewind_from(chat, 1, Some(&replacement))?, 0);
+        assert_eq!(store.rewind_from(chat, 1, Some(&replacement), &[])?, 0);
         let messages = store.messages(chat)?;
         assert_eq!(
             messages
@@ -272,7 +250,7 @@ mod tests {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Negative")?;
         for text in ["a", "b", "c"] {
-            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+            store.append_message(chat, &NewMessage::user(text.to_string()), &[])?;
         }
         store.conn.execute(
             "UPDATE messages SET position = position - 3 WHERE chat_id = ?1",
@@ -297,7 +275,7 @@ mod tests {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Gapped")?;
         for text in ["a", "b", "c"] {
-            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+            store.append_message(chat, &NewMessage::user(text.to_string()), &[])?;
         }
         store.conn.execute(
             "UPDATE messages SET position = 5 WHERE chat_id = ?1 AND position = 1",
@@ -323,7 +301,7 @@ mod tests {
         let mut store = Store::open(&temp.path().join("chats.db"))?;
         let chat = new_chat(&mut store, "Rewind image")?;
         for text in ["one", "two", "three"] {
-            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+            store.append_message(chat, &NewMessage::user(text.to_string()), &[])?;
         }
         let sha256 = "b".repeat(64);
         let Some(attachments) = store.attachments_dir() else {
@@ -339,7 +317,7 @@ mod tests {
             height: Some(1),
         };
 
-        let removed = store.rewind_from_with_attachments(
+        let removed = store.rewind_from(
             chat,
             1,
             Some(&NewMessage::user("replacement".to_string())),

@@ -162,36 +162,42 @@ fn centred(area: Rect, width: u16, height: u16) -> Rect {
 /// a trailing separator); several matches extend the longest common prefix and
 /// stay visible as candidates.
 fn complete_path(text: &str) -> Completion {
+    let (directory, prefix, expanded_is_absolute) = completion_target(text);
+    let matches = matching_entries(&directory, &prefix);
+    completion_from(text, &directory, expanded_is_absolute, matches)
+}
+
+/// The directory to list and the name prefix to match.
+fn completion_target(text: &str) -> (PathBuf, String, bool) {
     let expanded = expand_home(text);
     let expanded_is_absolute = expanded.is_absolute();
-    let trailing_separator = ends_with_separator(text);
-    let (directory, prefix) = if text.is_empty() {
-        (PathBuf::from("."), String::new())
-    } else if trailing_separator {
-        (expanded, String::new())
-    } else {
-        let parent = expanded
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let prefix = expanded
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        (parent.to_path_buf(), prefix)
-    };
+    if text.is_empty() {
+        return (PathBuf::from("."), String::new(), expanded_is_absolute);
+    }
+    if ends_with_separator(text) {
+        return (expanded, String::new(), expanded_is_absolute);
+    }
+    let parent = expanded
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let prefix = expanded
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    (parent.to_path_buf(), prefix, expanded_is_absolute)
+}
 
-    let Ok(entries) = fs::read_dir(&directory) else {
-        return Completion {
-            value: text.to_string(),
-            matches: Vec::new(),
-        };
+/// Entries in `directory` that start with `prefix`, sorted by name.
+fn matching_entries(directory: &Path, prefix: &str) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
     };
     let mut matches: Vec<(String, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with(prefix.as_str()) {
+            if !name.starts_with(prefix) {
                 return None;
             }
             // Hidden entries appear only when the user asked for them.
@@ -202,7 +208,16 @@ fn complete_path(text: &str) -> Completion {
         })
         .collect();
     matches.sort_by(|left, right| left.0.cmp(&right.0));
+    matches
+}
 
+/// Turn the matches into the field value and the visible candidates.
+fn completion_from(
+    text: &str,
+    directory: &Path,
+    expanded_is_absolute: bool,
+    matches: Vec<(String, PathBuf)>,
+) -> Completion {
     match matches.as_slice() {
         [] => Completion {
             value: text.to_string(),
@@ -223,7 +238,7 @@ fn complete_path(text: &str) -> Completion {
             let directory = if directory == Path::new(".") && !expanded_is_absolute {
                 PathBuf::new()
             } else {
-                directory
+                directory.to_path_buf()
             };
             let value = if common.is_empty() {
                 text.to_string()

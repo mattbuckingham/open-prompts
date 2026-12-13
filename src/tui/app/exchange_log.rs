@@ -12,7 +12,7 @@ use super::{App, Screen};
 impl App {
     /// Show the open chat's raw request/response log (F7).
     pub(super) fn open_exchange_log(&mut self) -> Vec<Effect> {
-        let Some(conversation) = self.conversation.as_ref() else {
+        let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status("No chat open".to_string());
             return Vec::new();
         };
@@ -93,7 +93,7 @@ mod tests {
             store,
             PathBuf::from("/nonexistent"),
         );
-        app.conversation = Some(Conversation {
+        app.view.conversation = Some(Conversation {
             chat,
             messages: Vec::new(),
             prompt: PromptState::None,

@@ -47,7 +47,7 @@ impl App {
     /// An app showing `messages`, for rendering tests.
     pub(crate) fn with_conversation(messages: Vec<crate::storage::Message>) -> App {
         let mut app = App::test_app();
-        app.conversation = Some(Conversation {
+        app.view.conversation = Some(Conversation {
             chat: test_chat(),
             messages,
             prompt: PromptState::None,
@@ -57,14 +57,14 @@ impl App {
 
     /// The number of cached renderings.
     pub(crate) fn cached_entries(&self) -> usize {
-        self.render_cache.borrow().len()
+        self.view.render_cache.borrow().len()
     }
 
     /// Replace the chat list so a view test can control it.
     pub(crate) fn set_chats_for_test(&mut self, chats: Vec<crate::storage::ChatSummary>) {
-        self.chats = chats;
-        self.selected = 0;
-        self.list_top = 0;
+        self.list.chats = chats;
+        self.list.selected = 0;
+        self.list.list_top = 0;
     }
 
     /// The open modal screen, for tests that type into it.
@@ -74,7 +74,7 @@ impl App {
 
     /// Select a message without going through the keyboard.
     pub(crate) fn select_message_for_test(&mut self, id: Option<crate::storage::MessageId>) {
-        self.selected_message = id;
+        self.view.selected_message = id;
     }
 }
 
@@ -147,7 +147,8 @@ fn create_chat(store: &mut Store, title: &str) -> i64 {
 }
 
 fn select_title(app: &mut App, title: &str) {
-    app.selected = app
+    app.list.selected = app
+        .list
         .chats
         .iter()
         .position(|chat| chat.title == title)
@@ -261,7 +262,7 @@ fn typing_in_the_focused_search_box_filters_instead_of_acting() {
 
     assert_eq!(app.search(), "d");
     assert!(app.screen().is_none());
-    assert_eq!(app.chats.len(), 2);
+    assert_eq!(app.list.chats.len(), 2);
 }
 
 #[test]
@@ -288,7 +289,7 @@ fn pressing_ctrl_f_again_keeps_letters_in_the_search_box() {
 
     assert_eq!(app.search(), "dd");
     assert!(app.screen().is_none());
-    assert_eq!(app.chats.len(), 2);
+    assert_eq!(app.list.chats.len(), 2);
 }
 
 #[test]

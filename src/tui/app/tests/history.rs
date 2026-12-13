@@ -27,7 +27,7 @@ fn ctrl(code: KeyCode) -> Event {
 
 fn append_user(store: &mut Store, chat: ChatId, text: &str) -> MessageId {
     store
-        .append_message(chat, &NewMessage::user(text.to_string()))
+        .append_message(chat, &NewMessage::user(text.to_string()), &[])
         .unwrap_or_else(|error| panic!("failed to append a user message: {error}"))
 }
 
@@ -40,6 +40,7 @@ fn append_reply(store: &mut Store, chat: ChatId, text: &str) -> MessageId {
                 "anthropic".to_string(),
                 "claude-opus-5-5".to_string(),
             ),
+            &[],
         )
         .unwrap_or_else(|error| panic!("failed to append a reply: {error}"))
 }
@@ -109,7 +110,7 @@ fn ctrl_up_and_down_move_the_message_selection() {
 fn editing_a_user_message_asks_with_the_right_later_count() {
     let (store, chat_id, [_, _, second, _]) = history_store();
     let mut app = app_over(store, chat_id);
-    app.selected_message = Some(second);
+    app.view.selected_message = Some(second);
 
     app.update(key(KeyCode::Char('e')));
     assert_eq!(app.focus, Focus::Prompt);
@@ -133,7 +134,7 @@ fn editing_a_user_message_asks_with_the_right_later_count() {
 fn regenerating_asks_for_the_reply_and_every_later_message() {
     let (store, chat_id, [_, reply, _, _]) = history_store();
     let mut app = app_over(store, chat_id);
-    app.selected_message = Some(reply);
+    app.view.selected_message = Some(reply);
 
     app.update(key(KeyCode::Char('r')));
     let message = confirm_message(&app);
@@ -152,7 +153,7 @@ fn editing_a_reply_changes_the_next_request_and_only_its_cache() {
     let user_id = append_user(&mut store, chat.id, "question");
     let reply_id = append_reply(&mut store, chat.id, "old answer");
     let mut app = app_over(store, chat.id);
-    app.selected_message = Some(reply_id);
+    app.view.selected_message = Some(reply_id);
     app.cache_markdown(user_id, 80, Text::raw("user"));
     app.cache_markdown(reply_id, 80, Text::raw("reply"));
     app.cache_markdown(reply_id, 40, Text::raw("reply"));
@@ -201,7 +202,7 @@ async fn replacing_a_user_message_sends_the_edited_history() {
     let (store, chat_id, [_, _, second, _]) = history_store();
     let mut harness = harness(config_at(&server.uri()), store, chat_id);
     harness.app.focus = Focus::Conversation;
-    harness.app.selected_message = Some(second);
+    harness.app.view.selected_message = Some(second);
 
     harness.app.update(key(KeyCode::Char('e')));
     harness.app.set_prompt("edited second");
@@ -251,7 +252,7 @@ async fn a_previewed_user_edit_still_confirms_before_sending() {
     config.settings.preview_before_send = true;
     let mut harness = harness(config, store, chat_id);
     harness.app.focus = Focus::Conversation;
-    harness.app.selected_message = Some(second);
+    harness.app.view.selected_message = Some(second);
 
     harness.app.update(key(KeyCode::Char('e')));
     harness.app.set_prompt("edited second");
@@ -298,7 +299,7 @@ async fn regenerating_a_reply_keeps_only_the_history_before_it() {
     append_user(&mut store, chat.id, "follow-up");
     let mut harness = harness(config_at(&server.uri()), store, chat.id);
     harness.app.focus = Focus::Conversation;
-    harness.app.selected_message = Some(reply);
+    harness.app.view.selected_message = Some(reply);
 
     harness.app.update(key(KeyCode::Char('r')));
     assert!(confirm_message(&harness.app).contains("2 messages"));
@@ -326,7 +327,7 @@ async fn regenerating_a_reply_keeps_only_the_history_before_it() {
 fn deleting_a_message_renumbers_and_copying_returns_its_text() {
     let (store, chat_id, [_, reply, third, _]) = history_store();
     let mut app = app_over(store, chat_id);
-    app.selected_message = Some(reply);
+    app.view.selected_message = Some(reply);
 
     app.update(key(KeyCode::Char('d')));
     assert!(confirm_message(&app).contains("2 later messages"));
@@ -340,7 +341,7 @@ fn deleting_a_message_renumbers_and_copying_returns_its_text() {
         ]
     );
 
-    app.selected_message = Some(third);
+    app.view.selected_message = Some(third);
     assert_eq!(
         app.update(key(KeyCode::Char('y'))),
         vec![Effect::CopyToClipboard {
@@ -367,7 +368,7 @@ fn l_opens_the_selected_reply_exchange() {
         })
         .unwrap_or_else(|error| panic!("failed to start an exchange: {error}"));
     let mut app = app_over(store, chat.id);
-    app.selected_message = Some(reply);
+    app.view.selected_message = Some(reply);
 
     assert_eq!(app.update(key(KeyCode::Char('l'))), Vec::new());
     assert!(matches!(app.screen(), Some(Screen::ExchangeLog(_))));

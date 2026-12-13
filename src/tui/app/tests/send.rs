@@ -116,11 +116,17 @@ async fn wait_for_chat_text(harness: &mut Harness, chat_id: ChatId) {
 
 /// Open `chat_id` through the sidebar's Enter key.
 fn switch_to(harness: &mut Harness, chat_id: ChatId) {
-    let index = match harness.app.chats.iter().position(|chat| chat.id == chat_id) {
+    let index = match harness
+        .app
+        .list
+        .chats
+        .iter()
+        .position(|chat| chat.id == chat_id)
+    {
         Some(index) => index,
         None => panic!("chat {chat_id} is not in the sidebar"),
     };
-    harness.app.selected = index;
+    harness.app.list.selected = index;
     harness.app.focus = Focus::Sidebar;
     harness.app.update(key(KeyCode::Enter));
     harness.app.focus = Focus::Prompt;

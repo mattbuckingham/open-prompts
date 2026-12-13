@@ -37,7 +37,7 @@ fn seed_chats(database: &Path) {
             .unwrap_or_else(|error| panic!("failed to create chat {index}: {error}"));
         for turn in 0..MESSAGES_PER_CHAT {
             store
-                .append_message(chat, &NewMessage::user(format!("message {turn}")))
+                .append_message(chat, &NewMessage::user(format!("message {turn}")), &[])
                 .unwrap_or_else(|error| panic!("failed to add a message: {error}"));
         }
     }

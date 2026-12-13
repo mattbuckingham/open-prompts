@@ -35,7 +35,7 @@ fn append_assistant(
         NewMessage::assistant(text.to_string(), provider.to_string(), model.to_string());
     message.native = native;
     message.edited = edited;
-    store.append_message(chat_id, &message)?;
+    store.append_message(chat_id, &message, &[])?;
     Ok(())
 }
 
@@ -218,7 +218,7 @@ fn switching_from_anthropic_to_openai_sends_earlier_replies_as_text() -> Result<
 {
     let mut store = Store::open_in_memory()?;
     let chat = chat_for(&mut store, "openai", "gpt-6.2-sol");
-    store.append_message(chat.id, &NewMessage::user("hello".to_string()))?;
+    store.append_message(chat.id, &NewMessage::user("hello".to_string()), &[])?;
     let native = json!([{
         "type": "text",
         "text": "anthropic reply",
@@ -248,7 +248,7 @@ fn switching_from_anthropic_to_openai_sends_earlier_replies_as_text() -> Result<
 fn native_is_replayed_only_for_the_same_provider_and_model() -> Result<(), Box<dyn Error>> {
     let mut store = Store::open_in_memory()?;
     let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
-    store.append_message(chat.id, &NewMessage::user("hello".to_string()))?;
+    store.append_message(chat.id, &NewMessage::user("hello".to_string()), &[])?;
     let native = json!([{"type": "text", "text": "native reply"}]);
     append_assistant(
         &mut store,
@@ -314,7 +314,7 @@ fn native_is_replayed_only_for_the_same_provider_and_model() -> Result<(), Box<d
 fn error_turns_are_skipped_and_stopped_turns_are_kept() -> Result<(), Box<dyn Error>> {
     let mut store = Store::open_in_memory()?;
     let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
-    store.append_message(chat.id, &NewMessage::user("first".to_string()))?;
+    store.append_message(chat.id, &NewMessage::user("first".to_string()), &[])?;
 
     let mut failed = NewMessage::assistant(
         "failed".to_string(),
@@ -322,7 +322,7 @@ fn error_turns_are_skipped_and_stopped_turns_are_kept() -> Result<(), Box<dyn Er
         "claude-opus-5-5".to_string(),
     );
     failed.status = MessageStatus::Error;
-    store.append_message(chat.id, &failed)?;
+    store.append_message(chat.id, &failed, &[])?;
 
     let mut stopped = NewMessage::assistant(
         "partial".to_string(),
@@ -330,8 +330,8 @@ fn error_turns_are_skipped_and_stopped_turns_are_kept() -> Result<(), Box<dyn Er
         "claude-opus-5-5".to_string(),
     );
     stopped.status = MessageStatus::Stopped;
-    store.append_message(chat.id, &stopped)?;
-    store.append_message(chat.id, &NewMessage::user("next".to_string()))?;
+    store.append_message(chat.id, &stopped, &[])?;
+    store.append_message(chat.id, &NewMessage::user("next".to_string()), &[])?;
 
     let wire = assemble_request(&test_config("anthropic"), &store, &chat, None)?;
     let messages = wire.body["messages"]

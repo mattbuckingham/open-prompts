@@ -198,7 +198,7 @@ mod tests {
     fn an_unknown_stored_status_is_reported() -> Result<()> {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Corrupt")?;
-        let message = store.append_message(chat, &NewMessage::user("hi".to_string()))?;
+        let message = store.append_message(chat, &NewMessage::user("hi".to_string()), &[])?;
         store.conn.execute(
             "UPDATE messages SET status = 'mystery' WHERE id = ?1",
             [message],
@@ -225,7 +225,7 @@ mod tests {
     fn messages_return_attachments_in_ordinal_order() -> Result<()> {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Images")?;
-        let message = store.append_message(chat, &NewMessage::user("look".to_string()))?;
+        let message = store.append_message(chat, &NewMessage::user("look".to_string()), &[])?;
         for (sha, ext) in [("e".repeat(64), "png"), ("f".repeat(64), "jpg")] {
             store.record_attachment(&Attachment {
                 sha256: sha,

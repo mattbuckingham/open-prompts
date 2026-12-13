@@ -27,8 +27,8 @@ pub(crate) fn visible_chat_rows_for(screen_height: u16) -> usize {
 impl App {
     /// Reload the list from the store, keeping the selected chat selected.
     pub(super) fn reload_chats(&mut self) {
-        let selected_id = self.chats.get(self.selected).map(|chat| chat.id);
-        let query = self.search.trim();
+        let selected_id = self.list.chats.get(self.list.selected).map(|chat| chat.id);
+        let query = self.list.search.trim();
         let result = if query.is_empty() {
             self.store.list_chats()
         } else {
@@ -37,12 +37,14 @@ impl App {
 
         match result {
             Ok(chats) => {
-                self.chats = chats;
-                match selected_id.and_then(|id| self.chats.iter().position(|chat| chat.id == id)) {
-                    Some(index) => self.selected = index,
-                    None if self.chats.is_empty() => self.selected = 0,
+                self.list.chats = chats;
+                match selected_id
+                    .and_then(|id| self.list.chats.iter().position(|chat| chat.id == id))
+                {
+                    Some(index) => self.list.selected = index,
+                    None if self.list.chats.is_empty() => self.list.selected = 0,
                     None => {
-                        self.selected = self.selected.min(self.chats.len() - 1);
+                        self.list.selected = self.list.selected.min(self.list.chats.len() - 1);
                     }
                 }
                 self.clamp_list_top();
@@ -61,34 +63,19 @@ impl App {
     /// Keep the selection inside the visible window.
     pub(super) fn clamp_list_top(&mut self) {
         let visible = self.visible_chat_rows();
-        if self.selected < self.list_top {
-            self.list_top = self.selected;
-        }
-        if self.selected >= self.list_top + visible {
-            self.list_top = self.selected + 1 - visible;
-        }
-        let max_top = self.chats.len().saturating_sub(visible);
-        self.list_top = self.list_top.min(max_top);
+        self.list.clamp_top(visible);
     }
 
     /// Move the sidebar selection by `delta` chats.
     pub(super) fn move_selection(&mut self, delta: isize) {
-        if self.chats.is_empty() {
-            return;
-        }
-        let last = self.chats.len() - 1;
-        self.selected = if delta < 0 {
-            self.selected.saturating_sub(delta.unsigned_abs())
-        } else {
-            self.selected.saturating_add(delta.unsigned_abs()).min(last)
-        };
+        self.list.move_selection(delta);
         self.clamp_list_top();
         self.needs_redraw = true;
     }
 
     /// The selected chat's ID, if any.
     pub(super) fn selected_chat_id(&self) -> Option<ChatId> {
-        self.chats.get(self.selected).map(|chat| chat.id)
+        self.list.selected_chat_id()
     }
 
     /// Open the selected chat, or explain that there is nothing to open.
@@ -120,23 +107,20 @@ impl App {
             }
         };
         let prompt = prompt_state(chat.prompt_path.as_deref());
-        self.conversation = Some(Conversation {
+        self.view.conversation = Some(Conversation {
             chat,
             messages,
             prompt,
         });
-        self.selected_message = None;
-        self.edit = None;
-        self.pending_rewind = None;
-        self.clear_pending_images();
+        self.view.selected_message = None;
         self.clear_render_cache();
-        self.scroll_back = 0;
+        self.view.scroll_back = 0;
         self.focus = Focus::Conversation;
         // A search still waiting for its debounce belongs to the list, not to
         // the chat that just opened.
-        self.search_due = None;
+        self.list.search_due = None;
         // A draft belongs to the chat that was open; never carry it across.
-        self.prompt = super::new_prompt();
+        self.composer.reset();
         self.select_chat_id(chat_id);
         self.status = None;
         self.needs_redraw = true;
@@ -144,15 +128,13 @@ impl App {
 
     /// Select `chat_id` without opening it.
     pub(super) fn select_chat_id(&mut self, chat_id: ChatId) {
-        if let Some(index) = self.chats.iter().position(|chat| chat.id == chat_id) {
-            self.selected = index;
-            self.clamp_list_top();
-        }
+        self.list.select_chat_id(chat_id);
+        self.clamp_list_top();
     }
 
     /// Open the rename dialog for the selected chat.
     pub(super) fn open_rename(&mut self) -> Vec<Effect> {
-        let Some(chat) = self.chats.get(self.selected) else {
+        let Some(chat) = self.list.chats.get(self.list.selected) else {
             self.status = Some("No chat selected".to_string());
             return Vec::new();
         };
@@ -185,7 +167,7 @@ impl App {
         };
         match self.store.rename_chat(chat_id, title) {
             Ok(_) => {
-                if let Some(conversation) = &mut self.conversation
+                if let Some(conversation) = &mut self.view.conversation
                     && conversation.chat.id == chat_id
                 {
                     conversation.chat.title = title.to_string();
@@ -200,7 +182,7 @@ impl App {
 
     /// Pin or unpin the selected chat.
     pub(super) fn toggle_pin(&mut self) -> Vec<Effect> {
-        let Some(chat) = self.chats.get(self.selected) else {
+        let Some(chat) = self.list.chats.get(self.list.selected) else {
             self.status = Some("No chat selected".to_string());
             return Vec::new();
         };
@@ -223,7 +205,7 @@ impl App {
 
     /// Ask whether the selected chat's copy keeps its history.
     pub(super) fn duplicate_selected(&mut self) -> Vec<Effect> {
-        let Some(chat) = self.chats.get(self.selected) else {
+        let Some(chat) = self.list.chats.get(self.list.selected) else {
             self.status = Some("No chat selected".to_string());
             return Vec::new();
         };
@@ -266,7 +248,7 @@ impl App {
 
     /// Ask for confirmation before deleting the selected chat.
     pub(super) fn confirm_delete(&mut self) -> Vec<Effect> {
-        let Some(chat) = self.chats.get(self.selected) else {
+        let Some(chat) = self.list.chats.get(self.list.selected) else {
             self.status = Some("No chat selected".to_string());
             return Vec::new();
         };
@@ -325,17 +307,18 @@ impl App {
         match self.store.delete_chat(chat_id) {
             Ok(_) => {
                 if self
+                    .view
                     .conversation
                     .as_ref()
                     .is_some_and(|conversation| conversation.chat.id == chat_id)
                 {
-                    self.conversation = None;
-                    self.selected_message = None;
-                    self.edit = None;
-                    self.pending_rewind = None;
-                    self.clear_pending_images();
+                    self.view.conversation = None;
+                    self.view.selected_message = None;
+                    self.composer.edit = None;
+                    self.composer.pending_rewind = None;
+                    self.composer.clear_images();
                     self.clear_render_cache();
-                    self.scroll_back = 0;
+                    self.view.scroll_back = 0;
                 }
                 self.reload_chats();
                 self.status = Some("Chat deleted".to_string());

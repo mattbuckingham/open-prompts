@@ -22,7 +22,7 @@ const DEFAULT_KEY_ENV: &str = "OPEN_PROMPTS_API_KEY";
 impl App {
     /// Show the request for the current prompt without sending it (F5).
     pub(super) fn preview_request(&mut self) -> Vec<Effect> {
-        let Some(conversation) = self.conversation.as_ref() else {
+        let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status("No chat open".to_string());
             return Vec::new();
         };
@@ -43,6 +43,7 @@ impl App {
             Some(UserDraft { text, images })
         };
         let rewind = self
+            .composer
             .edit
             .filter(|edit| edit.chat_id == chat.id && edit.role == Role::User)
             .map(|edit| edit.position);
@@ -58,7 +59,7 @@ impl App {
             }
         };
         if let Some(position) = rewind {
-            self.pending_rewind = Some(PendingRewind {
+            self.composer.pending_rewind = Some(PendingRewind {
                 action: RewindAction::ReplaceUser,
                 chat: chat.clone(),
                 position,
@@ -113,7 +114,7 @@ impl App {
         wire: WireRequest,
         draft: Option<UserDraft>,
     ) -> Vec<Effect> {
-        if let Some(pending) = self.pending_rewind.take() {
+        if let Some(pending) = self.composer.pending_rewind.take() {
             return self.open_rewind_confirm(PendingRewind {
                 wire: Some(wire),
                 draft,
@@ -132,7 +133,7 @@ impl App {
 
     /// Keep the preview's non-reserved body fields as the chat params.
     pub(super) fn keep_preview_params(&mut self, params: Map<String, Value>) {
-        let Some(conversation) = self.conversation.as_ref() else {
+        let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status("No chat open".to_string());
             return;
         };
@@ -144,7 +145,7 @@ impl App {
             .set_chat_request_settings(chat_id, &params, &headers, preview_before_send)
         {
             Ok(true) => {
-                if let Some(conversation) = &mut self.conversation
+                if let Some(conversation) = &mut self.view.conversation
                     && conversation.chat.id == chat_id
                 {
                     conversation.chat.params = params;

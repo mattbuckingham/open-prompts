@@ -515,7 +515,7 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let mut store = Store::open(&temp.path().join("chats.db"))?;
         let chat = store.create_chat(&NewChat::default())?;
-        let message = store.append_message(chat, &NewMessage::user("hello".to_string()))?;
+        let message = store.append_message(chat, &NewMessage::user("hello".to_string()), &[])?;
         store.record_attachment(&crate::storage::Attachment {
             sha256: "a".repeat(64),
             mime: "image/png".to_string(),

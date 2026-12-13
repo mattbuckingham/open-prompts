@@ -582,6 +582,7 @@ mod tests {
                 "anthropic".to_string(),
                 "claude-opus-5-5".to_string(),
             ),
+            &[],
         )?;
         let sha256 = "c".repeat(64);
         store.record_attachment(&Attachment {
@@ -641,7 +642,7 @@ mod tests {
     fn delete_cascades_messages_links_and_exchanges() -> Result<()> {
         let mut store = Store::open_in_memory()?;
         let chat = store.create_chat(&chat("Doomed"))?;
-        let message = store.append_message(chat, &NewMessage::user("hello".to_string()))?;
+        let message = store.append_message(chat, &NewMessage::user("hello".to_string()), &[])?;
         store.record_attachment(&Attachment {
             sha256: "d".repeat(64),
             mime: "image/png".to_string(),
@@ -673,9 +674,13 @@ mod tests {
     fn search_matches_titles_and_message_bodies() -> Result<()> {
         let mut store = Store::open_in_memory()?;
         let titles = store.create_chat(&chat("Project notes"))?;
-        store.append_message(titles, &NewMessage::user("project plan".to_string()))?;
+        store.append_message(titles, &NewMessage::user("project plan".to_string()), &[])?;
         let bodies = store.create_chat(&chat("Shopping"))?;
-        store.append_message(bodies, &NewMessage::user("buy a pineapple".to_string()))?;
+        store.append_message(
+            bodies,
+            &NewMessage::user("buy a pineapple".to_string()),
+            &[],
+        )?;
         let literal = store.create_chat(&chat("100% done"))?;
         let accented = store.create_chat(&chat("CAFÉ"))?;
         let backslash = store.create_chat(&chat(r"back\slash"))?;
@@ -733,7 +738,7 @@ mod tests {
         let database = temp.path().join("chats.db");
         let mut store = Store::open(&database)?;
         let chat = store.create_chat(&chat("Persistent"))?;
-        let message = store.append_message(chat, &NewMessage::user("kept".to_string()))?;
+        let message = store.append_message(chat, &NewMessage::user("kept".to_string()), &[])?;
         let sha256 = "1".repeat(64);
         store.record_attachment(&Attachment {
             sha256: sha256.clone(),

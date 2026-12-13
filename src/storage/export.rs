@@ -55,27 +55,7 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
     out.push_str("\n\n");
     let target = inline_code(&format!("{}:{}", chat.provider, chat.model));
     out.push_str(&format!("Target: `{target}`\n\n"));
-    match &chat.prompt_path {
-        Some(path) => {
-            // Stored paths are UTF-8 (see `path_to_string`); the display
-            // fallback is only for paths written by an older build.
-            let path = match path.to_str() {
-                Some(text) => inline_code(text),
-                None => inline_code(&path.display().to_string()),
-            };
-            let path = redact_text(&path, &secrets);
-            out.push_str(&format!("System prompt file: `{path}`\n\n"));
-            out.push_str("## System prompt\n\n");
-            match prompt_contents {
-                Some(contents) => {
-                    out.push_str(&redact_text(contents.trim_end(), &secrets));
-                    out.push_str("\n\n");
-                }
-                None => out.push_str("_The system prompt file could not be read._\n\n"),
-            }
-        }
-        None => out.push_str("System prompt file: none\n\n"),
-    }
+    push_system_prompt(&mut out, chat, prompt_contents, &secrets);
 
     for message in messages {
         let role = match message.role {
@@ -105,6 +85,35 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
         }
     }
     out
+}
+
+/// Append the chat's system prompt section, with its stored path.
+fn push_system_prompt(
+    out: &mut String,
+    chat: &Chat,
+    prompt_contents: Option<&str>,
+    secrets: &[String],
+) {
+    let Some(path) = &chat.prompt_path else {
+        out.push_str("System prompt file: none\n\n");
+        return;
+    };
+    // Stored paths are UTF-8 (see `path_to_string`); the display fallback is
+    // only for paths written by an older build.
+    let path = match path.to_str() {
+        Some(text) => inline_code(text),
+        None => inline_code(&path.display().to_string()),
+    };
+    let path = redact_text(&path, secrets);
+    out.push_str(&format!("System prompt file: `{path}`\n\n"));
+    out.push_str("## System prompt\n\n");
+    match prompt_contents {
+        Some(contents) => {
+            out.push_str(&redact_text(contents.trim_end(), secrets));
+            out.push_str("\n\n");
+        }
+        None => out.push_str("_The system prompt file could not be read._\n\n"),
+    }
 }
 
 /// Render a chat as pretty-printed JSON, including params and visible content.
@@ -275,8 +284,11 @@ mod tests {
             "UPDATE chats SET headers = ?2 WHERE id = ?1",
             rusqlite::params![chat_id, headers],
         )?;
-        let user =
-            store.append_message(chat_id, &NewMessage::user("Where should I go?".to_string()))?;
+        let user = store.append_message(
+            chat_id,
+            &NewMessage::user("Where should I go?".to_string()),
+            &[],
+        )?;
         let sha256 = "a".repeat(64);
         store.record_attachment(&Attachment {
             sha256: sha256.clone(),
@@ -293,7 +305,7 @@ mod tests {
             "claude-opus-5-5".to_string(),
         );
         assistant.native = Some(json!({"content": [{"type": "text", "text": "native-only"}]}));
-        store.append_message(chat_id, &assistant)?;
+        store.append_message(chat_id, &assistant, &[])?;
         let chat = match store.chat(chat_id)? {
             Some(chat) => chat,
             None => panic!("the chat should exist"),
