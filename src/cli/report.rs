@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use anyhow::{Context, bail};
 use serde_json::Value;
@@ -274,17 +275,30 @@ fn exchange_list(store: &Store, chat_id: Option<ChatId>) -> anyhow::Result<Strin
     Ok(out)
 }
 
-/// A stored unix-millisecond time in the local timezone, `YYYY-MM-DD HH:MM:SS`.
+/// The process's UTC offset, read while `main` is still single-threaded.
 ///
-/// The `time` crate cannot read the local offset in every environment; falling
-/// back to UTC still names the time, while the raw value only helps a script.
-fn local_time(millis: i64) -> String {
+/// `time` cannot read the system timezone safely once another thread may change
+/// the environment, and the CLI runs on a multi-thread runtime. So `main` calls
+/// [`capture_local_offset`] before building the runtime.
+static LOCAL_OFFSET: OnceLock<Option<UtcOffset>> = OnceLock::new();
+
+/// Read the local UTC offset before any runtime thread starts.
+pub fn capture_local_offset() {
+    LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().ok());
+}
+
+/// The captured offset, or UTC when the system timezone is unreadable.
+fn local_offset() -> UtcOffset {
+    match LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().ok()) {
+        Some(offset) => *offset,
+        None => UtcOffset::UTC,
+    }
+}
+
+/// A stored unix-millisecond time at `offset`, `YYYY-MM-DD HH:MM:SS`.
+fn format_time(millis: i64, offset: UtcOffset) -> String {
     let Ok(utc) = OffsetDateTime::from_unix_timestamp(millis.div_euclid(1_000)) else {
         return format!("{millis} ms");
-    };
-    let offset = match UtcOffset::local_offset_at(utc) {
-        Ok(offset) => offset,
-        Err(_) => UtcOffset::UTC,
     };
     let local = utc.to_offset(offset);
     format!(
@@ -296,6 +310,11 @@ fn local_time(millis: i64) -> String {
         local.minute(),
         local.second()
     )
+}
+
+/// A stored unix-millisecond time in the local timezone, `YYYY-MM-DD HH:MM:SS`.
+fn local_time(millis: i64) -> String {
+    format_time(millis, local_offset())
 }
 
 /// A reply's message ID, or `—` before the reply exists.
@@ -341,4 +360,32 @@ fn pretty_json(text: &str) -> String {
 /// The database file inside the resolved data directory.
 fn database_path(paths: &Paths) -> std::path::PathBuf {
     paths.data_dir.join("chats.db")
+}
+
+#[cfg(test)]
+mod tests {
+    use time::UtcOffset;
+
+    use super::format_time;
+
+    fn offset(hours: i8) -> UtcOffset {
+        UtcOffset::from_hms(hours, 0, 0)
+            .unwrap_or_else(|error| panic!("the test offset is invalid: {error}"))
+    }
+
+    #[test]
+    fn a_time_is_rendered_in_the_given_offset() {
+        // 2026-12-14T10:00:00Z
+        let millis = 1_797_242_400_000;
+        assert_eq!(format_time(millis, offset(2)), "2026-12-14 12:00:00");
+        assert_eq!(format_time(millis, UtcOffset::UTC), "2026-12-14 10:00:00");
+        assert_eq!(format_time(millis, offset(-5)), "2026-12-14 05:00:00");
+    }
+
+    #[test]
+    fn a_negative_offset_can_cross_into_the_previous_day() {
+        // 2026-12-14T02:00:00Z
+        let millis = 1_797_213_600_000;
+        assert_eq!(format_time(millis, offset(-5)), "2026-12-13 21:00:00");
+    }
 }

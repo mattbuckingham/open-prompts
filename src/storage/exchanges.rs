@@ -397,9 +397,18 @@ fn redact_message(message: &NewMessage, secrets: &[String]) -> NewMessage {
 fn redact_secrets(text: &str, secrets: &[String]) -> String {
     let mut redacted = text.to_string();
     for secret in secrets {
-        if secret.len() >= crate::wire::MIN_SECRET_LEN {
-            redacted = redacted.replace(secret.as_str(), &mask_secret(secret));
+        if secret.len() < crate::wire::MIN_SECRET_LEN {
+            continue;
         }
+        let masked = mask_secret(secret);
+        // A secret that already has the masked shape cannot be masked any
+        // further, so replacing it with its own mask would leave it in place.
+        let replacement = if masked == *secret {
+            "…".to_string()
+        } else {
+            masked
+        };
+        redacted = redacted.replace(secret.as_str(), &replacement);
     }
     redacted
 }
@@ -439,6 +448,12 @@ mod tests {
             "unexpected error: {error}"
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_secret_that_looks_masked_is_still_replaced() {
+        let redacted = redact_secrets("data: abcdef…wxyz\n\n", &["abcdef…wxyz".to_string()]);
+        assert_eq!(redacted, "data: …\n\n");
     }
 
     #[test]

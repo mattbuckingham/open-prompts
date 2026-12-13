@@ -264,10 +264,10 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
 /// `Bearer sk-…`) keeps the scheme and masks only the token, so `Bearer` does
 /// not eat the visible characters of the key.
 pub(crate) fn mask_secret(value: &str) -> String {
-    // Our own output already carries the marker. Returning it unchanged keeps
-    // masking idempotent: a stored, already-masked value is never masked into a
-    // different form.
-    if value.contains('…') {
+    // A stored, already-masked value must not be masked into a different form.
+    // The shape is checked exactly (not `contains`), so a credential that
+    // happens to contain an ellipsis is still masked.
+    if is_masked(value) {
         return value.to_string();
     }
     match value.split_once(' ') {
@@ -275,6 +275,25 @@ pub(crate) fn mask_secret(value: &str) -> String {
             format!("{scheme} {}", mask_token(token))
         }
         _ => mask_token(value),
+    }
+}
+
+/// Whether the value already has this module's masked shape.
+///
+/// That is `…`, or six characters, `…`, four characters, after an optional
+/// auth scheme. Nothing else is treated as masked, so a real credential is
+/// never passed through on the strength of its content.
+fn is_masked(value: &str) -> bool {
+    let token = match value.split_once(' ') {
+        Some((scheme, token)) if is_scheme(scheme) && is_single_token(token) => token,
+        _ => value,
+    };
+    if token == "…" {
+        return true;
+    }
+    match token.rsplit_once('…') {
+        Some((prefix, suffix)) => prefix.chars().count() == 6 && suffix.chars().count() == 4,
+        None => false,
     }
 }
 

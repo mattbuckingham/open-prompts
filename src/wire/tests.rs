@@ -456,6 +456,10 @@ fn mask_secret_fully_hides_a_short_secret() {
     // The threshold is 24 characters: one below is hidden, one at it is not.
     assert_eq!(mask_secret("0123456789abcdefghijklm"), "…");
     assert_eq!(mask_secret("0123456789abcdefghijklmn"), "012345…klmn");
+
+    // A value that merely contains the marker is still masked normally.
+    assert_eq!(mask_secret("abc…realsecret"), "…");
+    assert_eq!(mask_secret("Bearer abc…realsecret"), "Bearer …");
 }
 
 #[test]
