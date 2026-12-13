@@ -42,6 +42,7 @@ struct TestEnv {
     config_file: PathBuf,
     config_home: PathBuf,
     data_home: PathBuf,
+    editor: Option<PathBuf>,
 }
 
 impl TestEnv {
@@ -62,7 +63,13 @@ impl TestEnv {
             config_home,
             data_home,
             directory,
+            editor: None,
         }
+    }
+
+    /// Run this script as `$EDITOR` instead of the user's editor.
+    fn use_editor(&mut self, script: &Path) {
+        self.editor = Some(script.to_path_buf());
     }
 
     fn point_at(&self, server: &MockServer) {
@@ -83,14 +90,22 @@ impl TestEnv {
     /// sleep so the pane survives the exit and the test can read its output.
     fn script(&self) -> String {
         let home = self.directory.path();
+        let editor = match &self.editor {
+            Some(path) => format!(
+                "export VISUAL=; export EDITOR={};",
+                shell_quote(&path.display().to_string())
+            ),
+            None => String::new(),
+        };
         format!(
             "export OPEN_PROMPTS_CONFIG={}; export XDG_CONFIG_HOME={}; export XDG_DATA_HOME={}; \
-             export HOME={}; export USERPROFILE={}; {}; echo EXITED $?; sleep 60",
+             export HOME={}; export USERPROFILE={}; {} {}; echo EXITED $?; sleep 60",
             shell_quote(&self.config_file.display().to_string()),
             shell_quote(&self.config_home.display().to_string()),
             shell_quote(&self.data_home.display().to_string()),
             shell_quote(&home.display().to_string()),
             shell_quote(&home.display().to_string()),
+            editor,
             shell_quote(env!("CARGO_BIN_EXE_open-prompts")),
         )
     }
@@ -219,6 +234,40 @@ async fn startup_lists_chats_and_ctrl_q_restores_the_terminal() {
         !screen.contains("┌ Chats"),
         "the terminal must be restored after exit; screen:\n{screen}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn f4_shows_the_edited_prompt_without_another_key_press() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the editor smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let mut env = TestEnv::new();
+    env.point_at(&server);
+
+    let script = env.directory.path().join("editor.sh");
+    if let Err(error) = std::fs::write(
+        &script,
+        "#!/bin/sh\nprintf 'edited in the editor\\n' >> \"$1\"\n",
+    ) {
+        panic!("failed to write the editor script: {error}");
+    }
+    if let Err(error) = std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)) {
+        panic!("failed to make the editor script executable: {error}");
+    }
+    env.use_editor(&script);
+    seed_chat(&env.database());
+
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    session.send(&["F4"]);
+
+    // No further key press: the redraw after the editor must show the text.
+    session.wait_for("edited in the editor");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

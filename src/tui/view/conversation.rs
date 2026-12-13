@@ -12,6 +12,7 @@ use ratatui::widgets::{Block, Paragraph};
 use crate::generation::Generation;
 use crate::storage::{Chat, Message, MessageStatus, Role};
 
+use super::super::app::images::format_bytes;
 use super::super::app::{App, Conversation};
 use super::super::markdown;
 use super::super::theme::Theme;
@@ -126,7 +127,7 @@ fn append_live(
             }
         }
     } else {
-        lines.extend(markdown::render(&generation.text, width).lines);
+        lines.extend(markdown::render(&generation.text, width, theme).lines);
     }
 
     lines.push(Line::styled(
@@ -151,7 +152,7 @@ fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>
     if let Some(cached) = app.cached_markdown(message.id, width) {
         return cached.lines;
     }
-    let rendered = markdown::render(&message.content, width);
+    let rendered = markdown::render(&message.content, width, app.theme());
     let lines = rendered.lines.clone();
     app.cache_markdown(message.id, width, rendered);
     lines
@@ -216,18 +217,12 @@ fn attachment_line(
         _ => "size unknown".to_string(),
     };
     Line::styled(
-        format!("[image] {filename} · {dimensions} · {}", file_size(bytes)),
+        format!(
+            "[image] {filename} · {dimensions} · {}",
+            format_bytes(u64::from(bytes))
+        ),
         theme.muted(),
     )
-}
-
-/// Format a byte count as kilobytes or megabytes.
-fn file_size(bytes: u32) -> String {
-    if bytes >= 1_048_576 {
-        format!("{:.1} MB", f64::from(bytes) / 1_048_576.0)
-    } else {
-        format!("{} KB", bytes.div_ceil(1024))
-    }
 }
 
 /// The token and stop-reason line under a reply, when the provider reported one.
@@ -400,7 +395,7 @@ mod tests {
         });
         let app = App::with_conversation(vec![message]);
         let screen = render(&app, 80, 24);
-        assert!(screen.contains("[image] photo.png · 1024×768 · 340 KB"));
+        assert!(screen.contains("[image] photo.png · 1024×768 · 348 KB"));
     }
 
     #[test]

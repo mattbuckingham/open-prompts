@@ -9,18 +9,19 @@ use super::super::effects::Effect;
 use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::text_input::{TextInput, TextPurpose};
 use super::prompt_file::prompt_state;
-use super::{App, Conversation, Focus, NON_CONVERSATION_ROWS, Screen};
+use super::{App, Conversation, Focus, Screen, non_conversation_rows};
 
 /// Two rows per chat: title and model.
 const CHAT_ROW_LINES: u16 = 2;
 
 /// Rows the sidebar spends on the search line. The block borders are already
-/// counted in `NON_CONVERSATION_ROWS`.
+/// counted in `non_conversation_rows`.
 const SIDEBAR_CHROME_ROWS: u16 = 1;
 
 /// How many chats the sidebar can show at the current height.
-pub(crate) fn visible_chat_rows_for(screen_height: u16) -> usize {
-    let rows = screen_height.saturating_sub(NON_CONVERSATION_ROWS + SIDEBAR_CHROME_ROWS);
+pub(crate) fn visible_chat_rows_for(screen_height: u16, prompt_height: u16) -> usize {
+    let rows =
+        screen_height.saturating_sub(non_conversation_rows(prompt_height) + SIDEBAR_CHROME_ROWS);
     usize::from((rows / CHAT_ROW_LINES).max(1))
 }
 
@@ -57,7 +58,7 @@ impl App {
 
     /// The chats the sidebar can show now.
     pub(crate) fn visible_chat_rows(&self) -> usize {
-        visible_chat_rows_for(self.screen_height)
+        visible_chat_rows_for(self.screen_height, self.prompt_box_height())
     }
 
     /// Keep the selection inside the visible window.
@@ -334,8 +335,13 @@ mod tests {
 
     #[test]
     fn visible_rows_depend_on_the_terminal_height() {
-        assert_eq!(visible_chat_rows_for(24), 7);
-        assert_eq!(visible_chat_rows_for(40), 15);
-        assert_eq!(visible_chat_rows_for(5), 1);
+        assert_eq!(visible_chat_rows_for(24, 3), 7);
+        assert_eq!(visible_chat_rows_for(40, 3), 15);
+        assert_eq!(visible_chat_rows_for(5, 3), 1);
+    }
+
+    #[test]
+    fn a_taller_prompt_leaves_room_for_fewer_chats() {
+        assert_eq!(visible_chat_rows_for(40, 8), 13);
     }
 }

@@ -1,18 +1,19 @@
 //! The Markdown event renderer: parser events to styled lines.
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 
 use super::super::highlight;
+use super::super::theme::Theme;
 use super::wrap::wrap_text;
 
 /// Render `markdown` as styled lines.
 ///
 /// `width` is the width available to the conversation pane. It is used for
 /// rules and to wrap the finished document.
-pub(crate) fn render(markdown: &str, width: u16) -> Text<'static> {
-    let mut renderer = Renderer::new(width);
+pub(crate) fn render(markdown: &str, width: u16, theme: Theme) -> Text<'static> {
+    let mut renderer = Renderer::new(width, theme);
     for event in Parser::new_ext(markdown, Options::empty()) {
         renderer.event(event);
     }
@@ -57,11 +58,13 @@ struct Renderer {
     link_destinations: Vec<String>,
     /// The width available for rules.
     width: usize,
+    /// The app theme, for the colours of inline code, links, quotes and rules.
+    theme: Theme,
 }
 
 impl Renderer {
     /// Start a renderer for a pane `width` columns wide.
-    fn new(width: u16) -> Renderer {
+    fn new(width: u16, theme: Theme) -> Renderer {
         Renderer {
             lines: Vec::new(),
             spans: Vec::new(),
@@ -74,6 +77,7 @@ impl Renderer {
             code: None,
             link_destinations: Vec::new(),
             width: usize::from(width.max(1)),
+            theme,
         }
     }
 
@@ -119,7 +123,7 @@ impl Renderer {
             Tag::Paragraph => {}
             Tag::Heading { level, .. } => {
                 self.end_line();
-                self.push_style(heading_style(level));
+                self.push_style(heading_style(level, self.theme));
             }
             Tag::BlockQuote(_) => {
                 self.end_line();
@@ -205,7 +209,7 @@ impl Renderer {
                 if let Some(destination) = self.link_destinations.pop()
                     && !destination.is_empty()
                 {
-                    self.styled_text(&format!(" ({destination})"), Style::new().fg(Color::Blue));
+                    self.styled_text(&format!(" ({destination})"), self.theme.accent());
                 }
             }
             _ => {}
@@ -221,7 +225,7 @@ impl Renderer {
 
     /// Append inline code with its own style.
     fn inline_code(&mut self, code: &str) {
-        self.styled_text(code, Style::new().fg(Color::Yellow));
+        self.styled_text(code, self.theme.warning());
     }
 
     /// Append styled text.
@@ -247,7 +251,7 @@ impl Renderer {
         if code.is_empty() {
             return;
         }
-        match highlight::highlight_code(&block.language, code) {
+        match highlight::highlight_code(&block.language, code, self.theme) {
             Some(lines) => self.lines.extend(lines),
             None => {
                 for line in code.split('\n') {
@@ -261,10 +265,8 @@ impl Renderer {
     fn rule(&mut self) {
         self.end_line();
         self.blank_line();
-        self.lines.push(Line::styled(
-            "─".repeat(self.width),
-            Style::new().fg(Color::DarkGray),
-        ));
+        self.lines
+            .push(Line::styled("─".repeat(self.width), self.theme.muted()));
         self.blank_line();
     }
 
@@ -274,15 +276,14 @@ impl Renderer {
             return;
         }
         for _ in 0..self.quote_depth {
-            self.spans
-                .push(Span::styled("> ", Style::new().fg(Color::DarkGray)));
+            self.spans.push(Span::styled("> ", self.theme.muted()));
         }
         if let Some(depth) = self.lists.len().checked_sub(1) {
             let indent = "  ".repeat(depth);
             match self.pending_marker.take() {
                 Some(marker) => self.spans.push(Span::styled(
                     format!("{indent}{marker}"),
-                    Style::new().fg(Color::Cyan),
+                    self.theme.accent(),
                 )),
                 None => self.spans.push(Span::raw(format!("{indent}  "))),
             }
@@ -331,14 +332,12 @@ impl Renderer {
 }
 
 /// The style for a heading level.
-fn heading_style(level: HeadingLevel) -> Style {
-    let colour = match level {
-        HeadingLevel::H1 => Color::Cyan,
-        HeadingLevel::H2 => Color::Green,
-        HeadingLevel::H3 => Color::Yellow,
-        _ => Color::White,
+fn heading_style(level: HeadingLevel, theme: Theme) -> Style {
+    let style = match level {
+        HeadingLevel::H1 => theme.accent(),
+        HeadingLevel::H2 => theme.success(),
+        HeadingLevel::H3 => theme.warning(),
+        _ => theme.base(),
     };
-    Style::new()
-        .fg(colour)
-        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
 }

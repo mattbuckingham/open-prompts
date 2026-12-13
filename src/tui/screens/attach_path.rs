@@ -98,6 +98,7 @@ impl AttachPath {
         let block = Block::bordered()
             .title(" Attach image ")
             .style(theme.base());
+        super::clear(frame, popup);
         theme::fill(frame, popup, theme);
         frame.render_widget(block.clone(), popup);
         let inner = block.inner(popup);

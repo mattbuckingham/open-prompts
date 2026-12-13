@@ -225,3 +225,104 @@ async fn the_harness_reports_the_row_style_and_status_lines() {
         scenario.app().theme().base().bg
     );
 }
+
+/// An open chat with a prompt and a reply, so an overlay has panes behind it.
+async fn conversation_scenario() -> Scenario {
+    let mut scenario =
+        Scenario::with_chats(&[("Overlay chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_TEXT)
+        .await;
+    scenario.keys("enter tab");
+    scenario.type_text("behind the popup");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+    scenario
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn overlays_blank_the_panes_behind_them() {
+    let cases = [
+        ("overlay_help", "f1", "f1"),
+        ("overlay_palette", "ctrl+p", "esc"),
+        ("overlay_picker", "ctrl+n", "esc"),
+        ("overlay_params", "ctrl+t", "esc"),
+        ("overlay_preview", "f5", "esc"),
+        ("overlay_attach", "ctrl+a", "esc"),
+    ];
+    for (name, open, close) in cases {
+        let mut scenario = conversation_scenario().await;
+        scenario.type_text("preview me");
+        scenario.keys(open);
+        insta::assert_snapshot!(name, scenario.screen());
+        scenario.keys(close);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_prompt_file_and_delete_dialogs_blank_the_conversation() {
+    let cases = [
+        ("overlay_text_input", "choose system prompt"),
+        ("overlay_confirm", "delete chat"),
+    ];
+    for (name, filter) in cases {
+        let mut scenario = conversation_scenario().await;
+        scenario.keys("ctrl+p");
+        scenario.type_text(filter);
+        scenario.keys("enter");
+        insta::assert_snapshot!(name, scenario.screen());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_exchange_log_list_and_detail_blank_the_conversation() {
+    let mut scenario = conversation_scenario().await;
+
+    scenario.keys("ctrl+l");
+    let list = scenario.screen();
+    assert!(list.contains("Exchange log"), "screen:\n{list}");
+    assert!(!list.contains("behind the popup"), "screen:\n{list}");
+
+    scenario.keys("enter");
+    let detail = scenario.screen();
+    assert!(!detail.contains("behind the popup"), "screen:\n{detail}");
+    assert_ne!(list, detail);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_three_line_prompt_shows_three_lines() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.keys("enter tab");
+    scenario.type_text("first line");
+    scenario.keys("shift+enter");
+    scenario.type_text("second line");
+    scenario.keys("shift+enter");
+    scenario.type_text("third line");
+
+    let screen = scenario.screen();
+    for line in ["first line", "second line", "third line"] {
+        assert!(screen.contains(line), "screen:\n{screen}");
+    }
+    insta::assert_snapshot!("three_line_prompt", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_title_still_shows_the_streaming_mark() {
+    let title = "A very long chat title that overflows the sidebar";
+    let mut scenario = Scenario::with_chats(&[(title, "anthropic", "claude-opus-5-5")]).await;
+    scenario.mock_slow_stream(ProviderType::Anthropic, ANTHROPIC_TEXT);
+    let chat_id = scenario.chat_id(0);
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario.wait_until(|app| app.is_streaming(chat_id)).await;
+
+    let screen = scenario.screen();
+    let row = screen
+        .lines()
+        .find(|line| line.contains('│') && line.contains("A very long"))
+        .unwrap_or_else(|| panic!("the title row is missing; screen:\n{screen}"));
+    assert!(row.contains('~'), "row:\n{row}");
+    insta::assert_snapshot!("long_title_streaming", screen);
+}

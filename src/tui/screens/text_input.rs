@@ -99,6 +99,7 @@ impl TextInput {
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 60, 5);
         let text = self.value.iter().collect::<String>();
+        super::clear(frame, popup);
         theme::fill(frame, popup, theme);
         frame.render_widget(
             Paragraph::new(format!(" {text}\n\n Enter save · Esc cancel"))

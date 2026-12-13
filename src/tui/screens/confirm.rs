@@ -2,7 +2,8 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::text::Text;
+use ratatui::widgets::{Block, Paragraph, Wrap};
 
 use std::path::PathBuf;
 
@@ -10,6 +11,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::storage::{ChatId, MessageId};
 
+use super::super::markdown::wrap_text;
 use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 
@@ -145,15 +147,21 @@ impl Confirm {
 
     /// Draw the dialog centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
-        let popup = centred_popup(area, 70, 7);
-        theme::fill(frame, popup, theme);
         let hint = match &self.alternate {
             Some(alternate) => format!(" y {} · n {} · Esc cancel", self.verb, alternate.verb),
             None => format!(" Enter/y {} · Esc/n cancel", self.verb),
         };
+        // Two border columns leave 68 for the message; the popup grows with it.
+        let message = format!(" {}", self.message());
+        let rows = wrap_text(Text::raw(message), 68).lines.len();
+        let height = u16::try_from(rows).unwrap_or(u16::MAX).saturating_add(4);
+        let popup = centred_popup(area, 70, height);
+        super::clear(frame, popup);
+        theme::fill(frame, popup, theme);
         frame.render_widget(
             Paragraph::new(format!(" {}\n\n{hint}", self.message()))
                 .style(theme.base())
+                .wrap(Wrap { trim: false })
                 .block(
                     Block::bordered()
                         .title(format!(" {} ", self.title))
@@ -230,5 +238,35 @@ mod tests {
                 copy_history: false,
             })
         );
+    }
+
+    #[test]
+    fn a_long_message_wraps_inside_the_popup() {
+        let confirm = Confirm::new(
+            "Delete chat",
+            "Delete this chat and its 12 messages? The whole conversation cannot be recovered."
+                .to_string(),
+            ConfirmKind::DeleteChat(7),
+        );
+        let screen = draw(&confirm, 80, 24);
+        assert!(screen.contains("conversation cannot"), "screen:\n{screen}");
+        assert!(screen.contains("be recovered."), "screen:\n{screen}");
+        assert!(screen.contains("Enter/y delete"), "screen:\n{screen}");
+    }
+
+    /// Draw the dialog over a blank terminal and return its text.
+    fn draw(confirm: &Confirm, width: u16, height: u16) -> String {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let backend = TestBackend::new(width, height);
+        let mut terminal = match Terminal::new(backend) {
+            Ok(terminal) => terminal,
+            Err(error) => panic!("failed to create the test terminal: {error}"),
+        };
+        if let Err(error) = terminal.draw(|frame| confirm.draw(frame, frame.area(), Theme::Dark)) {
+            panic!("failed to draw the dialog: {error}");
+        }
+        terminal.backend().to_string()
     }
 }

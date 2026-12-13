@@ -5,7 +5,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
 
-use super::app::{App, Screen};
+use super::app::{App, Screen, prompt_box_height_for};
 use super::screens;
 use super::theme;
 
@@ -21,13 +21,14 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     let theme = app.theme();
     theme::fill(frame, area, theme);
+    let prompt_height = prompt_box_height_for(app.prompt().lines().len(), area.height);
 
     let rows = Layout::vertical([
-        Constraint::Length(1), // header
-        Constraint::Min(1),    // sidebar and conversation
-        Constraint::Length(1), // attachment chips
-        Constraint::Length(3), // prompt
-        Constraint::Length(1), // footer
+        Constraint::Length(1),             // header
+        Constraint::Min(1),                // sidebar and conversation
+        Constraint::Length(1),             // attachment chips
+        Constraint::Length(prompt_height), // prompt
+        Constraint::Length(1),             // footer
     ])
     .split(area);
 

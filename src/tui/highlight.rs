@@ -10,19 +10,26 @@ use std::sync::{Once, OnceLock};
 
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use syntect::highlighting::{FontStyle, Theme, ThemeSet};
+use syntect::highlighting::{FontStyle, ThemeSet};
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
 
-/// The bundled syntect theme used for code blocks.
-const THEME_NAME: &str = "base16-ocean.dark";
+use super::theme::Theme;
 
 /// Everything highlighting needs, loaded together off the startup path.
 struct Highlighter {
     /// Bundled syntax definitions.
     syntaxes: SyntaxSet,
-    /// The theme selected from the bundled themes.
-    theme: Theme,
+    /// Every bundled syntect theme, so the app theme can pick one at draw time.
+    themes: ThemeSet,
+}
+
+/// The syntect theme code blocks use under this app theme.
+fn theme_name(theme: Theme) -> &'static str {
+    match theme {
+        Theme::Dark => "base16-ocean.dark",
+        Theme::Light => "InspiredGitHub",
+    }
 }
 
 /// The loaded highlighter, or `None` while the background load is running.
@@ -54,7 +61,11 @@ pub(crate) fn take_ready_notice() -> bool {
 
 /// Highlight `code` as `language`, or return `None` while assets are loading or
 /// when the language is unknown.
-pub(crate) fn highlight_code(language: &str, code: &str) -> Option<Vec<Line<'static>>> {
+pub(crate) fn highlight_code(
+    language: &str,
+    code: &str,
+    theme: Theme,
+) -> Option<Vec<Line<'static>>> {
     if language.trim().is_empty() {
         return None;
     }
@@ -64,7 +75,11 @@ pub(crate) fn highlight_code(language: &str, code: &str) -> Option<Vec<Line<'sta
         .syntaxes
         .find_syntax_by_token(language)
         .or_else(|| highlighter.syntaxes.find_syntax_by_extension(language))?;
-    let mut lines = syntect::easy::HighlightLines::new(syntax, &highlighter.theme);
+    let syntect_theme = match highlighter.themes.themes.get(theme_name(theme)) {
+        Some(found) => found,
+        None => highlighter.themes.themes.values().next()?,
+    };
+    let mut lines = syntect::easy::HighlightLines::new(syntax, syntect_theme);
     let mut highlighted = Vec::new();
 
     for line in LinesWithEndings::from(code) {
@@ -87,13 +102,10 @@ pub(crate) fn highlight_code(language: &str, code: &str) -> Option<Vec<Line<'sta
 
 /// Build the highlighter from syntect's bundled assets.
 fn load() -> Highlighter {
-    let syntaxes = SyntaxSet::load_defaults_newlines();
-    let themes = ThemeSet::load_defaults();
-    let theme = match themes.themes.get(THEME_NAME) {
-        Some(theme) => theme.clone(),
-        None => themes.themes.values().next().cloned().unwrap_or_default(),
-    };
-    Highlighter { syntaxes, theme }
+    Highlighter {
+        syntaxes: SyntaxSet::load_defaults_newlines(),
+        themes: ThemeSet::load_defaults(),
+    }
 }
 
 /// Convert a syntect style to a ratatui style.
@@ -127,7 +139,7 @@ pub(crate) mod tests {
     #[test]
     fn highlights_a_known_language() {
         load_now();
-        let lines = highlight_code("rust", "fn main() {\n    let x = 1;\n}\n")
+        let lines = highlight_code("rust", "fn main() {\n    let x = 1;\n}\n", Theme::Dark)
             .unwrap_or_else(|| panic!("Rust should be a bundled syntax"));
         assert_eq!(lines.len(), 3);
         let text = lines[0]
@@ -142,7 +154,30 @@ pub(crate) mod tests {
     #[test]
     fn an_unknown_language_renders_plainly() {
         load_now();
-        assert!(highlight_code("not-a-language", "abc").is_none());
-        assert!(highlight_code("", "abc").is_none());
+        assert!(highlight_code("not-a-language", "abc", Theme::Dark).is_none());
+        assert!(highlight_code("", "abc", Theme::Dark).is_none());
+    }
+
+    #[test]
+    fn each_app_theme_has_its_own_syntect_theme() {
+        load_now();
+        let highlighter = match HIGHLIGHTER.get() {
+            Some(highlighter) => highlighter,
+            None => panic!("the highlighter should be loaded"),
+        };
+        let names = [theme_name(Theme::Dark), theme_name(Theme::Light)];
+        for name in names {
+            assert!(
+                highlighter.themes.themes.contains_key(name),
+                "syntect has no theme named {name}"
+            );
+        }
+        assert_ne!(names[0], names[1]);
+
+        let dark = highlight_code("rust", "fn main() {}", Theme::Dark)
+            .unwrap_or_else(|| panic!("Rust should be a bundled syntax"));
+        let light = highlight_code("rust", "fn main() {}", Theme::Light)
+            .unwrap_or_else(|| panic!("Rust should be a bundled syntax"));
+        assert_ne!(dark[0].spans[0].style.fg, light[0].spans[0].style.fg);
     }
 }

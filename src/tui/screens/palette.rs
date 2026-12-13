@@ -94,6 +94,7 @@ impl Palette {
     /// Draw the palette centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 70, 24);
+        super::clear(frame, popup);
         theme::fill(frame, popup, theme);
         let block = Block::bordered()
             .title(" Command palette ")

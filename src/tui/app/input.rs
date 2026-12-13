@@ -21,7 +21,7 @@ use super::super::screens::palette::{Palette, PaletteEvent};
 use super::super::screens::params_editor::{ParamsEditor, ParamsEvent};
 use super::super::screens::request_preview::{PreviewEvent, RequestPreview};
 use super::super::screens::text_input::{TextEvent, TextInput};
-use super::{App, Focus, NON_CONVERSATION_ROWS, Screen};
+use super::{App, Focus, Screen, non_conversation_rows};
 
 impl App {
     /// Apply one terminal event, returning the effects it requires.
@@ -363,7 +363,7 @@ impl App {
     /// The number of rows one page scroll moves: the visible conversation rows.
     fn page_lines(&self) -> u16 {
         self.screen_height
-            .saturating_sub(NON_CONVERSATION_ROWS)
+            .saturating_sub(non_conversation_rows(self.prompt_box_height()))
             .max(1)
     }
 

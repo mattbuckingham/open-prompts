@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: scenario.screen()
+---
+" Overlay chat · anthropic:claude-opus-5-5 · prompt: none                                                                "
+"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││You                                                                                         │"
+"│   Overlay chat         ││behind the popup                                                                            │"
+"│   claude-opus-5-5      ││                                                                                            │"
+"│                        ││Assistant · anthropic:claude-opus-5-5                                                       │"
+"│                        ││Hello, world                                                                                │"
+"│                        ││stop: end_turn · 25 in / 12 out                                                             │"
+"│                        ┌ Command palette ───────────────────────────────────────────────────┐                        │"
+"│                        │>                                                                   │                        │"
+"│                        │ Ctrl+Q      Quit                                                   │                        │"
+"│                        │ F1          Show help                                              │                        │"
+"│                        │ Ctrl+P      Open command palette                                   │                        │"
+"│                        │ Ctrl+B      Toggle sidebar                                         │                        │"
+"│                        │ Ctrl+R      Toggle raw text                                        │                        │"
+"│                        │ Tab         Next pane                                              │                        │"
+"│                        │ PgUp        Page up                                                │                        │"
+"│                        │ PgDn        Page down                                              │                        │"
+"│                        │ Home        Scroll to top                                          │                        │"
+"│                        │ End         Scroll to bottom                                       │                        │"
+"│                        │ Ctrl+F      Search chats                                           │                        │"
+"│                        │ Ctrl+↑      Select previous message                                │                        │"
+"│                        │ Ctrl+↓      Select next message                                    │                        │"
+"│                        │ e           Edit message                                           │                        │"
+"│                        │ r           Regenerate reply                                       │                        │"
+"│                        │ d           Delete message                                         │                        │"
+"│                        │ y           Copy message                                           │                        │"
+"│                        │ o           Open image                                             │                        │"
+"│                        │ l           Open message exchange                                  │                        │"
+"│                        │ Ctrl+L      Open exchange log                                      │                        │"
+"│                        │ Enter run · Esc close · type to filter                             │                        │"
+"│                        └────────────────────────────────────────────────────────────────────┘                        │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│preview me                                                                                                            │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" Enter send · Shift+Enter newline · Tab focus · Ctrl+P palette · F1 help                                                "
+
+cursor: hidden
+focus: Prompt
+status: none

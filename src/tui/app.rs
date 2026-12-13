@@ -365,9 +365,21 @@ pub(crate) enum Screen {
     AttachPath(Box<AttachPath>),
 }
 
-/// Rows outside the conversation's inner area: header, attachment chips,
-/// prompt box, footer, and the conversation block's two borders.
-pub(crate) const NON_CONVERSATION_ROWS: u16 = 8;
+/// Rows outside the conversation's inner area when the prompt box is
+/// `prompt_height` tall: the header, the attachment chips, the footer and the
+/// conversation block's two borders.
+pub(crate) fn non_conversation_rows(prompt_height: u16) -> u16 {
+    5 + prompt_height
+}
+
+/// The prompt box's height: one row per text line plus borders, no more than a
+/// third of the screen and never below the empty box's three rows.
+pub(crate) fn prompt_box_height_for(lines: usize, screen_height: u16) -> u16 {
+    let text_rows = u16::try_from(lines.max(1)).unwrap_or(u16::MAX);
+    let height = text_rows.saturating_add(2);
+    let maximum = (screen_height / 3).max(3);
+    height.clamp(3, maximum)
+}
 
 /// State the views read and `update` changes.
 pub(crate) struct App {
@@ -539,6 +551,11 @@ impl App {
         self.screen_height = height;
         let visible = self.visible_chat_rows();
         self.list.clamp_top(visible);
+    }
+
+    /// The prompt box's current height, from the text it holds.
+    pub(crate) fn prompt_box_height(&self) -> u16 {
+        prompt_box_height_for(self.composer.prompt.lines().len(), self.screen_height)
     }
 
     /// Record the furthest the conversation can be scrolled back.

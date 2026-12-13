@@ -106,6 +106,7 @@ impl ParamsEditor {
     /// Draw the editor over `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 110, area.height);
+        super::clear(frame, popup);
         theme::fill(frame, popup, theme);
         let block = Block::bordered()
             .title(format!(" Params · {} ", self.provider))

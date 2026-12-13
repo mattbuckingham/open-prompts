@@ -1,12 +1,19 @@
 //! Behaviour tests for the Markdown renderer.
 
-use ratatui::style::{Color, Modifier};
+use ratatui::style::Modifier;
+
+use crate::tui::theme::Theme;
 
 use super::*;
 
+/// Render with the dark theme, the default in these tests.
+fn render_dark(markdown: &str, width: u16) -> ratatui::text::Text<'static> {
+    render(markdown, width, Theme::Dark)
+}
+
 /// Render and join each line's spans into its visible text.
 fn lines(markdown: &str) -> Vec<String> {
-    render(markdown, 80)
+    render_dark(markdown, 80)
         .lines
         .iter()
         .map(|line| {
@@ -20,7 +27,7 @@ fn lines(markdown: &str) -> Vec<String> {
 
 #[test]
 fn renders_headings_without_markers() {
-    let rendered = render("# Title\n\n## Subtitle", 40);
+    let rendered = render_dark("# Title\n\n## Subtitle", 40);
     assert_eq!(rendered.lines[0].spans[0].content.as_ref(), "Title");
     assert!(
         rendered.lines[0]
@@ -47,7 +54,7 @@ fn renders_nested_lists_with_indentation() {
 
 #[test]
 fn renders_inline_code_and_emphasis() {
-    let rendered = render("Use `cargo test` for **bold** and *soft* text.", 80);
+    let rendered = render_dark("Use `cargo test` for **bold** and *soft* text.", 80);
     let text = rendered.lines[0]
         .spans
         .iter()
@@ -60,7 +67,7 @@ fn renders_inline_code_and_emphasis() {
         .iter()
         .find(|span| span.content.as_ref() == "cargo test");
     let code = code.unwrap_or_else(|| panic!("inline code span missing"));
-    assert_eq!(code.style.fg, Some(Color::Yellow));
+    assert_eq!(code.style.fg, Theme::Dark.warning().fg);
 
     let bold = rendered.lines[0]
         .spans
@@ -86,7 +93,7 @@ fn renders_fenced_code_as_its_text() {
 
 #[test]
 fn wraps_long_code_lines_at_the_pane_width() {
-    let rendered = render("```\nabcdef\n```", 3);
+    let rendered = render_dark("```\nabcdef\n```", 3);
     let text: Vec<String> = rendered
         .lines
         .iter()
@@ -104,16 +111,31 @@ fn wraps_long_code_lines_at_the_pane_width() {
 fn renders_quotes_and_rules() {
     assert_eq!(lines("> quoted"), vec!["> quoted"]);
 
-    let rule = render("---", 5);
+    let rule = render_dark("---", 5);
     assert_eq!(rule.lines[0].spans[0].content.as_ref(), "─────");
 }
 
 #[test]
 fn blank_markdown_renders_no_lines() {
-    assert!(render("   \n\n", 40).lines.is_empty());
+    assert!(render_dark("   \n\n", 40).lines.is_empty());
 }
 
 #[test]
 fn repeated_blank_lines_collapse_to_one() {
     assert_eq!(lines("a\n\n\n\nb"), vec!["a", "", "b"]);
+}
+
+#[test]
+fn markdown_colours_follow_the_theme() {
+    let light = render("Use `code` here.", 40, Theme::Light);
+    let inline = light.lines[0]
+        .spans
+        .iter()
+        .find(|span| span.content.as_ref() == "code")
+        .unwrap_or_else(|| panic!("inline code span missing"));
+    assert_eq!(inline.style.fg, Theme::Light.warning().fg);
+    assert_ne!(Theme::Dark.warning().fg, Theme::Light.warning().fg);
+
+    let heading = render("#### Fourth level", 40, Theme::Light);
+    assert_eq!(heading.lines[0].spans[0].style.fg, Theme::Light.base().fg);
 }

@@ -93,15 +93,15 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &App, theme: Theme) {
 fn chat_item(chat: &ChatSummary, streaming: bool, theme: Theme) -> ListItem<'static> {
     let pin = if chat.pinned { "*" } else { " " };
     let live = if streaming { "~" } else { " " };
+    // The live mark sits before the title so a long title cannot hide it.
     let title = Line::from(vec![
         Span::styled(pin, theme.warning()),
+        Span::styled(live, theme.success()),
         Span::raw(" "),
         Span::styled(
             chat.title.clone(),
             Style::new().add_modifier(Modifier::BOLD),
         ),
-        Span::raw(" "),
-        Span::styled(live, theme.success()),
     ]);
     let target = Line::from(vec![
         Span::raw("   "),
