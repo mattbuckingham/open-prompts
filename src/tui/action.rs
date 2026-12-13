@@ -199,7 +199,7 @@ impl Action {
             Action::Send => "Send prompt",
             Action::AttachImage => "Attach image",
             Action::InsertNewline => "New line",
-            Action::StopSend => "Stop streaming",
+            Action::StopSend => "Stop, cancel or focus",
             Action::EditPrompt => "Edit prompt in editor",
             Action::PreviewRequest => "Preview request",
             Action::EditParams => "Edit params and headers",

@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+" Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
+"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││▌ You                                                                                       │"
+"│   Test chat            ││message 0                                                                                   │"
+"│   claude-opus-5-5      ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 1                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 2                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 3                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 4                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 5                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 6                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 7                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 8                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 9                                                                                   │"
+"│                        ││                                                                                            │"
+"│                        ││You                                                                                         │"
+"│                        ││message 10                                                                                  │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" ↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit                                               "
+
+cursor: hidden
+focus: Conversation
+status: none

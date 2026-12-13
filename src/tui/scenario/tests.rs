@@ -2,6 +2,7 @@
 
 use crate::config::ProviderType;
 use crate::storage::MessageStatus;
+use crate::tui::app::{Focus, Screen};
 use crate::tui::effects::Effect;
 
 use super::Scenario;
@@ -325,4 +326,140 @@ async fn a_long_title_still_shows_the_streaming_mark() {
         .unwrap_or_else(|| panic!("the title row is missing; screen:\n{screen}"));
     assert!(row.contains('~'), "row:\n{row}");
     insta::assert_snapshot!("long_title_streaming", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_focused_pane_draws_an_accent_border() {
+    use ratatui::style::Modifier;
+
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let accent = scenario.app().theme().accent().fg;
+
+    // The sidebar starts focused: its left border and bold title.
+    assert_eq!(scenario.app().focus(), Focus::Sidebar);
+    assert_eq!(scenario.cell_style(0, 1).fg, accent);
+    assert!(
+        scenario
+            .cell_style(2, 1)
+            .add_modifier
+            .contains(Modifier::BOLD)
+    );
+
+    scenario.keys("tab");
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+    assert_eq!(scenario.cell_style(26, 1).fg, accent);
+    assert_ne!(scenario.cell_style(0, 1).fg, accent);
+
+    scenario.keys("tab");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    assert_eq!(scenario.cell_style(0, 36).fg, accent);
+    assert_ne!(scenario.cell_style(26, 1).fg, accent);
+    insta::assert_snapshot!("focus_on_the_prompt", scenario.screen());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_status_disappears_on_the_next_key_press() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+
+    scenario.keys("enter");
+    scenario.keys("ctrl+up");
+    assert!(
+        scenario
+            .screen()
+            .contains("status: This chat has no messages"),
+        "screen:\n{}",
+        scenario.screen()
+    );
+
+    scenario.keys("tab");
+    assert!(
+        scenario.screen().contains("status: none"),
+        "screen:\n{}",
+        scenario.screen()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn esc_from_the_conversation_focuses_the_prompt() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+
+    scenario.keys("enter");
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+
+    scenario.keys("esc");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    insta::assert_snapshot!("esc_focuses_the_prompt", scenario.screen());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn esc_stops_a_stream_before_it_focuses_the_prompt() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.mock_slow_stream(ProviderType::Anthropic, ANTHROPIC_TEXT);
+    let chat_id = scenario.chat_id(0);
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario.wait_until(|app| app.is_streaming(chat_id)).await;
+
+    // Prompt -> sidebar -> conversation, then Esc stops the stream in place.
+    scenario.keys("tab tab");
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+    scenario.keys("esc");
+    scenario.wait_idle().await;
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+    assert_eq!(
+        conversation_messages(&scenario)[1].status,
+        MessageStatus::Stopped
+    );
+
+    scenario.keys("esc");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ctrl_n_then_a_target_leaves_focus_on_the_prompt() {
+    let mut scenario = Scenario::with_size(120, 40).await;
+
+    scenario.keys("ctrl+n");
+    assert!(matches!(scenario.app().screen(), Some(Screen::Picker(_))));
+
+    scenario.keys("enter");
+    assert!(scenario.app().screen().is_none());
+    assert!(scenario.app().conversation().is_some());
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn selecting_the_first_message_of_a_long_chat_scrolls_it_into_view() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    let contents = (0..30)
+        .map(|index| format!("message {index}"))
+        .collect::<Vec<_>>();
+    let contents = contents.iter().map(String::as_str).collect::<Vec<_>>();
+    scenario
+        .app_mut()
+        .seed_messages_for_test(chat_id, &contents);
+
+    for _ in 0..30 {
+        scenario.keys("ctrl+up");
+    }
+
+    let screen = scenario.screen();
+    assert!(screen.contains("▌ You"), "screen:\n{screen}");
+    assert!(screen.contains("message 0"), "screen:\n{screen}");
+    insta::assert_snapshot!("selection_scrolls_into_view", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn duplicating_a_chat_leaves_focus_on_the_prompt() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+
+    scenario.keys("c");
+    scenario.keys("enter");
+
+    assert_eq!(scenario.app().chats().len(), 2);
+    assert!(scenario.app().conversation().is_some());
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
 }

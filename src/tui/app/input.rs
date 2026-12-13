@@ -349,14 +349,19 @@ impl App {
         }
     }
 
-    /// Cancel an edit first, or stop the open chat's running reply.
+    /// Esc: stop the open chat's running reply, cancel an edit, or focus the
+    /// prompt (PRODUCT_SPEC F10).
     fn stop_send(&mut self) -> Vec<Effect> {
+        if let Some(conversation) = &self.view.conversation
+            && self.generations.is_streaming(conversation.chat.id)
+        {
+            self.generations.cancel(conversation.chat.id);
+            return Vec::new();
+        }
         if self.composer.edit.is_some() {
             return self.cancel_edit();
         }
-        if let Some(conversation) = &self.view.conversation {
-            self.generations.cancel(conversation.chat.id);
-        }
+        self.focus = Focus::Prompt;
         Vec::new()
     }
 

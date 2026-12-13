@@ -41,8 +41,8 @@ expression: confirm
 "┌ Editing message ─────────────────────────────────────────────────────────────────────────────────────────────────────┐"
 "│original message and a change                                                                                         │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
-" Editing the message. Enter replaces it after confirmation; Esc cancels.                                                "
+" Enter send · Shift+Enter newline · Tab focus · Ctrl+P palette · F1 help                                                "
 
 cursor: hidden
 focus: Prompt
-status: Editing the message. Enter replaces it after confirmation; Esc cancels.
+status: none

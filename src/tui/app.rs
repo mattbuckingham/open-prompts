@@ -248,6 +248,10 @@ pub(crate) struct ConversationView {
     /// `update` clamps against this so Home and repeated paging cannot store a
     /// hidden overshoot.
     pub(super) max_scroll_back: Cell<u16>,
+    /// The first display line of each stored message, reported by the view.
+    pub(super) message_starts: RefCell<Vec<(MessageId, usize)>>,
+    /// How many lines the conversation pane showed last, reported by the view.
+    pub(super) visible_rows: Cell<u16>,
     /// Rendered Markdown keyed by message and pane width.
     ///
     /// This is derived data, not app state: `update` clears it when the width,
@@ -265,6 +269,8 @@ impl ConversationView {
             raw_view: false,
             scroll_back: 0,
             max_scroll_back: Cell::new(0),
+            message_starts: RefCell::new(Vec::new()),
+            visible_rows: Cell::new(0),
             render_cache: RefCell::new(HashMap::new()),
         }
     }
@@ -563,6 +569,12 @@ impl App {
     /// The view calls this after measuring the content at the current size.
     pub(crate) fn set_max_scroll_back(&self, max: u16) {
         self.view.max_scroll_back.set(max);
+    }
+
+    /// Record where the conversation view put each message's first line.
+    pub(crate) fn set_message_starts(&self, starts: Vec<(MessageId, usize)>, visible_rows: u16) {
+        *self.view.message_starts.borrow_mut() = starts;
+        self.view.visible_rows.set(visible_rows);
     }
 
     /// Return a cached rendering of `id` at `width`, if present.
