@@ -39,7 +39,7 @@ marked *(manual)*.
 - Each provider: `type`, `api_key` or `api_key_env`, `base_url`, `default_model`, `models`
   (suggestions), `default_params` (copied into new chats), `headers` (sent on every request),
   `system_role` (OpenAI type only: `"system"` or `"developer"`), `enabled`, `local`.
-- Global settings: `default_target`, `prompts_dir`, `default_prompt_file`, `theme`,
+- Global settings: `default_target`, `prompts_dir`, `default_prompt_file`, `theme` (see F10),
   `preview_before_send` (default false), `log_bodies` (default true), `image_warn_bytes`,
   `mouse` (default true; see F10).
 - `open-prompts init` writes a commented starter config (mode `0600`) and creates
@@ -275,6 +275,12 @@ marked *(manual)*.
   - Mouse capture hides the terminal's own text selection; most terminals still select text
     with Shift (Option on macOS) held. `mouse = false` turns capture off. The terminal's mouse
     mode is switched off on exit, on a crash, and while `$EDITOR` runs.
+- **Themes.** `theme` in `[settings]` picks one of `dark` (default), `light`, `gruvbox-dark`,
+  `catppuccin-mocha` and `solarized-light`. The app paints its own background, so a theme looks
+  the same in any terminal. Each theme colours the whole UI: panes, pop-ups, Markdown (headings,
+  inline code, links, quotes) and fenced code blocks, which use a matching syntax-highlighting
+  theme. An unknown name falls back to `dark` with a status message that lists the names. Help
+  shows the current theme.
 
 **AC**
 - F10.1 Every action in the table is reachable from the command palette.
@@ -285,6 +291,11 @@ marked *(manual)*.
 - F10.6 The wheel scrolls the pane or pop-up under the pointer and does not change focus.
 - F10.7 On exit (normal or panic) and while `$EDITOR` runs, mouse capture is off; with
   `mouse = false` it is never on.
+- F10.8 Each of the five themes colours the panes, Markdown and code blocks from its own
+  palette: no text is drawn in the terminal's own ANSI colours.
+- F10.9 Every theme's text has a contrast ratio of at least 4.5:1 against its background, and
+  hints, statuses and Markdown colours at least 3:1.
+- F10.10 An unknown `theme` value starts the app in `dark` and the status names every theme.
 
 ### F11. Command-line interface
 
