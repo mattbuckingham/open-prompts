@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: scenario.screen()
+---
+"┌ Help · F1 closes ────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│GENERAL                                                    NAVIGATION                                                 │"
+"│ Ctrl+Q       Quit                                          PgUp         Page up                                      │"
+"│ F1           Show help                                     PgDn         Page down                                    │"
+"│ Ctrl+P       Open command palette                          Home         Scroll to top                                │"
+"│ Ctrl+B       Toggle sidebar                                End          Scroll to bottom                             │"
+"│ Ctrl+R       Toggle raw text                               Ctrl+F       Search chats                                 │"
+"│ Tab          Next pane                                    CONVERSATION                                               │"
+"│CHATS                                                       Ctrl+↑       Select previous message                      │"
+"│ Ctrl+N       New chat                                      Ctrl+↓       Select next message                          │"
+"│ Ctrl+O       Change model                                  e            Edit message                                 │"
+"│ r            Rename chat                                   r            Regenerate reply                             │"
+"│ p            Pin or unpin chat                             d            Delete message                               │"
+"│ c            Duplicate chat                                y            Copy message                                 │"
+"│ d            Delete chat                                   o            Open image                                   │"
+"│ x            Export chat                                   l            Open message exchange                        │"
+"│PROMPT                                                      Ctrl+L       Open exchange log                            │"
+"│ Enter        Send prompt                                  CHAT SETUP                                                 │"
+"│ Ctrl+A       Attach image                                  Ctrl+T       Edit params and headers                      │"
+"│ Shift+Enter  New line                                      Ctrl+E       Edit system prompt file                      │"
+"│ Esc          Stop streaming                                —            Choose system prompt file                    │"
+"│ F4           Edit prompt in editor                         —            Clear system prompt file                     │"
+"│ F5           Preview request                                                                                         │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"│                                                                                                                      │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+
+cursor: hidden
+focus: Prompt
+status: none

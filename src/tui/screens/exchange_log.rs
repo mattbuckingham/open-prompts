@@ -209,6 +209,7 @@ impl ExchangeLog {
     /// Draw the list or the open detail over `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 100, area.height);
+        super::clear(frame, popup);
         theme::fill(frame, popup, theme);
         match &self.detail {
             Some(detail) => self.draw_detail(frame, popup, detail, theme),

@@ -37,13 +37,32 @@ impl App {
     /// Show the result of the background export.
     pub(crate) fn export_finished(&mut self, result: Result<(PathBuf, PathBuf), String>) {
         self.status = Some(match result {
-            Ok((markdown, json)) => {
-                format!("Exported {} and {}", markdown.display(), json.display())
-            }
+            Ok((markdown, json)) => format!(
+                "Exported {} and {} in {}/",
+                file_name(&markdown),
+                file_name(&json),
+                directory_name(&markdown)
+            ),
             Err(error) => error,
         });
         self.needs_redraw = true;
     }
+}
+
+/// A path's final component, for a status line that has to stay short.
+fn file_name(path: &Path) -> String {
+    match path.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => path.display().to_string(),
+    }
+}
+
+/// The last directory in a path, such as `exports`.
+fn directory_name(path: &Path) -> String {
+    path.parent()
+        .and_then(Path::file_name)
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Build and write both export files; runs on a blocking thread.
@@ -99,5 +118,18 @@ mod tests {
         assert_eq!(export_slug("My Rust Chat!"), "my-rust-chat");
         assert_eq!(export_slug("  ...  "), "chat");
         assert_eq!(export_slug("Über chat"), "ber-chat");
+    }
+
+    #[test]
+    fn the_export_status_names_only_the_files_and_folder() {
+        let mut app = App::test_app();
+        app.export_finished(Ok((
+            PathBuf::from("/data/exports/4-my-chat.md"),
+            PathBuf::from("/data/exports/4-my-chat.json"),
+        )));
+        assert_eq!(
+            app.status(),
+            Some("Exported 4-my-chat.md and 4-my-chat.json in exports/")
+        );
     }
 }

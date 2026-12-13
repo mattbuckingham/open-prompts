@@ -155,9 +155,13 @@ fn copy_to_clipboard(app: &mut App, text: &str) {
 
 /// Hand an image to the system viewer without waiting for the viewer.
 fn open_image(app: &mut App, path: &Path) {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
     match open::that_detached(path) {
-        Ok(()) => app.set_status(format!("Opened {}", path.display())),
-        Err(error) => app.set_status(format!("Cannot open the image: {error}")),
+        Ok(()) => app.set_status(format!("Opened {name}")),
+        Err(error) => app.set_status(format!("Cannot open {name}: {error}")),
     }
 }
 

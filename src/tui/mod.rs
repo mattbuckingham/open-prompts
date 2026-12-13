@@ -267,9 +267,13 @@ fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result
     }
 
     // Leaving and re-entering the alternate screen (external editor) wipes the
-    // cells ratatui thinks it already drew.
+    // cells ratatui thinks it already drew. `Terminal::clear` would ask the
+    // terminal for its cursor position, and the event stream can consume that
+    // reply, which fails the whole app; a same-size resize clears and resets
+    // the buffers without reading the cursor.
     if app.take_full_redraw() {
-        terminal.clear()?;
+        let area = terminal.size()?.into();
+        terminal.resize(area)?;
         app.needs_redraw = true;
     }
 

@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+" A very long chat title that overflows the sidebar · anthropic:claude-opus-5-5 · prompt: none                           "
+"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││You                                                                                         │"
+"│ ~ A very long chat titl││hi                                                                                          │"
+"│   claude-opus-5-5      ││                                                                                            │"
+"│                        ││Assistant · anthropic:claude-opus-5-5                                                       │"
+"│                        ││…                                                                                           │"
+"│                        ││streaming — Esc stops                                                                       │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" Enter send · Shift+Enter newline · Tab focus · Ctrl+P palette · F1 help                                                "
+
+cursor: hidden
+focus: Prompt
+status: none

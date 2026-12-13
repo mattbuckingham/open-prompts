@@ -4,6 +4,7 @@
 //! takes two columns, and a combining mark takes none. A wide character that
 //! does not fit in the remaining space moves to the next line.
 
+use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 
 /// Wrap every line in `text` so no piece is wider than `width` columns.
@@ -16,71 +17,90 @@ pub(crate) fn wrap_text(text: Text<'static>, width: u16) -> Text<'static> {
     Text::from(wrapped)
 }
 
-/// Split one styled line so no piece is wider than `width` columns.
-fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
-    let mut wrapped = Vec::new();
-    let mut current: Vec<Span<'static>> = Vec::new();
-    let mut used = 0;
+/// One character with the style it was drawn in.
+struct Piece {
+    character: char,
+    style: Style,
+}
 
+/// Split one styled line so no piece is wider than `width` columns.
+///
+/// A line breaks at its last space; a word longer than the whole line is split
+/// at the column count. The span styles come through unchanged.
+fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
+    let mut pieces = Vec::new();
     for span in line.spans {
         let style = span.style;
-        let mut rest = span.content.into_owned();
-        while !rest.is_empty() {
-            let available = width.saturating_sub(used);
-            let first = rest.chars().next().map(char_width).unwrap_or(0);
-            if available == 0 || (used > 0 && first > available) {
-                wrapped.push(Line::from(std::mem::take(&mut current)));
-                used = 0;
-                continue;
-            }
-            let (piece, remainder) = split_at_width(&rest, available);
-            used += span_width(&piece);
-            current.push(Span::styled(piece, style));
-            rest = remainder;
+        for character in span.content.chars() {
+            pieces.push(Piece { character, style });
         }
+    }
+
+    let mut lines: Vec<Vec<Piece>> = Vec::new();
+    let mut current: Vec<Piece> = Vec::new();
+    let mut used = 0;
+
+    for piece in pieces {
+        let piece_width = char_width(piece.character);
+        while used + piece_width > width && used > 0 {
+            wrap_current(&mut lines, &mut current, &mut used);
+        }
+        used += piece_width;
+        current.push(piece);
     }
 
     if !current.is_empty() {
-        wrapped.push(Line::from(current));
+        lines.push(current);
     }
-    if wrapped.is_empty() {
-        wrapped.push(Line::raw(""));
+    if lines.is_empty() {
+        lines.push(Vec::new());
     }
-    wrapped
+    lines.into_iter().map(build_line).collect()
 }
 
-/// Split `text` after the last character that fits in `max` columns.
-///
-/// Returns the piece and the rest. When the first character alone is wider
-/// than `max`, it still goes in the piece so the caller can make progress.
-fn split_at_width(text: &str, max: usize) -> (String, String) {
-    if span_width(text) <= max {
-        return (text.to_string(), String::new());
+/// End the current line at its last space, or at its end when it has none.
+fn wrap_current(lines: &mut Vec<Vec<Piece>>, current: &mut Vec<Piece>, used: &mut usize) {
+    let Some(space) = current.iter().rposition(|piece| piece.character == ' ') else {
+        lines.push(std::mem::take(current));
+        *used = 0;
+        return;
+    };
+
+    let mut tail = current.split_off(space + 1);
+    current.pop();
+    while current.last().is_some_and(|piece| piece.character == ' ') {
+        current.pop();
     }
-    let mut used = 0;
-    let mut split = 0;
-    for (index, character) in text.char_indices() {
-        let width = char_width(character);
-        if used + width > max {
-            break;
+    if !current.is_empty() {
+        lines.push(std::mem::take(current));
+    }
+    while tail.first().is_some_and(|piece| piece.character == ' ') {
+        tail.remove(0);
+    }
+    *current = tail;
+    *used = current
+        .iter()
+        .map(|piece| char_width(piece.character))
+        .sum();
+}
+
+/// Build a styled line, merging neighbouring characters with the same style.
+fn build_line(pieces: Vec<Piece>) -> Line<'static> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for piece in pieces {
+        match spans.last_mut() {
+            Some(span) if span.style == piece.style => {
+                span.content.to_mut().push(piece.character);
+            }
+            _ => spans.push(Span::styled(piece.character.to_string(), piece.style)),
         }
-        used += width;
-        split = index + character.len_utf8();
     }
-    if split == 0 {
-        split = text.chars().next().map(char::len_utf8).unwrap_or(0);
-    }
-    (text[..split].to_string(), text[split..].to_string())
+    Line::from(spans)
 }
 
 /// One character's display width, measured the way ratatui measures spans.
 fn char_width(character: char) -> usize {
     Span::raw(character.to_string()).width()
-}
-
-/// A string's display width, measured the way ratatui measures spans.
-fn span_width(text: &str) -> usize {
-    Span::raw(text).width()
 }
 
 #[cfg(test)]
@@ -123,6 +143,44 @@ mod tests {
     #[test]
     fn a_character_wider_than_the_pane_still_makes_progress() {
         assert_eq!(lines("你好", 1), vec!["你", "好"]);
+    }
+
+    #[test]
+    fn a_paragraph_breaks_at_the_last_space() {
+        assert_eq!(
+            lines("only after buffering", 12),
+            vec!["only after", "buffering"]
+        );
+        assert_eq!(
+            lines("the quick brown fox", 10),
+            vec!["the quick", "brown fox"]
+        );
+    }
+
+    #[test]
+    fn a_word_longer_than_the_line_is_split() {
+        assert_eq!(
+            lines("abcdefghij klm", 4),
+            vec!["abcd", "efgh", "ij", "klm"]
+        );
+    }
+
+    #[test]
+    fn styles_survive_a_wrap() {
+        use ratatui::style::Style;
+
+        let mut line = Line::default();
+        line.spans
+            .push(Span::styled("bold words", Style::new().bold()));
+        let wrapped = wrap_line(line, 5);
+        assert_eq!(wrapped.len(), 2);
+        for piece in &wrapped {
+            assert!(piece.spans.iter().all(|span| {
+                span.style
+                    .add_modifier
+                    .contains(ratatui::style::Modifier::BOLD)
+            }));
+        }
     }
 
     #[test]

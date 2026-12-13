@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: scenario.screen()
+---
+" Overlay chat · anthropic:claude-opus-5-5 · prompt: none                                                                "
+"┌ Cha┌ Params · anthropic ────────────────────────────────────────────────────────────────────────────────────────┐────┐"
+"│> se│{                                                                                                           │    │"
+"│   O│  "params": {},                                                                                             │    │"
+"│   c│  "headers": {}                                                                                             │    │"
+"│    │}                                                                                                           │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"│    │                                                                                                            │    │"
+"└────│                                                                                                            │────┘"
+"     │                                                                                                            │     "
+"┌ Pro│                                                                                                            │────┐"
+"│prev│ Ctrl+S save · Esc cancel · Ctrl+P preview: global (off)                                                    │    │"
+"└────└────────────────────────────────────────────────────────────────────────────────────────────────────────────┘────┘"
+" Enter send · Shift+Enter newline · Tab focus · Ctrl+P palette · F1 help                                                "
+
+cursor: hidden
+focus: Prompt
+status: none

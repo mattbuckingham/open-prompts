@@ -165,6 +165,63 @@ fn a_user_message_edit_carries_its_attached_image() {
 }
 
 #[test]
+fn the_chip_row_and_the_conversation_show_the_same_image_size() {
+    let directory = match tempdir() {
+        Ok(directory) => directory,
+        Err(error) => panic!("failed to create a temp directory: {error}"),
+    };
+    let path = directory.path().join("photo.png");
+    let mut bytes = match std::fs::read(fixture("tiny.png")) {
+        Ok(bytes) => bytes,
+        Err(error) => panic!("failed to read the fixture image: {error}"),
+    };
+    bytes.resize(4_182, 0);
+    if let Err(error) = std::fs::write(&path, &bytes) {
+        panic!("failed to write the padded image: {error}");
+    }
+
+    let mut store = match Store::open(&directory.path().join("chats.db")) {
+        Ok(store) => store,
+        Err(error) => panic!("failed to open the test store: {error}"),
+    };
+    let chat_id = create_chat(&mut store, "Sizes");
+    let attachments_dir = store
+        .attachments_dir()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| panic!("the file store should have an attachment directory"));
+    let image = crate::attachments::import(&path, &attachments_dir)
+        .unwrap_or_else(|error| panic!("failed to import the padded image: {error}"));
+    let attachment = Attachment {
+        sha256: image.sha256,
+        mime: image.format.mime().to_string(),
+        ext: image.format.ext().to_string(),
+        bytes: image.bytes,
+        width: Some(image.width),
+        height: Some(image.height),
+    };
+    if let Err(error) = store.append_message(
+        chat_id,
+        &NewMessage::user("look".to_string()),
+        &[(attachment, "photo.png".to_string())],
+    ) {
+        panic!("failed to append the image message: {error}");
+    }
+
+    let mut app = App::test_app_with(
+        crate::test_support::test_config("anthropic"),
+        store,
+        directory.path().to_path_buf(),
+    );
+    app.open_chat(chat_id);
+    app.focus = Focus::Prompt;
+    attach_via_dialog(&mut app, &path);
+
+    // One "4 KB" in the sent message's image line and one in the chip.
+    let screen = render(&app);
+    assert_eq!(screen.matches("4 KB").count(), 2, "screen:\n{screen}");
+}
+
+#[test]
 fn attaching_a_non_image_reports_the_error_and_adds_no_chip() {
     let directory = match tempdir() {
         Ok(directory) => directory,

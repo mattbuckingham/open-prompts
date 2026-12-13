@@ -319,5 +319,6 @@ mod tests {
         assert_eq!(format_bytes(12), "12 B");
         assert_eq!(format_bytes(340_000), "340 KB");
         assert_eq!(format_bytes(1_250_000), "1.2 MB");
+        assert_eq!(format_bytes(4_182), "4 KB");
     }
 }

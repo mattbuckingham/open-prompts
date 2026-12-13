@@ -24,6 +24,7 @@ const SECTIONS: [HelpSection; 6] = [
 
 /// Draw the help screen over the whole terminal.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme) {
+    super::clear(frame, area);
     theme::fill(frame, area, theme);
     let block = Block::bordered()
         .title(" Help · F1 closes ")
