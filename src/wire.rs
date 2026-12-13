@@ -252,17 +252,15 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
 
 /// Mask a secret for display: keep the first six and last four characters.
 ///
-/// A short secret is masked to a single `…` instead: 6 + 4 visible characters
-/// of, say, a 12-character Basic payload hide only 2 of them, which is close to
-/// showing the credential. Only values at least [`MASK_TOKEN_MIN_LEN`] long, as
-/// real provider keys are, keep the six-and-four form. The result is safe to
-/// show but never reversible, which is why stored and logged values use it too.
-/// Exports use a stricter full replacement; these two paths must not be treated
-/// as interchangeable.
+/// Values of ten characters or fewer are fully masked to a single `…`. The
+/// result is safe to show but never reversible, which is why stored and logged
+/// values use it too. Exports use a stricter full replacement; these two paths
+/// must not be treated as interchangeable.
 ///
 /// A value of the form `<scheme> <token>` (an authorization header such as
 /// `Bearer sk-…`) keeps the scheme and masks only the token, so `Bearer` does
-/// not eat the visible characters of the key.
+/// not eat the visible characters of the key. A short token after a scheme is
+/// masked in full via [`mask_scheme_token`].
 pub(crate) fn mask_secret(value: &str) -> String {
     // A stored, already-masked value must not be masked into a different form.
     // The shape is checked exactly (not `contains`), so a credential that
@@ -272,7 +270,7 @@ pub(crate) fn mask_secret(value: &str) -> String {
     }
     match value.split_once(' ') {
         Some((scheme, token)) if is_scheme(scheme) && is_single_token(token) => {
-            format!("{scheme} {}", mask_token(token))
+            format!("{scheme} {}", mask_scheme_token(token))
         }
         _ => mask_token(value),
     }
@@ -297,12 +295,12 @@ fn is_masked(value: &str) -> bool {
     }
 }
 
-/// Secrets shorter than this are masked in full rather than to six and four.
+/// A token after an auth scheme shorter than this is masked in full.
 ///
-/// Real provider keys are longer (Anthropic and OpenAI keys are 40 characters
-/// or more). A shorter secret is more likely to be a Basic payload or another
-/// dense credential, where ten visible characters give most of it away.
-const MASK_TOKEN_MIN_LEN: usize = 24;
+/// Keeping ten visible characters of a 12-character Basic payload hides only
+/// two of them, and those decode to most of `user:pass`. Real provider keys are
+/// 40 characters or more, so they keep the six-and-four form.
+const MASK_SCHEME_TOKEN_MIN_LEN: usize = 24;
 
 /// Whether the text before the first space is an auth scheme, not part of a secret.
 fn is_scheme(text: &str) -> bool {
@@ -317,12 +315,26 @@ fn is_single_token(text: &str) -> bool {
     !text.is_empty() && !text.chars().any(char::is_whitespace)
 }
 
-/// Mask the secret itself, keeping the first six and last four characters.
+/// Mask a bare value, keeping the first six and last four characters.
 fn mask_token(value: &str) -> String {
     let characters = value.chars().collect::<Vec<_>>();
-    if characters.len() < MASK_TOKEN_MIN_LEN {
+    if characters.len() <= 10 {
         return "…".to_string();
     }
+    six_and_four(&characters)
+}
+
+/// Mask the token after an auth scheme, hiding a short one completely.
+fn mask_scheme_token(value: &str) -> String {
+    let characters = value.chars().collect::<Vec<_>>();
+    if characters.len() < MASK_SCHEME_TOKEN_MIN_LEN {
+        return "…".to_string();
+    }
+    six_and_four(&characters)
+}
+
+/// The six-characters, `…`, four-characters form.
+fn six_and_four(characters: &[char]) -> String {
     let prefix = characters[..6].iter().collect::<String>();
     let suffix = characters[characters.len() - 4..]
         .iter()

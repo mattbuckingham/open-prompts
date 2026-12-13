@@ -512,7 +512,10 @@ mod tests {
             exchange.request,
             r#"{"method":"POST","url":"https://example.test"}"#
         );
-        assert_eq!(exchange.response_raw.as_deref(), Some("data: echo …\n\n"));
+        assert_eq!(
+            exchange.response_raw.as_deref(),
+            Some("data: echo abcdef…mnop\n\n")
+        );
         assert_eq!(exchange.message_id, Some(message));
         assert_eq!(
             exchange.response_headers.as_deref(),

@@ -251,7 +251,7 @@ async fn the_exchange_keeps_the_masked_request_and_the_raw_stream() -> Result<()
     );
     let headers = serde_json::to_string(&request["headers"])?;
     assert!(!headers.contains("test-key-0123456789"));
-    assert!(headers.contains("…"));
+    assert!(headers.contains("test-k…6789"));
     assert_eq!(request["body"]["stream"], Value::Bool(true));
     Ok(())
 }
@@ -287,7 +287,7 @@ async fn an_http_error_is_saved_with_the_provider_body() -> Result<(), Box<dyn E
     let message = store
         .message(message_id)?
         .ok_or("the error reply was not saved")?;
-    assert_eq!(message.content, "HTTP 400: bad request for …");
+    assert_eq!(message.content, "HTTP 400: bad request for test-k…6789");
     assert!(!message.content.contains("test-key-0123456789"));
     assert_eq!(message.status, MessageStatus::Error);
     assert!(message.native.is_none());
@@ -297,7 +297,10 @@ async fn an_http_error_is_saved_with_the_provider_body() -> Result<(), Box<dyn E
         .ok_or("the exchange is missing")?;
     assert_eq!(exchange.status_code, Some(400));
     assert_eq!(exchange.outcome, Some(Outcome::Error));
-    assert_eq!(exchange.response_raw.as_deref(), Some("bad request for …"));
+    assert_eq!(
+        exchange.response_raw.as_deref(),
+        Some("bad request for test-k…6789")
+    );
     assert_eq!(exchange.message_id, Some(message_id));
     Ok(())
 }

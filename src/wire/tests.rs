@@ -290,20 +290,17 @@ fn an_api_key_header_with_a_different_credential_is_masked()
 -> Result<(), Box<dyn std::error::Error>> {
     let wire = request_with(&[("x-api-key", "another-secret-123456")], json!({}));
     let command = wire.to_curl("PROVIDER_API_KEY", "sk-provider-key")?;
-    assert!(command.contains("x-api-key: …"));
+    assert!(command.contains("x-api-key: anothe…3456"));
     assert!(!command.contains("$PROVIDER_API_KEY"));
     Ok(())
 }
 
 #[test]
 fn curl_masks_other_secret_headers() -> Result<(), Box<dyn std::error::Error>> {
-    let wire = request_with(
-        &[("x-custom-token", "0123456789abcdef0123456789abcdef")],
-        json!({}),
-    );
+    let wire = request_with(&[("x-custom-token", "0123456789abcdef")], json!({}));
     let command = wire.to_curl("SOME_KEY", "some-other-key")?;
     assert!(command.contains("x-custom-token: 012345…cdef"));
-    assert!(!command.contains("0123456789abcdef0123456789abcdef"));
+    assert!(!command.contains("0123456789abcdef"));
     Ok(())
 }
 
@@ -438,27 +435,32 @@ fn to_curl_refuses_unexpanded_placeholders() {
 }
 
 #[test]
-fn mask_secret_keeps_six_and_four_characters_of_a_long_secret() {
+fn mask_secret_keeps_six_and_four_characters() {
     assert_eq!(
         mask_secret("abcdefghijklmnopqrstuvwxyz0123456789"),
         "abcdef…6789"
     );
+    // A bare value keeps the rule it had before auth schemes were recognised.
+    assert_eq!(mask_secret("abcdefghijkl"), "abcdef…ijkl");
     assert_eq!(mask_secret("abcdefghij"), "…");
     assert_eq!(mask_secret(""), "…");
 }
 
 #[test]
-fn mask_secret_fully_hides_a_short_secret() {
+fn mask_secret_fully_hides_a_short_token_after_a_scheme() {
     // 6 + 4 of a 12-character Basic payload would show most of `user:pass`.
-    assert_eq!(mask_secret("dXNlcjpwYXNz"), "…");
+    assert_eq!(mask_secret("Basic dXNlcjpwYXNz"), "Basic …");
     assert_eq!(mask_secret("Bearer dXNlcjpwYXNz"), "Bearer …");
 
     // The threshold is 24 characters: one below is hidden, one at it is not.
-    assert_eq!(mask_secret("0123456789abcdefghijklm"), "…");
-    assert_eq!(mask_secret("0123456789abcdefghijklmn"), "012345…klmn");
+    assert_eq!(mask_secret("Bearer 0123456789abcdefghijklm"), "Bearer …");
+    assert_eq!(
+        mask_secret("Bearer 0123456789abcdefghijklmn"),
+        "Bearer 012345…klmn"
+    );
 
     // A value that merely contains the marker is still masked normally.
-    assert_eq!(mask_secret("abc…realsecret"), "…");
+    assert_ne!(mask_secret("abc…realsecret"), "abc…realsecret");
     assert_eq!(mask_secret("Bearer abc…realsecret"), "Bearer …");
 }
 
@@ -472,5 +474,5 @@ fn mask_secret_keeps_an_auth_scheme_and_masks_the_token() {
     assert_eq!(mask_secret("Basic dXNlcjpwYXNz"), "Basic …");
     assert_eq!(mask_secret("Bearer short"), "Bearer …");
     // A value that is not `<scheme> <token>` is masked as a whole.
-    assert_eq!(mask_secret("a=b; c=defghijkl"), "…");
+    assert_eq!(mask_secret("a=b; c=defghijkl"), "a=b; c…ijkl");
 }
