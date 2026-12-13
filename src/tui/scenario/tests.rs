@@ -1,0 +1,227 @@
+//! Scenarios for flows that work today, so later fixes cannot break them.
+
+use crate::config::ProviderType;
+use crate::storage::MessageStatus;
+use crate::tui::effects::Effect;
+
+use super::Scenario;
+
+const ANTHROPIC_TEXT: &str = include_str!("../../../tests/fixtures/sse/anthropic_text.txt");
+
+fn conversation_messages(scenario: &Scenario) -> &[crate::storage::Message] {
+    match scenario.app().conversation() {
+        Some(conversation) => &conversation.messages,
+        None => panic!("no chat is open"),
+    }
+}
+
+fn open_chat_id(scenario: &Scenario) -> crate::storage::ChatId {
+    match scenario.app().conversation() {
+        Some(conversation) => conversation.chat.id,
+        None => panic!("no chat is open"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sending_a_prompt_streams_the_reply_and_the_request_has_the_prompt() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_TEXT)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("hello from the scenario");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    let requests = scenario.requests().await;
+    assert_eq!(requests.len(), 1, "the send must not be retried");
+    let body = String::from_utf8_lossy(&requests[0].body);
+    assert!(body.contains("hello from the scenario"), "body:\n{body}");
+
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].content, "Hello, world");
+    assert_eq!(messages[1].status, MessageStatus::Ok);
+
+    insta::assert_snapshot!("send_streams_a_reply", scenario.screen());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn esc_keeps_the_partial_reply_and_marks_it_stopped() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.mock_slow_stream(ProviderType::Anthropic, ANTHROPIC_TEXT);
+    let chat_id = scenario.chat_id(0);
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario
+        .wait_until(|app| {
+            app.live_reply(chat_id)
+                .is_some_and(|generation| generation.text == "Hello")
+        })
+        .await;
+
+    scenario.keys("esc");
+    scenario.wait_idle().await;
+
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].content, "Hello");
+    assert_eq!(messages[1].status, MessageStatus::Stopped);
+
+    insta::assert_snapshot!("esc_keeps_the_partial_reply", scenario.screen());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_http_error_shows_the_provider_body_and_is_not_retried() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_error(400, "{\"error\":{\"message\":\"provider says no\"}}")
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].status, MessageStatus::Error);
+    let screen = scenario.screen();
+    assert!(screen.contains("HTTP 400"), "screen:\n{screen}");
+    assert!(screen.contains("provider says no"), "screen:\n{screen}");
+    assert_eq!(scenario.requests().await.len(), 1);
+
+    insta::assert_snapshot!("http_error_is_shown_inline", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_chats_stream_at_once_and_switching_keeps_them() {
+    let mut scenario = Scenario::with_chats(&[
+        ("First chat", "anthropic", "claude-opus-5-5"),
+        ("Second chat", "anthropic", "claude-opus-5-5"),
+    ])
+    .await;
+    scenario.mock_slow_stream(ProviderType::Anthropic, ANTHROPIC_TEXT);
+
+    scenario.keys("enter tab");
+    let first = open_chat_id(&scenario);
+    scenario.type_text("from the first chat");
+    scenario.keys("enter");
+    scenario
+        .wait_until(|app| {
+            app.live_reply(first)
+                .is_some_and(|generation| generation.text == "Hello")
+        })
+        .await;
+
+    // Prompt -> sidebar, select the other chat, open it, focus the prompt.
+    scenario.keys("tab down enter tab");
+    let second = open_chat_id(&scenario);
+    assert_ne!(first, second);
+    scenario.type_text("from the second chat");
+    scenario.keys("enter");
+    scenario
+        .wait_until(|app| {
+            app.live_reply(second)
+                .is_some_and(|generation| generation.text == "Hello")
+        })
+        .await;
+
+    scenario.wait_idle().await;
+
+    scenario.app_mut().open_chat(first);
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].content, "Hello, world");
+
+    scenario.app_mut().open_chat(second);
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].content, "Hello, world");
+
+    insta::assert_snapshot!("two_chats_when_idle", scenario.screen());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn editing_a_user_message_confirms_the_deletion_count() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_TEXT)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("original message");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    // Prompt -> sidebar -> conversation, select the user message, edit it.
+    scenario.keys("tab tab down e");
+    scenario.type_text(" and a change");
+    scenario.keys("enter");
+
+    let confirm = scenario.screen();
+    assert!(
+        confirm.contains("delete 1 later message"),
+        "screen:\n{confirm}"
+    );
+    insta::assert_snapshot!("edit_confirmation", confirm);
+
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].content, "original message and a change");
+    assert_eq!(messages[1].content, "Hello, world");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_preview_then_ctrl_s_sends_the_body_it_shows() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_TEXT)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("preview this prompt");
+    scenario.keys("f5");
+
+    let preview = scenario.screen();
+    assert!(preview.contains("Request preview"), "screen:\n{preview}");
+    assert!(
+        preview.contains("preview this prompt"),
+        "screen:\n{preview}"
+    );
+    insta::assert_snapshot!("request_preview", preview);
+
+    scenario.keys("ctrl+s");
+    scenario.wait_idle().await;
+
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].content, "Hello, world");
+    let requests = scenario.requests().await;
+    assert_eq!(requests.len(), 1);
+    let body = String::from_utf8_lossy(&requests[0].body);
+    assert!(body.contains("preview this prompt"), "body:\n{body}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_harness_reports_the_row_style_and_status_lines() {
+    let mut scenario = Scenario::with_size(80, 24).await;
+    scenario.keys("f4");
+
+    assert_eq!(scenario.recorded_effects(), &[Effect::EditPrompt]);
+    let screen = scenario.screen();
+    assert!(screen.contains("cursor: hidden"), "screen:\n{screen}");
+    assert!(screen.contains("focus: Sidebar"), "screen:\n{screen}");
+    assert!(screen.contains("status: none"), "screen:\n{screen}");
+    assert!(scenario.row(0).contains("open-prompts"));
+    assert_eq!(
+        scenario.cell_style(0, 0).bg,
+        scenario.app().theme().base().bg
+    );
+}

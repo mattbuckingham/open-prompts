@@ -80,16 +80,42 @@ pub(crate) struct Context {
 /// Apply `effects` in order.
 pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
     for effect in effects {
+        perform_one(effect, app, context);
+    }
+}
+
+/// Apply `effects`, pushing the ones that need the terminal or the OS onto
+/// `recorded` instead of running them.
+///
+/// The scenario tests use this so they never start an editor or a viewer.
+#[cfg(test)]
+pub(crate) fn perform_recording(
+    effects: Vec<Effect>,
+    app: &mut App,
+    context: &Context,
+    recorded: &mut Vec<Effect>,
+) {
+    for effect in effects {
         match effect {
-            Effect::Quit => app.should_quit = true,
-            Effect::ExportChat { chat_id } => start_export(app, context, chat_id),
-            Effect::ListModels { provider } => start_model_list(app, context, provider),
-            Effect::Send => start_send(app, context),
-            Effect::CopyToClipboard { text } => copy_to_clipboard(app, &text),
-            Effect::OpenImage { path } => open_image(app, &path),
-            Effect::EditPrompt => edit_prompt(app),
-            Effect::EditPromptFile { path } => edit_prompt_file(app, &path),
+            Effect::OpenImage { .. } | Effect::EditPrompt | Effect::EditPromptFile { .. } => {
+                recorded.push(effect);
+            }
+            other => perform_one(other, app, context),
         }
+    }
+}
+
+/// Apply one effect.
+fn perform_one(effect: Effect, app: &mut App, context: &Context) {
+    match effect {
+        Effect::Quit => app.should_quit = true,
+        Effect::ExportChat { chat_id } => start_export(app, context, chat_id),
+        Effect::ListModels { provider } => start_model_list(app, context, provider),
+        Effect::Send => start_send(app, context),
+        Effect::CopyToClipboard { text } => copy_to_clipboard(app, &text),
+        Effect::OpenImage { path } => open_image(app, &path),
+        Effect::EditPrompt => edit_prompt(app),
+        Effect::EditPromptFile { path } => edit_prompt_file(app, &path),
     }
 }
 

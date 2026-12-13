@@ -9,7 +9,7 @@ use std::time::Duration;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::text::Text;
 
-use crate::config::Config;
+use crate::config::{Config, ProviderType};
 use crate::storage::{NewChat, Store};
 use crate::tui::effects::{self, Effect};
 
@@ -75,6 +75,22 @@ impl App {
     /// Select a message without going through the keyboard.
     pub(crate) fn select_message_for_test(&mut self, id: Option<crate::storage::MessageId>) {
         self.view.selected_message = id;
+    }
+
+    /// Point every provider of `provider_type` at `base_url`.
+    ///
+    /// The scenario harness needs a stream that pauses mid-reply, which wiremock
+    /// cannot make, so it serves that provider from its own socket.
+    pub(crate) fn set_provider_base_url_for_test(
+        &mut self,
+        provider_type: ProviderType,
+        base_url: &str,
+    ) {
+        for provider in self.config.providers.values_mut() {
+            if provider.provider_type == provider_type {
+                provider.base_url = base_url.to_string();
+            }
+        }
     }
 }
 
