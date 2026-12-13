@@ -58,7 +58,8 @@ impl App {
     ///
     /// The view reports the first line of each message and the pane height on
     /// every draw; a selection made while the message is off-screen moves the
-    /// scroll window to it instead of leaving the marker hidden.
+    /// scroll window to it instead of leaving the marker hidden. Until the view
+    /// has drawn the open chat once, there is nothing to scroll against.
     fn scroll_selected_into_view(&mut self) {
         let Some(selected) = self.view.selected_message else {
             return;
@@ -81,7 +82,8 @@ impl App {
             return;
         };
         let desired = desired.min(max_back);
-        self.view.scroll_back = u16::try_from(max_back - desired).unwrap_or(u16::MAX);
+        // Both values come from `u16`s and `desired` is at most `max_back`.
+        self.view.scroll_back = (max_back - desired) as u16;
     }
 
     /// Load the selected message into the prompt for editing.
