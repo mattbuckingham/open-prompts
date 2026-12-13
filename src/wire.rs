@@ -161,7 +161,9 @@ impl WireRequest {
         }
 
         let mut command = String::new();
-        command.push_str("curl -sS -X ");
+        // `-N` disables curl's output buffering, so a streamed reply appears as
+        // it arrives instead of in one block at the end.
+        command.push_str("curl -sS -N -X ");
         command.push_str(&shell_quote(&self.method.to_ascii_uppercase()));
         command.push(' ');
         command.push_str(&shell_quote(&self.url));
@@ -254,7 +256,34 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
 /// the same. The result is safe to show but never reversible, which is why
 /// stored and logged values use it too. Exports use a stricter full replacement;
 /// these two paths must not be treated as interchangeable.
+///
+/// A value of the form `<scheme> <token>` (an authorization header such as
+/// `Bearer sk-…`) keeps the scheme and masks only the token, so `Bearer` does
+/// not eat the six visible characters of the key.
 pub(crate) fn mask_secret(value: &str) -> String {
+    match value.split_once(' ') {
+        Some((scheme, token)) if is_scheme(scheme) && is_single_token(token) => {
+            format!("{scheme} {}", mask_token(token))
+        }
+        _ => mask_token(value),
+    }
+}
+
+/// Whether the text before the first space is an auth scheme, not part of a secret.
+fn is_scheme(text: &str) -> bool {
+    (3..=10).contains(&text.len())
+        && text
+            .chars()
+            .all(|character| character.is_ascii_alphabetic())
+}
+
+/// Whether the text is one token, so masking it hides the whole secret.
+fn is_single_token(text: &str) -> bool {
+    !text.is_empty() && !text.chars().any(char::is_whitespace)
+}
+
+/// Mask the secret itself, keeping the first six and last four characters.
+fn mask_token(value: &str) -> String {
     let characters = value.chars().collect::<Vec<_>>();
     if characters.len() <= 10 {
         return "…".to_string();

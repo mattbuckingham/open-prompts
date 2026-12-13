@@ -39,7 +39,7 @@ fn masked_hides_every_credential_header_and_keeps_the_original() {
         ("content-type".to_string(), "application/json".to_string())
     );
     assert_eq!(masked.headers[1].1, "sk-ant…cdef");
-    assert_eq!(masked.headers[2].1, "Bearer…7890");
+    assert_eq!(masked.headers[2].1, "Bearer sk-ope…7890");
     assert_eq!(masked.headers[3].1, "AIzaSy…cdef");
     assert_eq!(masked.headers[4].1, "012345…cdef");
     assert_eq!(wire.headers[1].1, "sk-ant-1234567890abcdef");
@@ -53,7 +53,7 @@ fn debug_does_not_print_auth_header_values() {
     );
     let shown = format!("{wire:?}");
     assert!(!shown.contains("sk-secret-1234567890"));
-    assert!(shown.contains("Bearer…7890"));
+    assert!(shown.contains("Bearer sk-sec…7890"));
 }
 
 #[test]
@@ -66,6 +66,13 @@ fn masked_fully_hides_short_values() {
 fn masked_is_idempotent_for_its_own_output() {
     let wire = request_with(&[("x-api-key", "sk-1234567890abcdef")], json!({}));
     let once = wire.masked();
+    assert_eq!(once.masked(), once);
+
+    let bearer = request_with(
+        &[("authorization", "Bearer sk-1234567890abcdef")],
+        json!({}),
+    );
+    let once = bearer.masked();
     assert_eq!(once.masked(), once);
 }
 
@@ -97,7 +104,7 @@ fn to_log_json_keeps_the_preview_shape_and_placeholders() {
     assert_eq!(logged["method"], json!("POST"));
     assert_eq!(logged["url"], json!(wire.url.clone()));
     assert!(!text.contains("sk-secret-1234567890"));
-    assert!(text.contains("Bearer…7890"));
+    assert!(text.contains("Bearer sk-sec…7890"));
     assert_eq!(logged["body"]["messages"][0]["content"], json!(placeholder));
 }
 
@@ -209,6 +216,7 @@ fn curl_output_uses_the_env_var_and_never_the_key() -> Result<(), Box<dyn std::e
     let command = wire.to_curl("OPENAI_API_KEY", "sk-openai-secret-1234567890")?;
 
     assert!(command.contains("'https://api.example.com/v1/messages'"));
+    assert!(command.contains(" -N "), "curl must not buffer the stream");
     assert!(command.contains("'authorization: Bearer '\"$OPENAI_API_KEY\""));
     assert!(command.contains(r#"--data-raw '{"model":"gpt","quote":"it'\''s here"}'"#));
     assert!(!command.contains("sk-openai-secret"));
@@ -223,7 +231,7 @@ fn an_authorization_header_not_carrying_the_key_is_masked() -> Result<(), Box<dy
         json!({}),
     );
     let command = wire.to_curl("OPENAI_API_KEY", "sk-another-key")?;
-    assert!(command.contains("authorization: Bearer…7890"));
+    assert!(command.contains("authorization: Bearer sk-ope…7890"));
     assert!(!command.contains("$OPENAI_API_KEY"));
     assert!(!command.contains("sk-openai-secret"));
     Ok(())
@@ -234,7 +242,7 @@ fn a_different_authorization_credential_is_masked_even_with_a_key()
 -> Result<(), Box<dyn std::error::Error>> {
     let wire = request_with(&[("authorization", "Basic dXNlcjpwYXNz")], json!({}));
     let command = wire.to_curl("PROVIDER_API_KEY", "sk-provider-key")?;
-    assert!(command.contains("authorization: Basic …YXNz"));
+    assert!(command.contains("authorization: Basic dXNlcj…YXNz"));
     assert!(!command.contains("$PROVIDER_API_KEY"));
     assert!(!command.contains("dXNlcjpwYXNz"));
     Ok(())
@@ -425,4 +433,16 @@ fn mask_secret_keeps_six_and_four_characters() {
     assert_eq!(mask_secret("abcdefghijkl"), "abcdef…ijkl");
     assert_eq!(mask_secret("abcdefghij"), "…");
     assert_eq!(mask_secret(""), "…");
+}
+
+#[test]
+fn mask_secret_keeps_an_auth_scheme_and_masks_the_token() {
+    assert_eq!(
+        mask_secret("Bearer sk-secret-1234567890"),
+        "Bearer sk-sec…7890"
+    );
+    assert_eq!(mask_secret("Basic dXNlcjpwYXNz"), "Basic dXNlcj…YXNz");
+    assert_eq!(mask_secret("Bearer short"), "Bearer …");
+    // A value that is not `<scheme> <token>` is masked as a whole.
+    assert_eq!(mask_secret("a=b; c=defghijkl"), "a=b; c…ijkl");
 }

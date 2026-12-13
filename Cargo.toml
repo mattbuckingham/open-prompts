@@ -34,6 +34,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 thiserror = "2"
+# Already in the tree via ratatui; `local-offset` lets the CLI log print local times.
+time = { version = "0.3", features = ["local-offset"] }
 # Features match the AGENTS.md stack table exactly. Streaming goes through
 # reqwest (whose `stream` feature pulls tokio's IO support), so our code never
 # calls tokio's `net` or `io-util` APIs directly.

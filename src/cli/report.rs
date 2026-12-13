@@ -3,18 +3,20 @@
 //! These commands read stored data or a provider's model list. They must not
 //! build chat requests, send prompts or print an unmasked credential.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, bail};
 use serde_json::Value;
+use time::{OffsetDateTime, UtcOffset};
 
 use super::{ExportArgs, LogArgs, key_hint, require_configured};
 use crate::config::{Config, ProviderConfig, ProviderType};
 use crate::engine;
 use crate::paths::Paths;
 use crate::prompts;
-use crate::storage::{self, ChatId, ExchangeId, Outcome, Store};
+use crate::storage::{self, ChatId, ExchangeId, MessageId, Outcome, Store};
 
 /// Print each configured provider and whether it has what it needs.
 pub fn providers(config: &Config) -> anyhow::Result<()> {
@@ -208,11 +210,11 @@ fn exchange_detail(store: &Store, id: ExchangeId, raw: bool) -> anyhow::Result<S
     let mut out = String::new();
     writeln!(out, "exchange {}", exchange.id)?;
     writeln!(out, "chat: {}", exchange.chat_id)?;
-    writeln!(out, "message: {:?}", exchange.message_id)?;
-    writeln!(out, "started: {} ms", exchange.started_at)?;
-    writeln!(out, "finished: {:?}", exchange.finished_at)?;
+    writeln!(out, "message: {}", message_name(exchange.message_id))?;
+    writeln!(out, "started: {}", local_time(exchange.started_at))?;
+    writeln!(out, "finished: {}", finished_name(exchange.finished_at))?;
     writeln!(out, "edited: {}", exchange.edited)?;
-    writeln!(out, "status: {:?}", exchange.status_code)?;
+    writeln!(out, "status: {}", status_name(exchange.status_code))?;
     writeln!(out, "outcome: {}", outcome_name(exchange.outcome))?;
     out.push_str("\nrequest:\n");
     out.push_str(&pretty_json(&exchange.request));
@@ -235,11 +237,18 @@ fn exchange_detail(store: &Store, id: ExchangeId, raw: bool) -> anyhow::Result<S
 
 /// Render a chat's exchanges, or every chat's exchanges when no chat is given.
 fn exchange_list(store: &Store, chat_id: Option<ChatId>) -> anyhow::Result<String> {
+    let mut titles = HashMap::new();
     let mut summaries = Vec::new();
     match chat_id {
-        Some(id) => summaries.extend(store.list_exchanges(id)?),
+        Some(id) => {
+            if let Some(chat) = store.chat(id)? {
+                titles.insert(chat.id, chat.title);
+            }
+            summaries.extend(store.list_exchanges(id)?);
+        }
         None => {
             for chat in store.list_chats()? {
+                titles.insert(chat.id, chat.title);
                 summaries.extend(store.list_exchanges(chat.id)?);
             }
             summaries.sort_by_key(|summary| summary.id);
@@ -247,16 +256,62 @@ fn exchange_list(store: &Store, chat_id: Option<ChatId>) -> anyhow::Result<Strin
     }
     let mut out = String::new();
     for exchange in summaries {
+        let title = titles
+            .get(&exchange.chat_id)
+            .map(String::as_str)
+            .unwrap_or("?");
         writeln!(
             out,
-            "{}\tchat {}\t{}\t{}",
+            "{}\tchat {}\t{}\t{}\t{}\t{}",
             exchange.id,
             exchange.chat_id,
+            title,
+            local_time(exchange.started_at),
             outcome_name(exchange.outcome),
             status_name(exchange.status_code)
         )?;
     }
     Ok(out)
+}
+
+/// A stored unix-millisecond time in the local timezone, `YYYY-MM-DD HH:MM:SS`.
+///
+/// The `time` crate cannot read the local offset in every environment; falling
+/// back to UTC still names the time, while the raw value only helps a script.
+fn local_time(millis: i64) -> String {
+    let Ok(utc) = OffsetDateTime::from_unix_timestamp(millis.div_euclid(1_000)) else {
+        return format!("{millis} ms");
+    };
+    let offset = match UtcOffset::local_offset_at(utc) {
+        Ok(offset) => offset,
+        Err(_) => UtcOffset::UTC,
+    };
+    let local = utc.to_offset(offset);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        local.year(),
+        u8::from(local.month()),
+        local.day(),
+        local.hour(),
+        local.minute(),
+        local.second()
+    )
+}
+
+/// A reply's message ID, or `—` before the reply exists.
+fn message_name(message_id: Option<MessageId>) -> String {
+    match message_id {
+        Some(id) => id.to_string(),
+        None => "—".to_string(),
+    }
+}
+
+/// The finish time, or `—` while the exchange is still running.
+fn finished_name(finished_at: Option<i64>) -> String {
+    match finished_at {
+        Some(millis) => local_time(millis),
+        None => "—".to_string(),
+    }
 }
 
 /// The stored outcome, or `running` while the exchange has not finished.
@@ -271,7 +326,7 @@ fn outcome_name(outcome: Option<Outcome>) -> &'static str {
 fn status_name(status: Option<u16>) -> String {
     match status {
         Some(status) => status.to_string(),
-        None => "-".to_string(),
+        None => "—".to_string(),
     }
 }
 
