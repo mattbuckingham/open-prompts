@@ -8,13 +8,19 @@ use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
 
 use crate::storage::ChatSummary;
 
-use super::super::app::App;
+use super::super::app::{App, Focus};
 use super::super::theme::Theme;
+use super::focus_block;
 
 /// Draw the search box and the chats that fit at the current height.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = app.theme();
     let block = Block::bordered().title(" Chats ").style(theme.base());
+    let block = if app.focus() == Focus::Sidebar {
+        focus_block(block, theme)
+    } else {
+        block
+    };
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.width == 0 || inner.height == 0 {

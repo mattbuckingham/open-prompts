@@ -141,25 +141,25 @@ impl ModelPicker {
 
     /// Turn the filter or selection into a target.
     ///
-    /// A value with a colon is free-text entry and must name a configured
-    /// provider (F5.2). Anything else selects from the visible list.
+    /// Enter takes the highlighted match, so a filter that names a target
+    /// prefix (`anthropic:claude-son`) still picks the full ID under it. The
+    /// typed text is used only when nothing matches: a value with a colon must
+    /// then name a configured provider (F5.2).
     fn resolve(&mut self) -> Option<PickerEvent> {
-        let query = self.query.trim().to_string();
-        if query.contains(':') {
-            return match self.check_target(&query) {
-                Ok(target) => Some(PickerEvent::Target(target)),
-                Err(error) => {
-                    self.error = Some(error);
-                    None
-                }
-            };
+        let visible = self.visible();
+        if let Some(entry) = visible.get(self.selected) {
+            return Some(PickerEvent::Target((*entry).clone()));
         }
 
-        let visible = self.visible();
-        match visible.get(self.selected) {
-            Some(entry) => Some(PickerEvent::Target((*entry).clone())),
-            None => {
-                self.error = Some("choose a model or type provider:model".to_string());
+        let query = self.query.trim().to_string();
+        if query.is_empty() {
+            self.error = Some("choose a model or type provider:model".to_string());
+            return None;
+        }
+        match self.check_target(&query) {
+            Ok(target) => Some(PickerEvent::Target(target)),
+            Err(error) => {
+                self.error = Some(error);
                 None
             }
         }
@@ -210,7 +210,10 @@ impl ModelPicker {
             rows[2],
         );
         frame.render_widget(
-            Paragraph::new(" Enter choose · Esc cancel · type provider:model").style(theme.muted()),
+            Paragraph::new(
+                " Enter choose · Esc cancel · type to filter (Enter uses unmatched text)",
+            )
+            .style(theme.muted()),
             rows[3],
         );
     }
@@ -297,6 +300,23 @@ mod tests {
                 "openai:gpt-6.2-sol",
                 "openai:gpt-6.2-mini"
             ]
+        );
+    }
+
+    #[test]
+    fn enter_chooses_the_highlighted_match_over_the_typed_filter() {
+        let mut picker = ModelPicker::new(
+            PickerPurpose::NewChat,
+            configured(),
+            vec![
+                "anthropic:claude-opus-5-5".to_string(),
+                "openai:gpt-6.2-sol".to_string(),
+            ],
+        );
+        type_text(&mut picker, "anthropic:claude");
+        assert_eq!(
+            picker.handle_key(key(KeyCode::Enter)),
+            Some(PickerEvent::Target("anthropic:claude-opus-5-5".to_string()))
         );
     }
 

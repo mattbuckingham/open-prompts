@@ -22,7 +22,7 @@ expression: scenario.screen()
 "│ Enter        Send prompt                                  CHAT SETUP                                                 │"
 "│ Ctrl+A       Attach image                                  Ctrl+T       Edit params and headers                      │"
 "│ Shift+Enter  New line                                      Ctrl+E       Edit system prompt file                      │"
-"│ Esc          Stop streaming                                —            Choose system prompt file                    │"
+"│ Esc          Stop, cancel or focus                         —            Choose system prompt file                    │"
 "│ F4           Edit prompt in editor                         —            Clear system prompt file                     │"
 "│ F5           Preview request                                                                                         │"
 "│                                                                                                                      │"

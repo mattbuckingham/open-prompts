@@ -236,6 +236,8 @@ impl App {
                 self.reload_chats();
                 self.select_chat_id(copy);
                 self.open_chat(copy);
+                // The copy is what the user wants to write in next (F10).
+                self.focus = Focus::Prompt;
                 self.status = Some(if copy_history {
                     "Chat duplicated with history".to_string()
                 } else {

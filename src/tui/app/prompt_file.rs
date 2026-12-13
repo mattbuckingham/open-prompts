@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::prompts;
 
 use super::super::effects::Effect;
+use super::super::screens::attach_path::input_path;
 use super::super::screens::text_input::{TextInput, TextPurpose};
 use super::{App, PromptState, Screen};
 
@@ -44,7 +45,7 @@ impl App {
     pub(super) fn set_prompt_file(&mut self, value: &str) {
         let path = match value.trim() {
             "" => None,
-            text => Some(PathBuf::from(text)),
+            text => Some(input_path(text)),
         };
         if let Some(path) = &path {
             match fs::metadata(path) {

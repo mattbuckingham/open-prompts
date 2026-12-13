@@ -4,10 +4,13 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
+use ratatui::style::Modifier;
+use ratatui::widgets::Block;
 
 use super::app::{App, Screen, prompt_box_height_for};
 use super::screens;
 use super::theme;
+use super::theme::Theme;
 
 pub(crate) mod attachments;
 pub(crate) mod conversation;
@@ -62,6 +65,16 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     if app.help_visible() {
         screens::help::draw(frame, area, theme);
     }
+}
+
+/// Mark a pane's block as owning the keyboard: accent border, bold title.
+///
+/// Letters in the conversation and the chat list are commands, so which pane
+/// has focus has to be visible, not just in the footer hints.
+pub(crate) fn focus_block(block: Block<'static>, theme: Theme) -> Block<'static> {
+    block
+        .border_style(theme.accent())
+        .title_style(theme.accent().add_modifier(Modifier::BOLD))
 }
 
 #[cfg(test)]

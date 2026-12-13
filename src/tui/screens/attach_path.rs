@@ -162,7 +162,7 @@ fn centred(area: Rect, width: u16, height: u16) -> Rect {
 /// used as a prefix in its parent. One match replaces the path (directories get
 /// a trailing separator); several matches extend the longest common prefix and
 /// stay visible as candidates.
-fn complete_path(text: &str) -> Completion {
+pub(crate) fn complete_path(text: &str) -> Completion {
     let (directory, prefix, expanded_is_absolute) = completion_target(text);
     let matches = matching_entries(&directory, &prefix);
     completion_from(text, &directory, expanded_is_absolute, matches)
@@ -424,6 +424,15 @@ mod tests {
             Some(path.clone())
         );
         assert_eq!(pasted_image(&format!("\"{}\"", path.display())), Some(path));
+    }
+
+    #[test]
+    fn a_tilde_path_resolves_under_the_home_directory() {
+        let base = directories::BaseDirs::new()
+            .unwrap_or_else(|| panic!("the test environment has no home directory"));
+        assert_eq!(input_path("~/x.md"), base.home_dir().join("x.md"));
+        assert_eq!(input_path(" ~/x.md "), base.home_dir().join("x.md"));
+        assert_eq!(input_path("\"~/x.md\""), base.home_dir().join("x.md"));
     }
 
     #[test]

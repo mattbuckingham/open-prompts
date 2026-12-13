@@ -61,6 +61,10 @@ impl TextInput {
         match key.code {
             KeyCode::Enter => Some(TextEvent::Submit(self.value.iter().collect())),
             KeyCode::Esc => Some(TextEvent::Cancel),
+            KeyCode::Tab if self.purpose == TextPurpose::PromptFile => {
+                self.complete();
+                None
+            }
             KeyCode::Char(character) => {
                 self.value.insert(self.cursor, character);
                 self.cursor += 1;
@@ -93,6 +97,17 @@ impl TextInput {
             }
             _ => None,
         }
+    }
+
+    /// Complete the value from the filesystem, as the attach-path dialog does.
+    fn complete(&mut self) {
+        let text: String = self.value.iter().collect();
+        let completion = super::attach_path::complete_path(&text);
+        if completion.value == text {
+            return;
+        }
+        self.value = completion.value.chars().collect();
+        self.cursor = self.value.len();
     }
 
     /// Draw the dialog centred on `area`.
@@ -155,6 +170,35 @@ mod tests {
         assert_eq!(
             input.handle_key(key(KeyCode::Enter)),
             Some(TextEvent::Submit("aX".to_string()))
+        );
+    }
+
+    #[test]
+    fn tab_completes_a_prompt_file_path() {
+        let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(directory.path().join("system.md"), "x")
+            .unwrap_or_else(|error| panic!("{error}"));
+        let start = format!("{}/sys", directory.path().display());
+
+        let mut input = TextInput::new("System prompt file", &start, TextPurpose::PromptFile);
+        input.handle_key(key(KeyCode::Tab));
+
+        assert_eq!(
+            input.handle_key(key(KeyCode::Enter)),
+            Some(TextEvent::Submit(format!(
+                "{}/system.md",
+                directory.path().display()
+            )))
+        );
+    }
+
+    #[test]
+    fn tab_leaves_a_rename_alone() {
+        let mut input = TextInput::new("Rename chat", "ab", TextPurpose::RenameChat);
+        input.handle_key(key(KeyCode::Tab));
+        assert_eq!(
+            input.handle_key(key(KeyCode::Enter)),
+            Some(TextEvent::Submit("ab".to_string()))
         );
     }
 

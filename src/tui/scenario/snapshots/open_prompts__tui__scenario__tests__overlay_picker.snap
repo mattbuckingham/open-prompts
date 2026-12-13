@@ -30,7 +30,7 @@ expression: scenario.screen()
 "│                   │                                                                              │                   │"
 "│                   │                                                                              │                   │"
 "│                   │                                                                              │                   │"
-"│                   │ Enter choose · Esc cancel · type provider:model                              │                   │"
+"│                   │ Enter choose · Esc cancel · type to filter (Enter uses unmatched text)       │                   │"
 "│                   └──────────────────────────────────────────────────────────────────────────────┘                   │"
 "│                        ││                                                                                            │"
 "│                        ││                                                                                            │"

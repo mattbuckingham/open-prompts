@@ -10,35 +10,49 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Paragraph};
 
 use crate::generation::Generation;
-use crate::storage::{Chat, Message, MessageStatus, Role};
+use crate::storage::{Chat, Message, MessageId, MessageStatus, Role};
 
 use super::super::app::images::format_bytes;
-use super::super::app::{App, Conversation};
+use super::super::app::{App, Conversation, Focus};
 use super::super::markdown;
 use super::super::theme::Theme;
+use super::focus_block;
 
 /// Draw the conversation, scrolled to `App::scroll_back` lines from the end.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let block = Block::bordered().title(" Conversation ");
+    let block = if app.focus() == Focus::Conversation {
+        focus_block(block, app.theme())
+    } else {
+        block
+    };
     let inner = block.inner(area);
     let Some(conversation) = app.conversation() else {
         frame.render_widget(Paragraph::new("No chat open").block(block), area);
         return;
     };
 
-    let lines = conversation_lines(app, conversation, inner.width);
+    let (lines, starts) = conversation_lines(app, conversation, inner.width);
     let max_back = max_scroll_back(lines.len(), inner.height);
     app.set_max_scroll_back(max_back);
+    app.set_message_starts(starts, inner.height);
     let offset = max_back.saturating_sub(app.scroll_back());
     let paragraph = Paragraph::new(Text::from(lines)).block(block);
 
     frame.render_widget(paragraph.scroll((offset, 0)), area);
 }
 
-/// Build every display line for the conversation.
-fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Vec<Line<'static>> {
+/// Build every display line for the conversation, with the first line of each
+/// stored message so selection can scroll it into view.
+fn conversation_lines(
+    app: &App,
+    conversation: &Conversation,
+    width: u16,
+) -> (Vec<Line<'static>>, Vec<(MessageId, usize)>) {
     let mut lines = Vec::new();
+    let mut starts = Vec::new();
     for message in &conversation.messages {
+        starts.push((message.id, lines.len()));
         append_message(app, message, width, &mut lines);
         lines.push(Line::raw(""));
     }
@@ -48,7 +62,7 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Vec
     while lines.last().is_some_and(|line| line.width() == 0) {
         lines.pop();
     }
-    lines
+    (lines, starts)
 }
 
 /// Append one message's role line, thinking, content, images and status.
@@ -436,13 +450,13 @@ mod tests {
             .unwrap_or_else(|| panic!("the sample app should have a conversation"));
         assert_eq!(app.cached_entries(), 0);
 
-        let first = conversation_lines(&app, conversation, 40);
+        let first = conversation_lines(&app, conversation, 40).0;
         assert_eq!(app.cached_entries(), 2);
-        let second = conversation_lines(&app, conversation, 40);
+        let second = conversation_lines(&app, conversation, 40).0;
         assert_eq!(app.cached_entries(), 2);
         assert_eq!(first.len(), second.len());
 
-        let other_width = conversation_lines(&app, conversation, 50);
+        let other_width = conversation_lines(&app, conversation, 50).0;
         assert_eq!(app.cached_entries(), 4);
         assert!(other_width.len() <= first.len());
     }

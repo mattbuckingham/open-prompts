@@ -18,6 +18,12 @@ const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
 impl App {
     /// Map a key press through the active screen, the sidebar or the keymap.
     pub(super) fn handle_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        // A status describes the moment it was set in; the next key press brings
+        // the key hints back. A status the same press sets stays.
+        if self.status.is_some() {
+            self.status = None;
+            self.needs_redraw = true;
+        }
         // Quitting and help stay available behind every modal.
         if key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('q' | 'Q'))
@@ -119,7 +125,7 @@ impl App {
         }
     }
 
-    /// Esc in the sidebar: clear the search, leave its box, or leave the list.
+    /// Esc in the sidebar: clear the search, leave its box, or focus the prompt.
     fn leave_sidebar_or_search(&mut self) {
         // Esc abandons a search edit that has not queried the store yet.
         self.list.search_due = None;
@@ -129,7 +135,7 @@ impl App {
             self.list.search.clear();
             self.reload_chats();
         } else {
-            self.focus = Focus::Conversation;
+            self.focus = Focus::Prompt;
         }
         self.needs_redraw = true;
     }

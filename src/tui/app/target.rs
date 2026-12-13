@@ -8,7 +8,7 @@ use crate::storage::{ChatId, NewChat};
 use crate::target::Target;
 
 use super::super::screens::model_picker::{PickerPurpose, push_unique};
-use super::App;
+use super::{App, Focus};
 
 impl App {
     /// Use the target chosen in the picker.
@@ -53,6 +53,8 @@ impl App {
         self.reload_chats();
         self.select_chat_id(chat_id);
         self.open_chat(chat_id);
+        // The user picked a model to start typing at once (F10).
+        self.focus = Focus::Prompt;
         self.status = Some(warning.unwrap_or_else(|| format!("New chat · {target}")));
     }
 

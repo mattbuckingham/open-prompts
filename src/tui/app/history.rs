@@ -50,7 +50,40 @@ impl App {
             return;
         }
         self.view.move_message_selection(delta);
+        self.scroll_selected_into_view();
         self.needs_redraw = true;
+    }
+
+    /// Scroll the conversation so the selected message's header line is visible.
+    ///
+    /// The view reports the first line of each message and the pane height on
+    /// every draw; a selection made while the message is off-screen moves the
+    /// scroll window to it instead of leaving the marker hidden. Until the view
+    /// has drawn the open chat once, there is nothing to scroll against.
+    fn scroll_selected_into_view(&mut self) {
+        let Some(selected) = self.view.selected_message else {
+            return;
+        };
+        let start = {
+            let starts = self.view.message_starts.borrow();
+            let Some((_, start)) = starts.iter().find(|(id, _)| *id == selected) else {
+                return;
+            };
+            *start
+        };
+        let height = usize::from(self.view.visible_rows.get()).max(1);
+        let max_back = usize::from(self.view.max_scroll_back.get());
+        let offset = max_back.saturating_sub(usize::from(self.view.scroll_back));
+        let desired = if start < offset {
+            start
+        } else if start >= offset + height {
+            start + 1 - height
+        } else {
+            return;
+        };
+        let desired = desired.min(max_back);
+        // Both values come from `u16`s and `desired` is at most `max_back`.
+        self.view.scroll_back = (max_back - desired) as u16;
     }
 
     /// Load the selected message into the prompt for editing.
