@@ -21,7 +21,7 @@ fn seed_chats(store: &mut Store, count: usize) {
             .unwrap_or_else(|error| panic!("failed to create a chat: {error}"));
         for turn in 0..3 {
             store
-                .append_message(chat, &NewMessage::user(format!("message {turn}")))
+                .append_message(chat, &NewMessage::user(format!("message {turn}")), &[])
                 .unwrap_or_else(|error| panic!("failed to add a message: {error}"));
         }
     }

@@ -125,20 +125,7 @@ impl Renderer {
                 self.end_line();
                 self.quote_depth += 1;
             }
-            Tag::CodeBlock(kind) => {
-                self.end_line();
-                self.blank_line();
-                let language = match kind {
-                    CodeBlockKind::Fenced(info) => {
-                        info.split_whitespace().next().unwrap_or("").to_string()
-                    }
-                    CodeBlockKind::Indented => String::new(),
-                };
-                self.code = Some(CodeBlock {
-                    language,
-                    text: String::new(),
-                });
-            }
+            Tag::CodeBlock(kind) => self.start_code_block(kind),
             Tag::List(first) => {
                 self.end_line();
                 if self.lists.is_empty() {
@@ -170,6 +157,20 @@ impl Renderer {
             }
             _ => {}
         }
+    }
+
+    /// Start collecting a fenced or indented code block.
+    fn start_code_block(&mut self, kind: CodeBlockKind<'_>) {
+        self.end_line();
+        self.blank_line();
+        let language = match kind {
+            CodeBlockKind::Fenced(info) => info.split_whitespace().next().unwrap_or("").to_string(),
+            CodeBlockKind::Indented => String::new(),
+        };
+        self.code = Some(CodeBlock {
+            language,
+            text: String::new(),
+        });
     }
 
     /// Handle the end of a block or inline element.

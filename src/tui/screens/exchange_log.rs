@@ -216,6 +216,16 @@ impl ExchangeLog {
         }
     }
 
+    /// The first visible row, keeping the selection inside the window.
+    fn visible_top(&self, visible: usize) -> usize {
+        let max_top = self.exchanges.len().saturating_sub(visible);
+        let mut top = self.list_top.min(max_top).min(self.selected);
+        if self.selected >= top.saturating_add(visible) {
+            top = (self.selected + 1 - visible).min(max_top);
+        }
+        top
+    }
+
     /// The list of exchanges, oldest first.
     fn draw_list(&self, frame: &mut Frame, popup: Rect, theme: Theme) {
         let block = Block::bordered()
@@ -242,11 +252,7 @@ impl ExchangeLog {
         let visible = usize::from(sections[0].height.saturating_sub(1)).max(1);
         self.visible_rows
             .set(u16::try_from(visible).unwrap_or(u16::MAX));
-        let max_top = self.exchanges.len().saturating_sub(visible);
-        let mut top = self.list_top.min(max_top).min(self.selected);
-        if self.selected >= top.saturating_add(visible) {
-            top = (self.selected + 1 - visible).min(max_top);
-        }
+        let top = self.visible_top(visible);
         let selected = self.selected;
         let rows = self
             .exchanges

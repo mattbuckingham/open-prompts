@@ -27,7 +27,7 @@ fn new_chat_uses_the_default_params_and_creates_a_prompt_file() {
 
     app.choose_target(PickerPurpose::NewChat, "anthropic:claude-opus-5-5");
 
-    assert_eq!(app.chats.len(), 1);
+    assert_eq!(app.list.chats.len(), 1);
     let conversation = app
         .conversation()
         .unwrap_or_else(|| panic!("the new chat should be open"));
@@ -63,7 +63,7 @@ fn new_chat_through_the_picker_creates_and_opens_it() {
     app.update(key(KeyCode::Enter));
 
     assert!(app.screen.is_none());
-    assert_eq!(app.chats.len(), 1);
+    assert_eq!(app.list.chats.len(), 1);
     assert_eq!(
         app.conversation()
             .map(|conversation| conversation.chat.model.as_str()),
@@ -92,7 +92,7 @@ fn picker_keys_filter_and_recover_after_backspace() {
     app.update(key(KeyCode::Enter));
 
     assert!(app.screen.is_none());
-    assert_eq!(app.chats.len(), 1);
+    assert_eq!(app.list.chats.len(), 1);
     assert_eq!(
         app.conversation()
             .map(|conversation| conversation.chat.model.as_str()),
@@ -109,15 +109,15 @@ fn escape_closes_the_picker_without_creating_a_chat() {
     app.update(key(KeyCode::Esc));
 
     assert!(app.screen.is_none());
-    assert!(app.chats.is_empty());
+    assert!(app.list.chats.is_empty());
 }
 
 #[test]
 fn enter_opens_the_selected_chat_and_loads_its_messages() {
     let mut app = app_with_titles(&["First", "Second"]);
-    let chat_id = app.chats[0].id;
+    let chat_id = app.list.chats[0].id;
     app.store
-        .append_message(chat_id, &NewMessage::user("hello".to_string()))
+        .append_message(chat_id, &NewMessage::user("hello".to_string()), &[])
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
 
     app.update(key(KeyCode::Enter));
@@ -135,13 +135,13 @@ fn enter_opens_the_selected_chat_and_loads_its_messages() {
 fn rename_changes_the_store_and_the_open_chat() {
     let mut app = app_with_titles(&["Old"]);
     select_title(&mut app, "Old");
-    app.open_chat(app.chats[0].id);
+    app.open_chat(app.list.chats[0].id);
 
     app.open_rename();
     assert!(matches!(app.screen, Some(Screen::Text(_))));
     app.apply_text(TextPurpose::RenameChat, "New name");
 
-    assert_eq!(app.chats[0].title, "New name");
+    assert_eq!(app.list.chats[0].title, "New name");
     assert_eq!(
         app.conversation()
             .map(|conversation| conversation.chat.title.as_str()),
@@ -164,7 +164,7 @@ fn rename_dialog_keys_edit_at_the_cursor_through_update() {
     app.update(key(KeyCode::Enter));
 
     assert!(app.screen().is_none());
-    assert_eq!(app.chats[0].title, "lX");
+    assert_eq!(app.list.chats[0].title, "lX");
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn escape_cancels_the_rename_dialog_through_update() {
     app.update(key(KeyCode::Esc));
 
     assert!(app.screen().is_none());
-    assert_eq!(app.chats[0].title, "Old");
+    assert_eq!(app.list.chats[0].title, "Old");
 }
 
 #[test]
@@ -186,24 +186,25 @@ fn pinning_puts_the_chat_first() {
 
     app.update(key(KeyCode::Char('p')));
 
-    assert_eq!(app.chats[0].title, "First");
-    assert!(app.chats[0].pinned);
+    assert_eq!(app.list.chats[0].title, "First");
+    assert!(app.list.chats[0].pinned);
 }
 
 #[test]
 fn duplicate_asks_and_can_copy_settings_without_history() {
     let mut app = app_with_titles(&["Original"]);
-    let original = app.chats[0].id;
+    let original = app.list.chats[0].id;
     app.store
-        .append_message(original, &NewMessage::user("hello".to_string()))
+        .append_message(original, &NewMessage::user("hello".to_string()), &[])
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
 
     app.update(key(KeyCode::Char('c')));
     // The dialog opens first; `n` chooses settings only.
     app.update(key(KeyCode::Char('n')));
 
-    assert_eq!(app.chats.len(), 2);
+    assert_eq!(app.list.chats.len(), 2);
     let copy = app
+        .list
         .chats
         .iter()
         .find(|chat| chat.title == "Original (copy)")
@@ -222,15 +223,16 @@ fn duplicate_asks_and_can_copy_settings_without_history() {
 #[test]
 fn duplicate_can_copy_the_history() {
     let mut app = app_with_titles(&["Original"]);
-    let original = app.chats[0].id;
+    let original = app.list.chats[0].id;
     app.store
-        .append_message(original, &NewMessage::user("remember me".to_string()))
+        .append_message(original, &NewMessage::user("remember me".to_string()), &[])
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
 
     app.update(key(KeyCode::Char('c')));
     app.update(key(KeyCode::Char('y')));
 
     let copy = app
+        .list
         .chats
         .iter()
         .find(|chat| chat.title == "Original (copy)")
@@ -250,12 +252,12 @@ fn deleting_needs_confirmation_and_removes_the_chat() {
 
     app.update(key(KeyCode::Char('d')));
     assert!(matches!(app.screen, Some(Screen::Confirm(_))));
-    assert_eq!(app.chats.len(), 1);
+    assert_eq!(app.list.chats.len(), 1);
 
     app.update(key(KeyCode::Char('y')));
 
     assert!(app.screen.is_none());
-    assert!(app.chats.is_empty());
+    assert!(app.list.chats.is_empty());
     assert!(app.store.list_chats().unwrap_or_default().is_empty());
 }
 
@@ -263,19 +265,24 @@ fn deleting_needs_confirmation_and_removes_the_chat() {
 fn search_filters_titles_and_message_bodies() {
     let mut app = app_with_titles(&["Alpha", "Beta"]);
     let beta = app
+        .list
         .chats
         .iter()
         .find(|chat| chat.title == "Beta")
         .map(|chat| chat.id)
         .unwrap_or_else(|| panic!("Beta should exist"));
     app.store
-        .append_message(beta, &NewMessage::user("the needle is here".to_string()))
+        .append_message(
+            beta,
+            &NewMessage::user("the needle is here".to_string()),
+            &[],
+        )
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
 
     run_search(&mut app, "needle");
 
-    assert_eq!(app.chats.len(), 1);
-    assert_eq!(app.chats[0].title, "Beta");
+    assert_eq!(app.list.chats.len(), 1);
+    assert_eq!(app.list.chats[0].title, "Beta");
 }
 
 #[test]
@@ -284,7 +291,7 @@ fn search_waits_for_the_debounce_before_querying() {
     app.update(ctrl('f'));
     app.update(key(KeyCode::Char('a')));
     // The list is unchanged until the deadline passes.
-    assert_eq!(app.chats.len(), 1);
+    assert_eq!(app.list.chats.len(), 1);
 
     app.refresh_due_search(std::time::Instant::now() + Duration::from_secs(1));
     assert_eq!(app.search(), "a");
@@ -326,7 +333,7 @@ fn exporting_writes_markdown_and_json() {
         .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
     let chat_id = create_chat(&mut store, "My Chat");
     store
-        .append_message(chat_id, &NewMessage::user("hello".to_string()))
+        .append_message(chat_id, &NewMessage::user("hello".to_string()), &[])
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
     let app = App::test_app_with(
         crate::test_support::test_config("anthropic"),
@@ -395,7 +402,7 @@ fn models_loaded_reaches_the_open_picker() {
 fn the_export_shortcut_asks_for_the_selected_chat() {
     let mut app = app_with_titles(&["Effect export"]);
     select_title(&mut app, "Effect export");
-    let chat_id = app.chats[0].id;
+    let chat_id = app.list.chats[0].id;
 
     let effects = app.update(key(KeyCode::Char('x')));
 

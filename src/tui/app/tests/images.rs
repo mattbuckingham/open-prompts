@@ -56,7 +56,7 @@ fn open_user_message(app: &mut App, text: &str) -> (ChatId, MessageId) {
         .id;
     let id = app
         .store
-        .append_message(chat_id, &NewMessage::user(text.to_string()))
+        .append_message(chat_id, &NewMessage::user(text.to_string()), &[])
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
     app.open_chat(chat_id);
     (chat_id, id)
@@ -258,7 +258,7 @@ fn store_with_attached_message(directory: &TempDir) -> (Store, ChatId, MessageId
         height: Some(image.height),
     };
     let id = store
-        .append_message_with_attachments(
+        .append_message(
             chat_id,
             &NewMessage::user("original".to_string()),
             &[(attachment.clone(), "tiny.png".to_string())],
@@ -320,6 +320,7 @@ fn editing_an_assistant_reply_shows_no_chips() {
                 "anthropic".to_string(),
                 "claude-opus-5-5".to_string(),
             ),
+            &[],
         )
         .unwrap_or_else(|error| panic!("failed to append a reply: {error}"));
     let mut app = test_app_with(&directory, 5_000_000, store, chat_id);
@@ -413,7 +414,7 @@ async fn a_rewind_send_keeps_the_restored_image() {
     let (store, chat_id, id, attachment) = store_with_attached_message(&directory);
     let mut harness = harness(config_at(&server.uri()), store, chat_id);
     harness.app.focus = Focus::Conversation;
-    harness.app.selected_message = Some(id);
+    harness.app.view.selected_message = Some(id);
 
     harness.app.update(key(KeyCode::Char('e')));
     assert_eq!(harness.app.pending_images().len(), 1);

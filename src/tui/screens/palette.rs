@@ -120,36 +120,41 @@ impl Palette {
             rows[0],
         );
 
-        let visible = self.visible();
-        if visible.is_empty() {
-            frame.render_widget(
-                Paragraph::new("No matching commands").style(theme.muted()),
-                rows[1],
-            );
-        } else {
-            let items = visible
-                .iter()
-                .map(|action| {
-                    ListItem::new(Line::from(vec![
-                        Span::styled(format!(" {:<12}", action.keys()), theme.muted()),
-                        Span::raw(action.title()),
-                    ]))
-                })
-                .collect::<Vec<_>>();
-            let mut state = ListState::default();
-            state.select(Some(self.selected.min(visible.len() - 1)));
-            frame.render_stateful_widget(
-                List::new(items)
-                    .style(theme.base())
-                    .highlight_style(Style::new().add_modifier(Modifier::REVERSED)),
-                rows[1],
-                &mut state,
-            );
-        }
+        self.draw_commands(frame, rows[1], theme);
 
         frame.render_widget(
             Paragraph::new(" Enter run · Esc close · type to filter").style(theme.muted()),
             rows[2],
+        );
+    }
+
+    /// Draw the matching commands with the selection highlighted.
+    fn draw_commands(&self, frame: &mut Frame, area: Rect, theme: Theme) {
+        let visible = self.visible();
+        if visible.is_empty() {
+            frame.render_widget(
+                Paragraph::new("No matching commands").style(theme.muted()),
+                area,
+            );
+            return;
+        }
+        let items = visible
+            .iter()
+            .map(|action| {
+                ListItem::new(Line::from(vec![
+                    Span::styled(format!(" {:<12}", action.keys()), theme.muted()),
+                    Span::raw(action.title()),
+                ]))
+            })
+            .collect::<Vec<_>>();
+        let mut state = ListState::default();
+        state.select(Some(self.selected.min(visible.len() - 1)));
+        frame.render_stateful_widget(
+            List::new(items)
+                .style(theme.base())
+                .highlight_style(Style::new().add_modifier(Modifier::REVERSED)),
+            area,
+            &mut state,
         );
     }
 }

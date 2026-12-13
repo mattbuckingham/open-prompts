@@ -136,6 +136,31 @@ fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io:
     ))
 }
 
+/// Build the app and draw the first frame.
+///
+/// The draw happens before the keyboard probe, the shared HTTP client and the
+/// event stream: the probe can wait up to two seconds for a terminal that never
+/// answers, and none of the other work is needed to show the first frame.
+fn new_app(
+    terminal: &mut TuiTerminal,
+    data_dir: std::path::PathBuf,
+    config: Config,
+    store: Store,
+) -> io::Result<App> {
+    let mut app = App::new(data_dir, config, store);
+    app.set_screen_height(terminal.size()?.height);
+    draw_pending(terminal, &mut app)?;
+    Ok(app)
+}
+
+/// Wait for the terminal to answer the keyboard probe, then start the stream.
+async fn terminal_events() -> io::Result<EventStream> {
+    tokio::task::spawn_blocking(enable_keyboard_enhancement)
+        .await
+        .map_err(io::Error::other)??;
+    Ok(EventStream::new())
+}
+
 /// Wait for terminal events, apply them to `App`, and draw pending frames.
 ///
 /// Returns the elapsed time when `bench_startup` stops the loop after the first
@@ -148,21 +173,11 @@ async fn event_loop(
     bench_startup: bool,
     started_at: std::time::Instant,
 ) -> io::Result<Option<Duration>> {
-    let mut app = App::new(data_dir, config, store);
-    app.set_screen_height(terminal.size()?.height);
-
-    // Draw before the keyboard probe, the shared HTTP client and the event
-    // stream. The probe can wait up to two seconds for a terminal that never
-    // answers, and none of the other work is needed to show the first frame.
-    draw_pending(terminal, &mut app)?;
+    let mut app = new_app(terminal, data_dir, config, store)?;
     if bench_startup {
         return Ok(Some(started_at.elapsed()));
     }
-
-    tokio::task::spawn_blocking(enable_keyboard_enhancement)
-        .await
-        .map_err(io::Error::other)??;
-    let mut events = EventStream::new();
+    let mut events = terminal_events().await?;
 
     // Background jobs report through this channel; one shared client serves
     // model lists and, later, generation tasks.

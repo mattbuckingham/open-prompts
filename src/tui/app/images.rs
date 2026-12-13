@@ -68,7 +68,7 @@ impl PendingImage {
     ///
     /// Stored dimensions are always present because our importer records them;
     /// `unwrap_or(0)` only covers a row written before that was true.
-    fn from_stored(attachment: &MessageAttachment) -> PendingImage {
+    pub(super) fn from_stored(attachment: &MessageAttachment) -> PendingImage {
         PendingImage {
             sha256: attachment.sha256.clone(),
             mime: attachment.mime.clone(),
@@ -89,12 +89,12 @@ impl PendingImage {
 impl App {
     /// The images attached to the next message, in chip order.
     pub(crate) fn pending_images(&self) -> &[PendingImage] {
-        &self.pending_images
+        &self.composer.pending_images
     }
 
     /// The chip index the attachment row highlights.
     pub(crate) fn selected_image(&self) -> usize {
-        self.selected_image
+        self.composer.selected_image
     }
 
     /// The size above which an image triggers a warning.
@@ -104,7 +104,7 @@ impl App {
 
     /// Open the path dialog for Ctrl+A.
     pub(super) fn open_attach_path(&mut self) -> Vec<Effect> {
-        if self.conversation.is_none() {
+        if self.view.conversation.is_none() {
             self.set_status("No chat open".to_string());
             return Vec::new();
         }
@@ -139,19 +139,20 @@ impl App {
         let image = PendingImage::from_import(image, source);
 
         if let Some(index) = self
+            .composer
             .pending_images
             .iter()
             .position(|pending| pending.sha256 == image.sha256)
         {
-            self.selected_image = index;
+            self.composer.selected_image = index;
             self.set_status(format!("Already attached: {}", image.filename));
             return;
         }
 
         let large = image.is_large(self.config.settings.image_warn_bytes);
         let filename = image.filename.clone();
-        self.pending_images.push(image);
-        self.selected_image = self.pending_images.len() - 1;
+        self.composer.pending_images.push(image);
+        self.composer.selected_image = self.composer.pending_images.len() - 1;
         if large {
             let limit = format_bytes(self.config.settings.image_warn_bytes);
             self.set_status(format!(
@@ -164,37 +165,41 @@ impl App {
 
     /// Remove the highlighted chip and keep the selection in range.
     pub(super) fn remove_selected_image(&mut self) {
-        if self.pending_images.is_empty() {
+        if self.composer.pending_images.is_empty() {
             return;
         }
-        let index = self.selected_image.min(self.pending_images.len() - 1);
-        let removed = self.pending_images.remove(index);
-        if self.pending_images.is_empty() {
-            self.selected_image = 0;
+        let index = self
+            .composer
+            .selected_image
+            .min(self.composer.pending_images.len() - 1);
+        let removed = self.composer.pending_images.remove(index);
+        if self.composer.pending_images.is_empty() {
+            self.composer.selected_image = 0;
             if self.focus == Focus::Attachments {
                 self.focus = Focus::Prompt;
             }
-        } else if self.selected_image >= self.pending_images.len() {
-            self.selected_image = self.pending_images.len() - 1;
+        } else if self.composer.selected_image >= self.composer.pending_images.len() {
+            self.composer.selected_image = self.composer.pending_images.len() - 1;
         }
         self.set_status(format!("Removed {}", removed.filename));
     }
 
     /// Move the chip selection by `delta`, clamped to the row.
     pub(super) fn select_image(&mut self, delta: isize) {
-        if self.pending_images.is_empty() {
+        if self.composer.pending_images.is_empty() {
             self.focus = Focus::Prompt;
             return;
         }
-        let last = self.pending_images.len() as isize - 1;
-        let index = (self.selected_image as isize + delta).clamp(0, last);
-        self.selected_image = index as usize;
+        let last = self.composer.pending_images.len() as isize - 1;
+        let index = (self.composer.selected_image as isize + delta).clamp(0, last);
+        self.composer.selected_image = index as usize;
         self.needs_redraw = true;
     }
 
     /// The chips as the neutral draft images the engine assembles.
     pub(super) fn draft_images(&self) -> Vec<DraftImage> {
-        self.pending_images
+        self.composer
+            .pending_images
             .iter()
             .map(|image| DraftImage {
                 sha256: image.sha256.clone(),
@@ -207,6 +212,7 @@ impl App {
     pub(super) fn large_image_warning(&self) -> Option<String> {
         let limit = self.config.settings.image_warn_bytes;
         let count = self
+            .composer
             .pending_images
             .iter()
             .filter(|image| image.is_large(limit))
@@ -230,10 +236,12 @@ impl App {
             return Ok(HashMap::new());
         };
         let pending = self
+            .composer
             .pending_images
             .iter()
             .map(|image| (image.sha256.clone(), image.ext.clone()));
         let stored = self
+            .view
             .conversation
             .iter()
             .flat_map(|conversation| &conversation.messages)
@@ -252,25 +260,6 @@ impl App {
         Ok(bytes)
     }
 
-    /// Drop every chip, for a send that has consumed them.
-    pub(super) fn clear_pending_images(&mut self) {
-        self.pending_images.clear();
-        self.selected_image = 0;
-    }
-
-    /// Replace the chips with the images stored on one message.
-    ///
-    /// Editing a user message restores its own attachments, so the replacement
-    /// keeps them unless the user removes a chip. An assistant reply has none.
-    pub(super) fn restore_images(&mut self, attachments: &[MessageAttachment]) {
-        self.clear_pending_images();
-        for attachment in attachments {
-            self.pending_images
-                .push(PendingImage::from_stored(attachment));
-        }
-        self.selected_image = 0;
-    }
-
     /// Open the highlighted chip or the selected message's first image.
     pub(super) fn open_selected_image(&mut self) -> Vec<Effect> {
         let Some((sha256, ext)) = self.image_to_open() else {
@@ -286,7 +275,11 @@ impl App {
     /// The stored file name of the image `o` would open.
     fn image_to_open(&mut self) -> Option<(String, String)> {
         if self.focus == Focus::Attachments {
-            return match self.pending_images.get(self.selected_image) {
+            return match self
+                .composer
+                .pending_images
+                .get(self.composer.selected_image)
+            {
                 Some(image) => Some((image.sha256.clone(), image.ext.clone())),
                 None => {
                     self.set_status("No image is selected".to_string());
@@ -294,7 +287,7 @@ impl App {
                 }
             };
         }
-        let Some(message) = self.selected_message() else {
+        let Some(message) = self.view.selected_message() else {
             self.set_status("Select a message first".to_string());
             return None;
         };

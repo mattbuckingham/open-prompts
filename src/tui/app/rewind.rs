@@ -33,7 +33,7 @@ pub(crate) struct PendingRewind {
 impl App {
     /// Delete the selected reply and what follows, then request a new reply.
     pub(super) fn regenerate_selected_message(&mut self) -> Vec<Effect> {
-        let Some(message) = self.selected_message().cloned() else {
+        let Some(message) = self.view.selected_message().cloned() else {
             self.set_status("Select a reply first".to_string());
             return Vec::new();
         };
@@ -42,6 +42,7 @@ impl App {
             return Vec::new();
         }
         let Some(chat) = self
+            .view
             .conversation
             .as_ref()
             .map(|conversation| conversation.chat.clone())
@@ -62,7 +63,7 @@ impl App {
             }
         };
         if self.preview_enabled(&chat) {
-            self.pending_rewind = Some(PendingRewind {
+            self.composer.pending_rewind = Some(PendingRewind {
                 action: RewindAction::Regenerate,
                 chat: chat.clone(),
                 position: message.position,
@@ -135,14 +136,14 @@ impl App {
             verb,
             ConfirmKind::Rewind(pending.action),
         )));
-        self.pending_rewind = Some(pending);
+        self.composer.pending_rewind = Some(pending);
         self.needs_redraw = true;
         Vec::new()
     }
 
     /// Perform a confirmed rewind and start its send.
     pub(super) fn confirm_rewind(&mut self, action: RewindAction) -> Vec<Effect> {
-        let Some(pending) = self.pending_rewind.take() else {
+        let Some(pending) = self.composer.pending_rewind.take() else {
             self.set_status("That confirmation has expired".to_string());
             return Vec::new();
         };

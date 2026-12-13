@@ -133,20 +133,12 @@ pub fn create_for_chat(
             });
         }
     };
-    let contents = match fs::read(default_file) {
+    let contents = match read_default(default_file) {
         Ok(contents) => contents,
-        Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            // PRODUCT_SPEC F4: "If `default_prompt_file` is missing, the new
-            // file is created empty." A blank prompt means no system field.
-            Vec::new()
-        }
-        Err(source) => {
+        Err(error) => {
             drop(file);
             let _ = fs::remove_file(&path);
-            return Err(PromptError::Read {
-                path: default_file.to_path_buf(),
-                source,
-            });
+            return Err(error);
         }
     };
     if let Err(source) = file.write_all(&contents).and_then(|()| file.sync_all()) {
@@ -163,6 +155,21 @@ pub fn create_for_chat(
         path,
         created: true,
     })
+}
+
+/// Read the default prompt, treating a missing file as an empty prompt.
+///
+/// PRODUCT_SPEC F4: "If `default_prompt_file` is missing, the new file is
+/// created empty." A blank prompt means no system field.
+fn read_default(default_file: &Path) -> Result<Vec<u8>, PromptError> {
+    match fs::read(default_file) {
+        Ok(contents) => Ok(contents),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(source) => Err(PromptError::Read {
+            path: default_file.to_path_buf(),
+            source,
+        }),
+    }
 }
 
 /// Read a prompt file from disk. Nothing is cached (PRODUCT_SPEC F4.1).

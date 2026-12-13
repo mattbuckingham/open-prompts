@@ -197,15 +197,37 @@ impl ModelPicker {
         ])
         .split(inner);
 
+        self.draw_filter(frame, rows[0], theme);
+        self.draw_entries(frame, rows[1], theme);
+
+        let mut notes = self.fetch_errors.clone();
+        if let Some(error) = &self.error {
+            notes.push(error.clone());
+        }
+        frame.render_widget(
+            Paragraph::new(notes.join("\n")).style(theme.error()),
+            rows[2],
+        );
+        frame.render_widget(
+            Paragraph::new(" Enter choose · Esc cancel · type provider:model").style(theme.muted()),
+            rows[3],
+        );
+    }
+
+    /// Draw the typed filter.
+    fn draw_filter(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         frame.render_widget(
             Paragraph::new(Line::from(vec![
                 Span::styled("> ", theme.accent()),
                 Span::raw(self.query.clone()),
             ]))
             .style(theme.base()),
-            rows[0],
+            area,
         );
+    }
 
+    /// Draw the matching targets with the selection highlighted.
+    fn draw_entries(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let visible = self.visible();
         let items = visible
             .iter()
@@ -220,21 +242,8 @@ impl ModelPicker {
                 .style(theme.base())
                 .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
                 .block(Block::default()),
-            rows[1],
+            area,
             &mut state,
-        );
-
-        let mut notes = self.fetch_errors.clone();
-        if let Some(error) = &self.error {
-            notes.push(error.clone());
-        }
-        frame.render_widget(
-            Paragraph::new(notes.join("\n")).style(theme.error()),
-            rows[2],
-        );
-        frame.render_widget(
-            Paragraph::new(" Enter choose · Esc cancel · type provider:model").style(theme.muted()),
-            rows[3],
         );
     }
 }

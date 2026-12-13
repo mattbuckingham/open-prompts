@@ -1,16 +1,18 @@
 //! Application state and the Elm-style update surface.
 //!
-//! The state lives here; input handling is in `input`, chat-list commands in
-//! `chat_list`, target changes in `target`, prompt-file changes in
-//! `prompt_file`, params changes in `params`, the request preview in `preview`,
-//! the exchange log in `exchange_log`, message history edits in `history`,
-//! regeneration in `rewind`, image chips in `images` and exports in `export`.
-//! `update` never performs HTTP, and the app's one `Store` is used only on the
-//! UI loop.
+//! The state lives here, grouped into `Composer`, `ChatList` and
+//! `ConversationView`; pane keys are routed in `keys`, modal keys and terminal
+//! events in `input`, chat-list commands in `chat_list`, target changes in
+//! `target`, prompt-file changes in `prompt_file`, params changes in `params`,
+//! the request preview in `preview`, the exchange log in `exchange_log`, message
+//! history edits in `history`, regeneration in `rewind`, image chips in
+//! `images` and exports in `export`. `update` never performs HTTP, and the
+//! app's one `Store` is used only on the UI loop.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use ratatui::text::Text;
 use ratatui::widgets::Block;
@@ -19,8 +21,11 @@ use ratatui_textarea::TextArea;
 use crate::config::Config;
 use crate::generation::{Generation, Generations};
 use crate::prompts::PromptFileInfo;
-use crate::storage::{Chat, ChatId, ChatSummary, Message, MessageId, Role, Store};
+use crate::storage::{
+    Chat, ChatId, ChatSummary, Message, MessageAttachment, MessageId, Role, Store,
+};
 
+use super::action::Action;
 use super::screens::attach_path::AttachPath;
 use super::screens::confirm::Confirm;
 use super::screens::exchange_log::ExchangeLog;
@@ -37,6 +42,7 @@ pub(crate) mod export;
 mod history;
 pub(crate) mod images;
 mod input;
+mod keys;
 mod params;
 mod preview;
 mod prompt_file;
@@ -90,6 +96,251 @@ pub(crate) struct Conversation {
     pub(crate) prompt: PromptState,
 }
 
+/// The prompt box, its image chips and the edit or rewind it is carrying.
+pub(crate) struct Composer {
+    /// The prompt text box.
+    pub(super) prompt: TextArea<'static>,
+    /// Images attached to the next message.
+    pub(super) pending_images: Vec<images::PendingImage>,
+    /// Which chip the attachment row highlights.
+    pub(super) selected_image: usize,
+    /// The message being edited in the prompt, with the position it replaces.
+    pub(super) edit: Option<history::EditTarget>,
+    /// A rewind waiting for confirmation or for the request preview to send.
+    pub(super) pending_rewind: Option<rewind::PendingRewind>,
+}
+
+impl Composer {
+    /// An empty composer with a fresh prompt box.
+    fn new() -> Composer {
+        Composer {
+            prompt: new_prompt(),
+            pending_images: Vec::new(),
+            selected_image: 0,
+            edit: None,
+            pending_rewind: None,
+        }
+    }
+
+    /// The prompt as plain text, with lines joined by newlines.
+    fn text(&self) -> String {
+        self.prompt.lines().join("\n")
+    }
+
+    /// Replace the prompt text and put the cursor at the end.
+    fn set_text(&mut self, text: &str) {
+        let lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+        self.prompt = TextArea::new(lines);
+        self.prompt.set_block(Block::bordered().title(" Prompt "));
+        self.prompt.set_placeholder_text(PLACEHOLDER);
+        self.prompt
+            .move_cursor(ratatui_textarea::CursorMove::Bottom);
+        self.prompt.move_cursor(ratatui_textarea::CursorMove::End);
+    }
+
+    /// Drop the draft, the images and every edit or rewind marker.
+    fn reset(&mut self) {
+        self.prompt = new_prompt();
+        self.clear_images();
+        self.edit = None;
+        self.pending_rewind = None;
+    }
+
+    /// Drop every image chip.
+    fn clear_images(&mut self) {
+        self.pending_images.clear();
+        self.selected_image = 0;
+    }
+
+    /// Replace the chips with the images stored on one message.
+    ///
+    /// Editing a user message restores its own attachments, so the replacement
+    /// keeps them unless the user removes a chip. An assistant reply has none.
+    fn restore_images(&mut self, attachments: &[MessageAttachment]) {
+        self.clear_images();
+        for attachment in attachments {
+            self.pending_images
+                .push(images::PendingImage::from_stored(attachment));
+        }
+    }
+}
+
+/// The chat list, its search box and the visible window into it.
+pub(crate) struct ChatList {
+    /// The chats, filtered by `search` when it is not empty.
+    pub(super) chats: Vec<ChatSummary>,
+    /// Index into `chats`.
+    pub(super) selected: usize,
+    /// First chat index the sidebar shows, so the selection stays visible.
+    pub(super) list_top: usize,
+    /// Text typed into the sidebar's search box.
+    pub(super) search: String,
+    /// When the debounced search should run, if it is pending.
+    pub(super) search_due: Option<Instant>,
+    /// Whether typed characters go to the search box instead of the list.
+    pub(super) search_focused: bool,
+}
+
+impl ChatList {
+    /// An empty list with the search box unfocused.
+    fn new() -> ChatList {
+        ChatList {
+            chats: Vec::new(),
+            selected: 0,
+            list_top: 0,
+            search: String::new(),
+            search_due: None,
+            search_focused: false,
+        }
+    }
+
+    /// The selected chat's ID, if any.
+    fn selected_chat_id(&self) -> Option<ChatId> {
+        self.chats.get(self.selected).map(|chat| chat.id)
+    }
+
+    /// Select `chat_id` without opening it.
+    fn select_chat_id(&mut self, chat_id: ChatId) {
+        if let Some(index) = self.chats.iter().position(|chat| chat.id == chat_id) {
+            self.selected = index;
+        }
+    }
+
+    /// Keep the selection inside a window of `visible` chats.
+    fn clamp_top(&mut self, visible: usize) {
+        if self.selected < self.list_top {
+            self.list_top = self.selected;
+        }
+        if self.selected >= self.list_top + visible {
+            self.list_top = self.selected + 1 - visible;
+        }
+        let max_top = self.chats.len().saturating_sub(visible);
+        self.list_top = self.list_top.min(max_top);
+    }
+
+    /// Move the selection by `delta` chats, clamped to the list.
+    fn move_selection(&mut self, delta: isize) {
+        if self.chats.is_empty() {
+            return;
+        }
+        let last = self.chats.len() - 1;
+        self.selected = if delta < 0 {
+            self.selected.saturating_sub(delta.unsigned_abs())
+        } else {
+            self.selected.saturating_add(delta.unsigned_abs()).min(last)
+        };
+    }
+}
+
+/// The open conversation and everything derived from where it is scrolled.
+pub(crate) struct ConversationView {
+    /// The open conversation, or `None` before a chat is opened.
+    pub(super) conversation: Option<Conversation>,
+    /// The selected message in the open conversation, by database ID.
+    pub(super) selected_message: Option<MessageId>,
+    /// Whether replies show their stored text instead of rendered Markdown.
+    pub(super) raw_view: bool,
+    /// How many lines the conversation is scrolled back from the bottom.
+    pub(super) scroll_back: u16,
+    /// The largest useful `scroll_back`, reported by the conversation view.
+    ///
+    /// The view knows how many lines the content produced at the current size;
+    /// `update` clamps against this so Home and repeated paging cannot store a
+    /// hidden overshoot.
+    pub(super) max_scroll_back: Cell<u16>,
+    /// Rendered Markdown keyed by message and pane width.
+    ///
+    /// This is derived data, not app state: `update` clears it when the width,
+    /// raw mode or highlighting assets change, and the view fills it on first
+    /// use.
+    pub(super) render_cache: RefCell<HashMap<(MessageId, u16), Text<'static>>>,
+}
+
+impl ConversationView {
+    /// No open chat, nothing selected and no cached renderings.
+    fn new() -> ConversationView {
+        ConversationView {
+            conversation: None,
+            selected_message: None,
+            raw_view: false,
+            scroll_back: 0,
+            max_scroll_back: Cell::new(0),
+            render_cache: RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// The selected message, when it is still in the open conversation.
+    fn selected_message(&self) -> Option<&Message> {
+        let conversation = self.conversation.as_ref()?;
+        let id = self.selected_message?;
+        conversation
+            .messages
+            .iter()
+            .find(|message| message.id == id)
+    }
+
+    /// Move the message selection by `delta`, starting at the nearest end.
+    fn move_message_selection(&mut self, delta: isize) {
+        let Some(conversation) = &self.conversation else {
+            return;
+        };
+        if conversation.messages.is_empty() {
+            return;
+        }
+        let current = self.selected_message.and_then(|id| {
+            conversation
+                .messages
+                .iter()
+                .position(|message| message.id == id)
+        });
+        let next = match current {
+            None if delta < 0 => conversation.messages.len() - 1,
+            None => 0,
+            Some(index) if delta < 0 => index.saturating_sub(1),
+            Some(index) => (index + 1).min(conversation.messages.len() - 1),
+        };
+        self.selected_message = Some(conversation.messages[next].id);
+    }
+
+    /// Move the conversation by one scroll action, clamped to the content.
+    fn scroll(&mut self, action: Action, page_lines: u16) {
+        let max = self.max_scroll_back.get();
+        match action {
+            Action::ScrollPageUp => {
+                self.scroll_back = self.scroll_back.saturating_add(page_lines).min(max);
+            }
+            Action::ScrollPageDown => {
+                self.scroll_back = self.scroll_back.min(max).saturating_sub(page_lines);
+            }
+            Action::ScrollTop => self.scroll_back = max,
+            Action::ScrollBottom => self.scroll_back = 0,
+            _ => {}
+        }
+    }
+
+    /// Return a cached rendering of `id` at `width`, if present.
+    fn cached_markdown(&self, id: MessageId, width: u16) -> Option<Text<'static>> {
+        self.render_cache.borrow().get(&(id, width)).cloned()
+    }
+
+    /// Cache a rendering of `id` at `width`.
+    fn cache_markdown(&self, id: MessageId, width: u16, text: Text<'static>) {
+        self.render_cache.borrow_mut().insert((id, width), text);
+    }
+
+    /// Drop every cached rendering.
+    fn clear_render_cache(&self) {
+        self.render_cache.borrow_mut().clear();
+    }
+
+    /// Drop one message's cached renderings at every width.
+    fn clear_cached_markdown(&self, id: MessageId) {
+        self.render_cache
+            .borrow_mut()
+            .retain(|(message_id, _), _| *message_id != id);
+    }
+}
+
 /// An open modal screen. Keys go to it until it closes.
 pub(crate) enum Screen {
     /// Target picker for a new chat or for changing the open chat's target.
@@ -130,18 +381,12 @@ pub(crate) struct App {
     config: Config,
     /// The single-writer SQLite connection.
     store: Store,
-    /// The chat list, filtered by `search` when it is not empty.
-    chats: Vec<ChatSummary>,
-    /// Index into `chats`.
-    selected: usize,
-    /// First chat index the sidebar shows, so the selection stays visible.
-    list_top: usize,
-    /// Text typed into the sidebar's search box.
-    search: String,
-    /// When the debounced search should run, if it is pending.
-    search_due: Option<std::time::Instant>,
-    /// Whether typed characters go to the search box instead of the chat list.
-    search_focused: bool,
+    /// The prompt box and what will be sent with it.
+    composer: Composer,
+    /// The chat list and its search box.
+    list: ChatList,
+    /// The open conversation and its view state.
+    view: ConversationView,
     /// Which pane receives navigation keys.
     focus: Focus,
     /// Whether the chat-list sidebar is shown.
@@ -149,20 +394,6 @@ pub(crate) struct App {
     /// The configured colours.
     theme: Theme,
     help_visible: bool,
-    /// The open conversation, or `None` before a chat is opened.
-    conversation: Option<Conversation>,
-    /// The selected message in the open conversation, by database ID.
-    selected_message: Option<MessageId>,
-    /// The message being edited in the prompt, with the position it will replace.
-    edit: Option<history::EditTarget>,
-    /// A rewind waiting for confirmation or for the request preview to send.
-    pending_rewind: Option<rewind::PendingRewind>,
-    /// The prompt text box.
-    prompt: TextArea<'static>,
-    /// Images attached to the next message.
-    pending_images: Vec<images::PendingImage>,
-    /// Which chip the attachment row highlights.
-    selected_image: usize,
     /// Set when the terminal was left and re-entered (external editor), so the
     /// next draw must clear stale cells first.
     full_redraw: bool,
@@ -177,24 +408,8 @@ pub(crate) struct App {
     status: Option<String>,
     /// Running generations, for the sidebar's live indicator.
     generations: Generations,
-    /// Whether replies show their stored text instead of rendered Markdown.
-    raw_view: bool,
-    /// How many lines the conversation is scrolled back from the bottom.
-    scroll_back: u16,
-    /// The largest useful `scroll_back`, reported by the conversation view.
-    ///
-    /// The view knows how many lines the content produced at the current size;
-    /// `update` clamps against this so Home and repeated paging cannot store a
-    /// hidden overshoot.
-    max_scroll_back: Cell<u16>,
     /// The terminal height, used to size a scroll page and the chat list.
     screen_height: u16,
-    /// Rendered Markdown keyed by message and pane width.
-    ///
-    /// This is derived data, not app state: `update` clears it when the width,
-    /// raw mode or highlighting assets change, and the view fills it on first
-    /// use.
-    render_cache: RefCell<HashMap<(MessageId, u16), Text<'static>>>,
 }
 
 impl App {
@@ -207,33 +422,19 @@ impl App {
             data_dir,
             config,
             store,
-            chats: Vec::new(),
-            selected: 0,
-            list_top: 0,
-            search: String::new(),
-            search_due: None,
-            search_focused: false,
+            composer: Composer::new(),
+            list: ChatList::new(),
+            view: ConversationView::new(),
             focus: Focus::Sidebar,
             sidebar_visible: true,
             theme,
             help_visible: false,
-            conversation: None,
-            selected_message: None,
-            edit: None,
-            pending_rewind: None,
-            prompt: new_prompt(),
-            pending_images: Vec::new(),
-            selected_image: 0,
             full_redraw: false,
             screen: None,
             pending_send: None,
             status: None,
             generations: Generations::new(),
-            raw_view: false,
-            scroll_back: 0,
-            max_scroll_back: Cell::new(0),
             screen_height: 24,
-            render_cache: RefCell::new(HashMap::new()),
         };
         app.reload_chats();
         if !app.has_configured_provider() {
@@ -265,52 +466,42 @@ impl App {
 
     /// The open conversation, if a chat is open.
     pub(crate) fn conversation(&self) -> Option<&Conversation> {
-        self.conversation.as_ref()
+        self.view.conversation.as_ref()
     }
 
     /// The selected message's ID, when one is selected.
     pub(crate) fn selected_message_id(&self) -> Option<MessageId> {
-        self.selected_message
-    }
-
-    /// The selected message, when it is still in the open conversation.
-    pub(crate) fn selected_message(&self) -> Option<&Message> {
-        let conversation = self.conversation.as_ref()?;
-        let id = self.selected_message?;
-        conversation
-            .messages
-            .iter()
-            .find(|message| message.id == id)
+        self.view.selected_message
     }
 
     /// The role of the message being edited in the prompt, if any.
     pub(crate) fn editing_role(&self) -> Option<Role> {
-        self.edit.as_ref().map(|edit| edit.role)
+        self.composer.edit.as_ref().map(|edit| edit.role)
     }
 
     /// The chats currently listed in the sidebar.
     pub(crate) fn chats(&self) -> &[ChatSummary] {
-        &self.chats
+        &self.list.chats
     }
 
     /// The first chat the sidebar should draw.
     pub(crate) fn list_top(&self) -> usize {
-        self.list_top
+        self.list.list_top
     }
 
     /// The selected chat index.
     pub(crate) fn selected(&self) -> usize {
-        self.selected
+        self.list.selected
     }
 
     /// The sidebar's current search text.
     pub(crate) fn search(&self) -> &str {
-        &self.search
+        &self.list.search
     }
 
     /// Whether the sidebar's search box owns typed characters.
     pub(crate) fn search_focused(&self) -> bool {
-        self.search_focused
+        self.list.search_focused
     }
 
     /// The status line, when there is one.
@@ -335,40 +526,36 @@ impl App {
 
     /// Whether the conversation is in raw (unrendered) mode.
     pub(crate) fn raw_view(&self) -> bool {
-        self.raw_view
+        self.view.raw_view
     }
 
     /// How many lines the conversation is scrolled back from the bottom.
     pub(crate) fn scroll_back(&self) -> u16 {
-        self.scroll_back
+        self.view.scroll_back
     }
 
     /// Record the terminal height used to size a scroll page and the list.
     pub(crate) fn set_screen_height(&mut self, height: u16) {
         self.screen_height = height;
-        self.clamp_list_top();
+        let visible = self.visible_chat_rows();
+        self.list.clamp_top(visible);
     }
 
     /// Record the furthest the conversation can be scrolled back.
     ///
     /// The view calls this after measuring the content at the current size.
     pub(crate) fn set_max_scroll_back(&self, max: u16) {
-        self.max_scroll_back.set(max);
-    }
-
-    /// The furthest the conversation can be scrolled back.
-    pub(super) fn max_scroll_back(&self) -> u16 {
-        self.max_scroll_back.get()
+        self.view.max_scroll_back.set(max);
     }
 
     /// Return a cached rendering of `id` at `width`, if present.
     pub(crate) fn cached_markdown(&self, id: MessageId, width: u16) -> Option<Text<'static>> {
-        self.render_cache.borrow().get(&(id, width)).cloned()
+        self.view.cached_markdown(id, width)
     }
 
     /// Cache a rendering of `id` at `width`.
     pub(crate) fn cache_markdown(&self, id: MessageId, width: u16, text: Text<'static>) {
-        self.render_cache.borrow_mut().insert((id, width), text);
+        self.view.cache_markdown(id, width, text);
     }
 
     /// Drop every cached rendering.
@@ -376,7 +563,7 @@ impl App {
     /// Called when something every rendering depends on changes: the pane
     /// width, raw mode, or the messages being replaced wholesale.
     pub(crate) fn clear_render_cache(&mut self) {
-        self.render_cache.borrow_mut().clear();
+        self.view.clear_render_cache();
     }
 
     /// Drop one message's cached renderings at every width.
@@ -384,9 +571,7 @@ impl App {
     /// Called when a message's text changes, so an edited reply cannot show its
     /// old rendering.
     pub(crate) fn clear_cached_markdown(&mut self, id: MessageId) {
-        self.render_cache
-            .borrow_mut()
-            .retain(|(message_id, _), _| *message_id != id);
+        self.view.clear_cached_markdown(id);
     }
 
     /// Which pane owns the keyboard.
@@ -406,23 +591,17 @@ impl App {
 
     /// The prompt text box.
     pub(crate) fn prompt(&self) -> &TextArea<'static> {
-        &self.prompt
+        &self.composer.prompt
     }
 
     /// The prompt as plain text, with lines joined by newlines.
     pub(crate) fn prompt_text(&self) -> String {
-        self.prompt.lines().join("\n")
+        self.composer.text()
     }
 
     /// Replace the prompt text and put the cursor at the end.
     pub(crate) fn set_prompt(&mut self, text: &str) {
-        let lines: Vec<String> = text.split('\n').map(str::to_string).collect();
-        self.prompt = TextArea::new(lines);
-        self.prompt.set_block(Block::bordered().title(" Prompt "));
-        self.prompt.set_placeholder_text(PLACEHOLDER);
-        self.prompt
-            .move_cursor(ratatui_textarea::CursorMove::Bottom);
-        self.prompt.move_cursor(ratatui_textarea::CursorMove::End);
+        self.composer.set_text(text);
         self.needs_redraw = true;
     }
 

@@ -72,23 +72,13 @@ impl Store {
         }
     }
 
-    /// Append a message to the end of `chat_id` and return its ID.
-    ///
-    /// The chat is also marked as updated so it moves to the top of the list.
-    pub fn append_message(&mut self, chat_id: ChatId, new: &NewMessage) -> Result<MessageId> {
-        self.ensure_chat_exists(chat_id)?;
-        let tx = self.conn.transaction()?;
-        let id = insert_message(&tx, chat_id, new)?;
-        tx.commit()?;
-        Ok(id)
-    }
-
     /// Append a message and link its images in one transaction.
     ///
+    /// The chat is also marked as updated so it moves to the top of the list.
     /// The attachment files must already be in the store. A missing file is
     /// reported before anything is written, so a failed link never leaves a
     /// message without the images it was meant to carry.
-    pub fn append_message_with_attachments(
+    pub fn append_message(
         &mut self,
         chat_id: ChatId,
         new: &NewMessage,
@@ -328,7 +318,7 @@ mod tests {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Gapped")?;
         for text in ["a", "b", "c"] {
-            store.append_message(chat, &NewMessage::user(text.to_string()))?;
+            store.append_message(chat, &NewMessage::user(text.to_string()), &[])?;
         }
         store.conn.execute(
             "UPDATE messages SET position = 5 WHERE chat_id = ?1 AND position = 1",
@@ -359,7 +349,7 @@ mod tests {
         assistant.input_tokens = Some(12);
         assistant.output_tokens = Some(34);
         assistant.stop_reason = Some("end_turn".to_string());
-        let id = store.append_message(chat, &assistant)?;
+        let id = store.append_message(chat, &assistant, &[])?;
 
         assert!(store.edit_assistant(id, "rewritten")?);
         let message = match store.message(id)? {
@@ -373,7 +363,7 @@ mod tests {
         assert_eq!(message.output_tokens, Some(34));
         assert_eq!(message.stop_reason.as_deref(), Some("end_turn"));
 
-        let user = store.append_message(chat, &NewMessage::user("hi".to_string()))?;
+        let user = store.append_message(chat, &NewMessage::user("hi".to_string()), &[])?;
         assert!(!store.edit_assistant(user, "nope")?);
         assert!(!store.edit_assistant(999, "nope")?);
         Ok(())
@@ -382,7 +372,7 @@ mod tests {
     #[test]
     fn append_to_a_missing_chat_is_a_typed_error() -> Result<()> {
         let mut store = Store::open_in_memory()?;
-        let error = match store.append_message(999, &NewMessage::user("hi".to_string())) {
+        let error = match store.append_message(999, &NewMessage::user("hi".to_string()), &[]) {
             Ok(_) => panic!("a missing chat should be refused"),
             Err(error) => error,
         };
@@ -397,7 +387,7 @@ mod tests {
     fn linking_images_reports_unknown_and_duplicate_rows() -> Result<()> {
         let mut store = Store::open_in_memory()?;
         let chat = new_chat(&mut store, "Links")?;
-        let message = store.append_message(chat, &NewMessage::user("hi".to_string()))?;
+        let message = store.append_message(chat, &NewMessage::user("hi".to_string()), &[])?;
         let sha256 = "a".repeat(64);
 
         let error = match store.link_attachment(message, 0, &sha256, "missing.png") {
@@ -460,7 +450,7 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let mut store = Store::open(&temp.path().join("chats.db"))?;
         let chat = new_chat(&mut store, "Files")?;
-        let message = store.append_message(chat, &NewMessage::user("hi".to_string()))?;
+        let message = store.append_message(chat, &NewMessage::user("hi".to_string()), &[])?;
         let sha256 = "a".repeat(64);
         store.record_attachment(&Attachment {
             sha256: sha256.clone(),
@@ -495,7 +485,7 @@ mod tests {
             height: None,
         };
 
-        let error = match store.append_message_with_attachments(
+        let error = match store.append_message(
             chat,
             &NewMessage::user("hi".to_string()),
             &[(attachment, "gone.png".to_string())],

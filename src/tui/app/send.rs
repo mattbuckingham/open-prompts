@@ -48,22 +48,12 @@ impl App {
             return Vec::new();
         };
         let rewind = self
+            .composer
             .edit
             .filter(|edit| edit.chat_id == chat.id && edit.role == Role::User)
             .map(|edit| edit.position);
         let preview = self.preview_enabled(&chat);
-        // A preview is the user's own review, so it needs no second warning.
-        if check_large
-            && !preview
-            && let Some(message) = self.large_image_warning()
-        {
-            self.screen = Some(Screen::Confirm(Confirm::with_verb(
-                "Large images",
-                message,
-                "send",
-                ConfirmKind::SendLargeImages,
-            )));
-            self.needs_redraw = true;
+        if self.confirm_large_send(check_large, preview) {
             return Vec::new();
         }
         if rewind.is_none() && !preview {
@@ -82,7 +72,7 @@ impl App {
             return Vec::new();
         };
         if preview {
-            self.pending_rewind = Some(PendingRewind {
+            self.composer.pending_rewind = Some(PendingRewind {
                 action: RewindAction::ReplaceUser,
                 chat: chat.clone(),
                 position,
@@ -102,6 +92,26 @@ impl App {
                 edited: false,
             })
         }
+    }
+
+    /// Ask before an oversized send; returns true when it opened the dialog.
+    ///
+    /// A preview is the user's own review, so it needs no second warning.
+    fn confirm_large_send(&mut self, check_large: bool, preview: bool) -> bool {
+        if !check_large || preview {
+            return false;
+        }
+        let Some(message) = self.large_image_warning() else {
+            return false;
+        };
+        self.screen = Some(Screen::Confirm(Confirm::with_verb(
+            "Large images",
+            message,
+            "send",
+            ConfirmKind::SendLargeImages,
+        )));
+        self.needs_redraw = true;
+        true
     }
 
     /// Assemble the request from the history the send will leave behind.
@@ -130,7 +140,7 @@ impl App {
 
     /// The chat and draft to send, after the checks every send path shares.
     fn current_draft(&mut self) -> Option<(Chat, UserDraft)> {
-        let Some(conversation) = self.conversation.as_ref() else {
+        let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status("No chat open".to_string());
             return None;
         };
@@ -170,7 +180,7 @@ impl App {
         wire: WireRequest,
         draft: Option<UserDraft>,
     ) -> Option<PreparedSend> {
-        let Some(conversation) = self.conversation.as_ref() else {
+        let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status("No chat open".to_string());
             return None;
         };
@@ -238,7 +248,8 @@ impl App {
     /// the message, so a chip is never lost from a stored turn.
     fn write_turn(&mut self, chat: &Chat, draft: Option<&UserDraft>, rewind: Option<i64>) -> bool {
         let links: Vec<_> = if draft.is_some() {
-            self.pending_images
+            self.composer
+                .pending_images
                 .iter()
                 .map(|image| (image.attachment(), image.filename.clone()))
                 .collect()
@@ -247,33 +258,26 @@ impl App {
         };
         if let Some(position) = rewind {
             let replacement = draft.map(|draft| NewMessage::user(draft.text.clone()));
-            if let Err(error) = self.store.rewind_from_with_attachments(
-                chat.id,
-                position,
-                replacement.as_ref(),
-                &links,
-            ) {
+            if let Err(error) =
+                self.store
+                    .rewind_from(chat.id, position, replacement.as_ref(), &links)
+            {
                 self.set_status(format!("Cannot rewrite the history: {error}"));
                 return false;
             }
-            self.prompt = super::new_prompt();
-            self.clear_pending_images();
-            self.edit = None;
-            self.pending_rewind = None;
-            self.selected_message = None;
+            self.composer.reset();
+            self.view.selected_message = None;
             // The deleted turns may have cached renderings of their own.
             self.clear_render_cache();
         } else if let Some(draft) = draft {
-            if let Err(error) = self.store.append_message_with_attachments(
-                chat.id,
-                &NewMessage::user(draft.text.clone()),
-                &links,
-            ) {
+            if let Err(error) =
+                self.store
+                    .append_message(chat.id, &NewMessage::user(draft.text.clone()), &links)
+            {
                 self.set_status(format!("Cannot save the message: {error}"));
                 return false;
             }
-            self.clear_pending_images();
-            self.prompt = super::new_prompt();
+            self.composer.reset();
         }
         true
     }
@@ -329,6 +333,7 @@ impl App {
         outcome: engine::SendOutcome,
     ) {
         let chat = match self
+            .view
             .conversation
             .as_ref()
             .filter(|conversation| conversation.chat.id == chat_id)
@@ -359,6 +364,7 @@ impl App {
             return;
         }
         if self
+            .view
             .conversation
             .as_ref()
             .is_some_and(|conversation| conversation.chat.id == chat_id)
@@ -370,24 +376,25 @@ impl App {
 
     /// Re-read the open chat's messages after the store changed.
     pub(super) fn reload_open_messages(&mut self) {
-        let Some(chat_id) = self.conversation.as_ref().map(|c| c.chat.id) else {
+        let Some(chat_id) = self.view.conversation.as_ref().map(|c| c.chat.id) else {
             return;
         };
         match self.store.messages(chat_id) {
             Ok(messages) => {
                 if self
+                    .view
                     .selected_message
                     .is_some_and(|id| !messages.iter().any(|message| message.id == id))
                 {
-                    self.selected_message = None;
+                    self.view.selected_message = None;
                 }
-                if self.edit.is_some_and(|edit| {
+                if self.composer.edit.is_some_and(|edit| {
                     !messages.iter().any(|message| message.id == edit.message_id)
                 }) {
-                    self.edit = None;
-                    self.prompt = super::new_prompt();
+                    self.composer.edit = None;
+                    self.composer.prompt = super::new_prompt();
                 }
-                if let Some(conversation) = &mut self.conversation {
+                if let Some(conversation) = &mut self.view.conversation {
                     conversation.messages = messages;
                 }
                 self.needs_redraw = true;

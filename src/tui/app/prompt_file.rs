@@ -19,7 +19,7 @@ impl App {
     ///
     /// An empty value clears the file; it never deletes anything on disk.
     pub(super) fn open_prompt_file_dialog(&mut self) -> Vec<Effect> {
-        let Some(conversation) = &self.conversation else {
+        let Some(conversation) = &self.view.conversation else {
             self.set_status("No chat open".to_string());
             return Vec::new();
         };
@@ -73,7 +73,7 @@ impl App {
 
     /// The effect that edits the open chat's prompt file, if it has one.
     pub(super) fn edit_prompt_file(&mut self) -> Vec<Effect> {
-        let Some(conversation) = &self.conversation else {
+        let Some(conversation) = &self.view.conversation else {
             self.set_status("No chat open".to_string());
             return Vec::new();
         };
@@ -86,7 +86,7 @@ impl App {
 
     /// Re-read the open chat's prompt metadata for the header.
     pub(crate) fn refresh_prompt_state(&mut self) {
-        if let Some(conversation) = &mut self.conversation {
+        if let Some(conversation) = &mut self.view.conversation {
             conversation.prompt = prompt_state(conversation.chat.prompt_path.as_deref());
             self.needs_redraw = true;
         }
@@ -95,6 +95,7 @@ impl App {
     /// Save the path on the open chat and refresh the header.
     fn link_prompt_file(&mut self, path: Option<PathBuf>) {
         let Some(chat_id) = self
+            .view
             .conversation
             .as_ref()
             .map(|conversation| conversation.chat.id)
@@ -104,7 +105,7 @@ impl App {
         };
         match self.store.set_chat_prompt_path(chat_id, path.as_deref()) {
             Ok(_) => {
-                if let Some(conversation) = &mut self.conversation {
+                if let Some(conversation) = &mut self.view.conversation {
                     conversation.chat.prompt_path = path.clone();
                     conversation.prompt = prompt_state(path.as_deref());
                 }

@@ -30,7 +30,7 @@ fn ctrl_e_edits_the_chat_prompt_file() {
     );
 
     let path = PathBuf::from("/prompts/shared.md");
-    if let Some(conversation) = &mut app.conversation {
+    if let Some(conversation) = &mut app.view.conversation {
         conversation.chat.prompt_path = Some(path.clone());
     }
     assert_eq!(
@@ -50,7 +50,7 @@ fn the_prompt_header_refreshes_after_the_file_changes() {
         panic!("failed to write the prompt file: {error}");
     }
     let mut app = App::with_conversation(Vec::new());
-    if let Some(conversation) = &mut app.conversation {
+    if let Some(conversation) = &mut app.view.conversation {
         conversation.chat.prompt_path = Some(path.clone());
     }
     app.refresh_prompt_state();

@@ -91,6 +91,7 @@ impl App {
             return;
         }
         let Some(chat_id) = self
+            .view
             .conversation
             .as_ref()
             .map(|conversation| conversation.chat.id)
@@ -105,7 +106,7 @@ impl App {
             .set_chat_target(chat_id, &target.provider, &target.model)
         {
             Ok(_) => {
-                if let Some(conversation) = &mut self.conversation
+                if let Some(conversation) = &mut self.view.conversation
                     && conversation.chat.id == chat_id
                 {
                     conversation.chat.provider = target.provider.clone();

@@ -12,7 +12,7 @@ use super::{App, Screen};
 impl App {
     /// Open the params editor for the open chat.
     pub(super) fn open_params_editor(&mut self) -> Vec<Effect> {
-        let Some(conversation) = &self.conversation else {
+        let Some(conversation) = &self.view.conversation else {
             self.set_status("No chat open".to_string());
             return Vec::new();
         };
@@ -41,6 +41,7 @@ impl App {
     /// Save the params editor's validated contents onto the open chat.
     pub(super) fn save_params(&mut self, edits: ParamsEdits) {
         let Some(chat_id) = self
+            .view
             .conversation
             .as_ref()
             .map(|conversation| conversation.chat.id)
@@ -56,7 +57,7 @@ impl App {
         );
         match saved {
             Ok(true) => {
-                if let Some(conversation) = &mut self.conversation {
+                if let Some(conversation) = &mut self.view.conversation {
                     conversation.chat.params = edits.params;
                     conversation.chat.headers = edits.headers;
                     conversation.chat.preview_before_send = edits.preview_before_send;
