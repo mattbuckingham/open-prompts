@@ -9,6 +9,7 @@
 use crate::engine::{self, AppEvent, UserDraft};
 use crate::providers::Accumulator;
 use crate::storage::{Chat, ChatId, ExchangeId, NewExchange, NewMessage, Role};
+use crate::title;
 use crate::wire::WireRequest;
 
 use super::super::effects::Effect;
@@ -215,10 +216,10 @@ impl App {
                 return None;
             }
         };
+        self.status = None;
         if !self.write_turn(chat, draft, rewind) {
             return None;
         }
-        self.status = None;
         self.reload_open_messages();
 
         let exchange_id = self.start_exchange(chat, &wire, edited)?;
@@ -270,6 +271,11 @@ impl App {
             // The deleted turns may have cached renderings of their own.
             self.clear_render_cache();
         } else if let Some(draft) = draft {
+            let first_message = self
+                .store
+                .count_after(chat.id, -1)
+                .map(|count| count == 0)
+                .unwrap_or(false);
             if let Err(error) =
                 self.store
                     .append_message(chat.id, &NewMessage::user(draft.text.clone()), &links)
@@ -277,9 +283,32 @@ impl App {
                 self.set_status(format!("Cannot save the message: {error}"));
                 return false;
             }
+            if first_message && chat.title == "New chat" {
+                self.set_first_title(chat.id, &draft.text);
+            }
             self.composer.reset();
         }
         true
+    }
+
+    /// Name a new chat after its first user message (F2).
+    ///
+    /// A chat whose title is no longer "New chat" was renamed by the user, so
+    /// it keeps that name.
+    fn set_first_title(&mut self, chat_id: ChatId, prompt: &str) {
+        let title = title::from_prompt(prompt, 48, true);
+        match self.store.rename_chat(chat_id, &title) {
+            Ok(true) => {
+                if let Some(conversation) = &mut self.view.conversation
+                    && conversation.chat.id == chat_id
+                {
+                    conversation.chat.title = title;
+                }
+                self.reload_chats();
+            }
+            Ok(false) => {}
+            Err(error) => self.set_status(format!("Cannot title the chat: {error}")),
+        }
     }
 
     /// Record the exchange row before the send starts.

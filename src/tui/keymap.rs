@@ -143,6 +143,7 @@ fn scrolling_action(key: KeyEvent) -> Option<Action> {
             KeyCode::Char('r' | 'R') => return Some(Action::RegenerateMessage),
             KeyCode::Char('d' | 'D') => return Some(Action::DeleteMessage),
             KeyCode::Char('y' | 'Y') => return Some(Action::CopyMessage),
+            KeyCode::Char('t' | 'T') => return Some(Action::ToggleThinking),
             KeyCode::Char('o' | 'O') => return Some(Action::OpenImage),
             KeyCode::Char('l' | 'L') => return Some(Action::ShowMessageExchange),
             _ => {}
@@ -230,6 +231,7 @@ mod tests {
             (KeyCode::Char('r'), Action::RegenerateMessage),
             (KeyCode::Char('d'), Action::DeleteMessage),
             (KeyCode::Char('y'), Action::CopyMessage),
+            (KeyCode::Char('t'), Action::ToggleThinking),
             (KeyCode::Char('o'), Action::OpenImage),
             (KeyCode::Char('l'), Action::ShowMessageExchange),
         ];

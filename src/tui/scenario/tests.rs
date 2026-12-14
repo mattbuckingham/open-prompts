@@ -8,6 +8,7 @@ use crate::tui::effects::Effect;
 use super::Scenario;
 
 const ANTHROPIC_TEXT: &str = include_str!("../../../tests/fixtures/sse/anthropic_text.txt");
+const ANTHROPIC_THINKING: &str = include_str!("../../../tests/fixtures/sse/anthropic_thinking.txt");
 
 fn conversation_messages(scenario: &Scenario) -> &[crate::storage::Message] {
     match scenario.app().conversation() {
@@ -19,6 +20,13 @@ fn conversation_messages(scenario: &Scenario) -> &[crate::storage::Message] {
 fn open_chat_id(scenario: &Scenario) -> crate::storage::ChatId {
     match scenario.app().conversation() {
         Some(conversation) => conversation.chat.id,
+        None => panic!("no chat is open"),
+    }
+}
+
+fn open_chat(scenario: &Scenario) -> &crate::storage::Chat {
+    match scenario.app().conversation() {
+        Some(conversation) => &conversation.chat,
         None => panic!("no chat is open"),
     }
 }
@@ -462,4 +470,143 @@ async fn duplicating_a_chat_leaves_focus_on_the_prompt() {
     assert_eq!(scenario.app().chats().len(), 2);
     assert!(scenario.app().conversation().is_some());
     assert_eq!(scenario.app().focus(), Focus::Prompt);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_message_titles_a_new_chat() {
+    let mut scenario = Scenario::with_chats(&[("New chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_TEXT)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("A first prompt that names the chat");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    let chat = open_chat(&scenario);
+    assert_eq!(chat.title, "A first prompt that names the chat");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renamed_chat_keeps_its_title() {
+    let mut scenario = Scenario::with_chats(&[("My chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_TEXT)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("a message that must not rename it");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    let chat = open_chat(&scenario);
+    assert_eq!(chat.title, "My chat");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn t_expands_and_collapses_the_selected_thinking() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_THINKING)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("think first");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    // Prompt -> sidebar -> conversation, then select the reply and expand it.
+    scenario.keys("tab tab up t");
+    let expanded = scenario.screen();
+    assert!(
+        expanded.contains("Thinking · 1 line (expanded)"),
+        "screen:\n{expanded}"
+    );
+    assert!(expanded.contains("Let me think."), "screen:\n{expanded}");
+    insta::assert_snapshot!("thinking_expanded", expanded);
+
+    scenario.keys("t");
+    let collapsed = scenario.screen();
+    assert!(
+        collapsed.contains("Thinking · 1 line (collapsed)"),
+        "screen:\n{collapsed}"
+    );
+    assert!(!collapsed.contains("Let me think."), "screen:\n{collapsed}");
+}
+
+/// Open a provider picker, type `target` and choose it.
+fn switch_target(scenario: &mut Scenario, target: &str) {
+    scenario.keys("ctrl+o");
+    scenario.type_text(target);
+    scenario.keys("enter");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn replacing_params_after_a_provider_switch_uses_the_new_defaults() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.keys("enter");
+
+    switch_target(&mut scenario, "openai:gpt-6.2-sol");
+    assert!(
+        matches!(scenario.app().screen(), Some(Screen::Confirm(_))),
+        "the params warning did not open"
+    );
+    let dialog = scenario.screen();
+    assert!(dialog.contains("Current params"), "screen:\n{dialog}");
+    assert!(dialog.contains("New defaults"), "screen:\n{dialog}");
+    assert!(dialog.contains("k keep params"), "screen:\n{dialog}");
+    assert!(
+        dialog.contains("r replace with defaults"),
+        "screen:\n{dialog}"
+    );
+
+    scenario.keys("r");
+    let chat = open_chat(&scenario);
+    assert_eq!(chat.provider, "openai");
+    assert_eq!(chat.model, "gpt-6.2-sol");
+    let defaults = scenario.app().config().providers["openai"]
+        .default_params
+        .clone();
+    assert_eq!(chat.params, defaults);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keeping_params_after_a_provider_switch_leaves_them_alone() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.keys("enter");
+
+    switch_target(&mut scenario, "openai:gpt-6.2-sol");
+    scenario.keys("k");
+
+    let chat = open_chat(&scenario);
+    assert_eq!(chat.provider, "openai");
+    assert!(chat.params.is_empty(), "params: {:?}", chat.params);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn esc_after_the_params_warning_keeps_the_old_target() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.keys("enter");
+
+    switch_target(&mut scenario, "openai:gpt-6.2-sol");
+    scenario.keys("esc");
+
+    assert!(scenario.app().screen().is_none());
+    let chat = open_chat(&scenario);
+    assert_eq!(chat.provider, "anthropic");
+    assert_eq!(chat.model, "claude-opus-5-5");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_only_switch_opens_no_dialog() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.keys("enter");
+
+    switch_target(&mut scenario, "anthropic:claude-sonnet-5-5");
+
+    assert!(scenario.app().screen().is_none());
+    let chat = open_chat(&scenario);
+    assert_eq!(chat.provider, "anthropic");
+    assert_eq!(chat.model, "claude-sonnet-5-5");
 }

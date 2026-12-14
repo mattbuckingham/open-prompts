@@ -74,7 +74,13 @@ fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line
     if let Some(thinking) = &message.thinking
         && !thinking.trim().is_empty()
     {
-        lines.push(thinking_line(thinking, theme));
+        append_thinking(
+            thinking,
+            app.raw_view() || app.thinking_expanded(message.id),
+            theme,
+            width,
+            lines,
+        );
     }
 
     if message.status == MessageStatus::Error {
@@ -127,7 +133,7 @@ fn append_live(
     lines.push(live_role_line(chat, theme));
 
     if !generation.thinking.trim().is_empty() {
-        lines.push(thinking_line(&generation.thinking, theme));
+        append_thinking(&generation.thinking, app.raw_view(), theme, width, lines);
     }
 
     if generation.text.is_empty() {
@@ -206,16 +212,37 @@ fn role_line(message: &Message, selected: bool, theme: Theme) -> Line<'static> {
     line
 }
 
-/// The collapsed "Thinking" summary shown above a reply.
-fn thinking_line(thinking: &str, theme: Theme) -> Line<'static> {
+/// The "Thinking" summary above a reply, with the text when expanded.
+fn append_thinking(
+    thinking: &str,
+    expanded: bool,
+    theme: Theme,
+    width: u16,
+    lines: &mut Vec<Line<'static>>,
+) {
     let line_count = thinking.lines().count().max(1);
-    Line::styled(
+    lines.push(Line::styled(
         format!(
-            "Thinking · {line_count} line{} (collapsed)",
-            if line_count == 1 { "" } else { "s" }
+            "Thinking · {line_count} line{} ({})",
+            if line_count == 1 { "" } else { "s" },
+            if expanded { "expanded" } else { "collapsed" }
         ),
         theme.muted().add_modifier(Modifier::ITALIC),
-    )
+    ));
+    if !expanded {
+        return;
+    }
+    let style = theme.muted().add_modifier(Modifier::ITALIC);
+    for raw in thinking.trim_end_matches('\n').split('\n') {
+        for line in markdown::wrap_text(
+            Text::from(vec![Line::styled(raw.to_string(), style)]),
+            width,
+        )
+        .lines
+        {
+            lines.push(line);
+        }
+    }
 }
 
 /// The "[image] name · 1024×768 · 340 KB" chip for one attachment.

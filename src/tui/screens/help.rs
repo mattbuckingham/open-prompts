@@ -27,7 +27,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme) {
     super::clear(frame, area);
     theme::fill(frame, area, theme);
     let block = Block::bordered()
-        .title(" Help · F1 closes ")
+        .title(" Help · F1 closes · copy: terminal must allow OSC 52 ")
         .style(theme.base());
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -90,6 +90,10 @@ mod tests {
             .draw(|frame| draw(frame, frame.area(), Theme::Dark))
             .unwrap_or_else(|error| panic!("failed to draw the help screen: {error}"));
         let screen = terminal.backend().to_string();
+        assert!(
+            screen.contains("OSC 52"),
+            "the clipboard note is missing:\n{screen}"
+        );
         for action in Action::all() {
             assert!(
                 screen.contains(action.title()),
