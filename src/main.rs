@@ -11,11 +11,21 @@ use anyhow::Context;
 use clap::Parser;
 use open_prompts::{cli, config, paths, run_tui};
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // Read the local timezone before the runtime starts any thread: `time`
+    // cannot read it safely once another thread may change the environment.
+    cli::capture_local_offset();
     // `--bench-startup` measures from before argument parsing, so the number
     // covers everything the process does before the first frame.
     let started_at = Instant::now();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("building the async runtime")?;
+    runtime.block_on(run(started_at))
+}
+
+async fn run(started_at: Instant) -> anyhow::Result<()> {
     let cli = cli::Cli::parse();
     let bench_startup = cli.bench_startup;
     let command = cli.command;

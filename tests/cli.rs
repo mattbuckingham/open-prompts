@@ -208,6 +208,44 @@ async fn ask_dry_run_prints_the_masked_request_without_sending() {
 }
 
 #[tokio::test]
+async fn ask_dry_run_uses_the_provider_default_params() {
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+
+    let mut command = env.command();
+    command.args([
+        "ask",
+        "-m",
+        "anthropic:claude-opus-5-5",
+        "--dry-run",
+        "hello",
+    ]);
+    let stdout = stdout_of(&mut command);
+    assert!(
+        stdout.contains("\"max_tokens\": 16000"),
+        "the default params are missing: {stdout}"
+    );
+
+    let mut command = env.command();
+    command.args([
+        "ask",
+        "-m",
+        "anthropic:claude-opus-5-5",
+        "-p",
+        "{\"max_tokens\": 5}",
+        "--dry-run",
+        "hello",
+    ]);
+    let stdout = stdout_of(&mut command);
+    assert!(
+        stdout.contains("\"max_tokens\": 5"),
+        "`-p` did not override the default: {stdout}"
+    );
+    assert!(!stdout.contains("16000"), "the default leaked: {stdout}");
+}
+
+#[tokio::test]
 async fn ask_reads_the_prompt_from_stdin() {
     let server = MockServer::start().await;
     let env = TestEnv::new();
@@ -382,6 +420,42 @@ async fn log_prints_the_masked_exchange() {
         stdout.contains("event: message_stop"),
         "unexpected log: {stdout}"
     );
+    assert!(
+        !stdout.contains("Some("),
+        "log must print plain values: {stdout}"
+    );
+
+    let list = stdout_of(env.command().args(["log", "1"]));
+    assert!(list.contains("say hello"), "unexpected log list: {list}");
+    assert!(
+        !list.contains("Some("),
+        "the list must print plain values: {list}"
+    );
+    let line = list.lines().next().unwrap_or_default();
+    assert!(
+        line.split('\t').any(is_local_time),
+        "the list has no start time: {line}"
+    );
+}
+
+/// Whether a column looks like the `YYYY-MM-DD HH:MM:SS` of a local time.
+fn is_local_time(column: &str) -> bool {
+    let bytes = column.as_bytes();
+    if bytes.len() != 19 {
+        return false;
+    }
+    for (index, byte) in bytes.iter().enumerate() {
+        let matches = match index {
+            4 | 7 => *byte == b'-',
+            10 => *byte == b' ',
+            13 | 16 => *byte == b':',
+            _ => byte.is_ascii_digit(),
+        };
+        if !matches {
+            return false;
+        }
+    }
+    true
 }
 
 #[tokio::test]

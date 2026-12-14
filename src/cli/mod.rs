@@ -17,6 +17,8 @@ mod report;
 mod request;
 mod send;
 
+pub use report::capture_local_offset;
+
 /// A terminal client for talking to LLM providers with full control over the wire.
 #[derive(Debug, Parser)]
 #[command(name = "open-prompts", version, about)]

@@ -161,7 +161,9 @@ impl WireRequest {
         }
 
         let mut command = String::new();
-        command.push_str("curl -sS -X ");
+        // `-N` disables curl's output buffering, so a streamed reply appears as
+        // it arrives instead of in one block at the end.
+        command.push_str("curl -sS -N -X ");
         command.push_str(&shell_quote(&self.method.to_ascii_uppercase()));
         command.push(' ');
         command.push_str(&shell_quote(&self.url));
@@ -250,15 +252,89 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
 
 /// Mask a secret for display: keep the first six and last four characters.
 ///
-/// Short values are fully masked to a single `…`, so every short secret looks
-/// the same. The result is safe to show but never reversible, which is why
-/// stored and logged values use it too. Exports use a stricter full replacement;
-/// these two paths must not be treated as interchangeable.
+/// Values of ten characters or fewer are fully masked to a single `…`. The
+/// result is safe to show but never reversible, which is why stored and logged
+/// values use it too. Exports use a stricter full replacement; these two paths
+/// must not be treated as interchangeable.
+///
+/// A value of the form `<scheme> <token>` (an authorization header such as
+/// `Bearer sk-…`) keeps the scheme and masks only the token, so `Bearer` does
+/// not eat the visible characters of the key. A short token after a scheme is
+/// masked in full via [`mask_scheme_token`].
 pub(crate) fn mask_secret(value: &str) -> String {
+    // A stored, already-masked value must not be masked into a different form.
+    // The shape is checked exactly (not `contains`), so a credential that
+    // happens to contain an ellipsis is still masked.
+    if is_masked(value) {
+        return value.to_string();
+    }
+    match value.split_once(' ') {
+        Some((scheme, token)) if is_scheme(scheme) && is_single_token(token) => {
+            format!("{scheme} {}", mask_scheme_token(token))
+        }
+        _ => mask_token(value),
+    }
+}
+
+/// Whether the value already has this module's masked shape.
+///
+/// That is `…`, or six characters, `…`, four characters, after an optional
+/// auth scheme. Nothing else is treated as masked, so a real credential is
+/// never passed through on the strength of its content.
+fn is_masked(value: &str) -> bool {
+    let token = match value.split_once(' ') {
+        Some((scheme, token)) if is_scheme(scheme) && is_single_token(token) => token,
+        _ => value,
+    };
+    if token == "…" {
+        return true;
+    }
+    match token.rsplit_once('…') {
+        Some((prefix, suffix)) => prefix.chars().count() == 6 && suffix.chars().count() == 4,
+        None => false,
+    }
+}
+
+/// A token after an auth scheme shorter than this is masked in full.
+///
+/// Keeping ten visible characters of a 12-character Basic payload hides only
+/// two of them, and those decode to most of `user:pass`. Real provider keys are
+/// 40 characters or more, so they keep the six-and-four form.
+const MASK_SCHEME_TOKEN_MIN_LEN: usize = 24;
+
+/// Whether the text before the first space is an auth scheme, not part of a secret.
+fn is_scheme(text: &str) -> bool {
+    (3..=10).contains(&text.len())
+        && text
+            .chars()
+            .all(|character| character.is_ascii_alphabetic())
+}
+
+/// Whether the text is one token, so masking it hides the whole secret.
+fn is_single_token(text: &str) -> bool {
+    !text.is_empty() && !text.chars().any(char::is_whitespace)
+}
+
+/// Mask a bare value, keeping the first six and last four characters.
+fn mask_token(value: &str) -> String {
     let characters = value.chars().collect::<Vec<_>>();
     if characters.len() <= 10 {
         return "…".to_string();
     }
+    six_and_four(&characters)
+}
+
+/// Mask the token after an auth scheme, hiding a short one completely.
+fn mask_scheme_token(value: &str) -> String {
+    let characters = value.chars().collect::<Vec<_>>();
+    if characters.len() < MASK_SCHEME_TOKEN_MIN_LEN {
+        return "…".to_string();
+    }
+    six_and_four(&characters)
+}
+
+/// The six-characters, `…`, four-characters form.
+fn six_and_four(characters: &[char]) -> String {
     let prefix = characters[..6].iter().collect::<String>();
     let suffix = characters[characters.len() - 4..]
         .iter()

@@ -36,7 +36,7 @@ pub async fn run(config: &Config, paths: &Paths, args: AskArgs) -> anyhow::Resul
         .ok_or_else(|| anyhow::anyhow!("provider `{}` is not configured", target.provider))?;
     require_configured(&provider)?;
     let prompt = read_prompt(prompt).await?;
-    let params = parse_params(params.as_deref())?;
+    let params = merge_params(&provider.default_params, parse_params(params.as_deref())?);
     let inputs = inputs(paths, target, prompt, system, params, images).await?;
 
     if dry_run {
@@ -141,6 +141,21 @@ fn parse_params(text: Option<&str>) -> anyhow::Result<Map<String, Value>> {
     }
 }
 
+/// The provider's default params with `-p` merged on top.
+///
+/// The merge is one level deep, like the config loader's: a key given on the
+/// command line replaces the default key entirely.
+fn merge_params(
+    defaults: &Map<String, Value>,
+    overrides: Map<String, Value>,
+) -> Map<String, Value> {
+    let mut params = defaults.clone();
+    for (key, value) in overrides {
+        params.insert(key, value);
+    }
+    params
+}
+
 /// A short chat title from the prompt's first non-empty line.
 fn title_for(prompt: &str) -> String {
     let first = prompt
@@ -157,7 +172,9 @@ fn title_for(prompt: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_params, title_for};
+    use serde_json::{Map, json};
+
+    use super::{merge_params, parse_params, title_for};
 
     #[test]
     fn params_must_be_an_object() {
@@ -165,6 +182,28 @@ mod tests {
         assert!(parse_params(Some("not json")).is_err());
         assert!(parse_params(Some("{\"max_tokens\": 10}")).is_ok());
         assert!(parse_params(None).is_ok());
+    }
+
+    #[test]
+    fn params_start_from_the_provider_defaults() {
+        let mut defaults = Map::new();
+        defaults.insert("max_tokens".to_string(), json!(16000));
+        defaults.insert("stream".to_string(), json!(true));
+        let mut overrides = Map::new();
+        overrides.insert("max_tokens".to_string(), json!(5));
+
+        let params = merge_params(&defaults, overrides);
+
+        assert_eq!(params["max_tokens"], json!(5));
+        assert_eq!(params["stream"], json!(true));
+        assert_eq!(defaults["max_tokens"], json!(16000));
+    }
+
+    #[test]
+    fn no_params_keeps_the_defaults() {
+        let mut defaults = Map::new();
+        defaults.insert("max_tokens".to_string(), json!(16000));
+        assert_eq!(merge_params(&defaults, Map::new()), defaults);
     }
 
     #[test]
