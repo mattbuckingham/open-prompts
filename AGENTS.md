@@ -105,7 +105,7 @@ The repo is `mattbuckingham/open-prompts` (private). A CI path guard enforces br
 
 | Branch prefix | Who | May change |
 |---|---|---|
-| `agent/` | coding agents (you) | code only: `src/`, `tests/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `dist-workspace.toml`. **Not** `*.md`, `docs/` or `.github/`. |
+| `agent/` | coding agents (you) | code: `src/`, `tests/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `dist-workspace.toml`, plus `docs/TASKS.md` to record the task. **Not** other `*.md`, other `docs/` or `.github/`. |
 | `docs/` | Claude (docs) | Markdown and `docs/` only |
 | `human/` | Bucky | anything |
 
@@ -130,9 +130,12 @@ Per task:
    the PR description under "Open review findings" and stop. Don't add defensive edge cases
    the task doesn't ask for to satisfy the reviewer; plain code that meets the task's checks
    is the goal.
-7. **Do not edit `docs/TASKS.md`** (the path guard forbids it); the task box and Done log are
-   updated on a `docs/` or `human/` branch after merge. If a doc is wrong or unclear, say so
-   in the PR description instead of changing it.
+7. **Record the task in the same PR.** After `gh pr create`, tick the task in
+   `docs/TASKS.md` and add its Done log line
+   `T<n> — <YYYY-MM-DD> — PR #<n> — <what changed>`, then commit (`T<n>: Record the task`)
+   and push. This is the one `docs/` path an `agent/` branch may change, and the path guard
+   enforces that. If the PR is closed without merging, untick the task on the same branch. If
+   another doc is wrong or unclear, say so in the PR description instead of changing it.
 8. Stop and summarise. Do not start the next task unless asked.
 
 The AI reviewer checks PRs against `.github/review/standards.md`; follow it as well as this file.

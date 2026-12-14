@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Path guard: fails a PR if it changes paths its branch's role doesn't own.
 #   docs/*   Claude (docs agent): specs, docs, markdown, review standards, PR template
-#   agent/*  coding agents: code only
+#   agent/*  coding agents: code, plus docs/TASKS.md to record the task
 #   human/*  you: anything
 # Needs BASE_SHA, HEAD_SHA and HEAD_REF in the environment.
 set -euo pipefail
@@ -22,6 +22,12 @@ docs_path() {
     specs/*|docs/*|*.md|.github/review/*) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# A coding agent's task PR ticks the task and adds its Done log line here.
+# No other doc or markdown file is open to agent/ branches.
+agent_task_file() {
+  [ "$1" = "docs/TASKS.md" ]
 }
 
 case "$HEAD_REF" in
@@ -46,8 +52,11 @@ while IFS= read -r f; do
       fi
       ;;
     agent)
-      if human_only "$f" || docs_path "$f" || [[ "$f" == .github/* ]]; then
-        echo "::error file=$f::agent/ branches may only change code, not specs, docs, markdown or .github/ config."
+      if human_only "$f" || [[ "$f" == .github/* ]]; then
+        echo "::error file=$f::agent/ branches may not change .github/ config or another human-only path."
+        failed=1
+      elif docs_path "$f" && ! agent_task_file "$f"; then
+        echo "::error file=$f::agent/ branches may only change docs/TASKS.md, not other specs, docs or markdown."
         failed=1
       fi
       ;;

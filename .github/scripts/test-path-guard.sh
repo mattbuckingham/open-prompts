@@ -61,6 +61,9 @@ check "agent may not change opencode.json"     1 agent/config opencode.json
 # A .github/ path that is neither human_only() nor *.md, so only the .github/*
 # clause in the agent branch rejects it.
 check "agent may not touch .github/"           1 agent/github .github/dependabot.yml
+# The task PR records itself; that one file is the only doc open to agent/.
+check "agent may update docs/TASKS.md"         0 agent/tasks docs/TASKS.md
+check "agent may not update another doc"       1 agent/spec  docs/PRODUCT_SPEC.md
 check "agent may not touch markdown"           1 agent/md     AGENTS.md
 check "docs may edit docs"                     0 docs/docs    docs/TASKS.md
 check "human may change anything"              0 human/any    rust-toolchain.toml
