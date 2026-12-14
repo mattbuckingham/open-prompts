@@ -4,12 +4,13 @@ Work through tasks **in order, one per session and one PR each**, except where t
 list below allows parallel work. Feature IDs (F1.1 …) refer
 to `PRODUCT_SPEC.md`. Follow "How to work" in `AGENTS.md` (branch `agent/t<n>-…`, PR to
 `main`, checks = `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --locked`).
-Agents do **not** edit this file; boxes and the Done log are updated after merge.
+Agents tick the task and add its Done log line in the same PR that does the work.
 
 Prompt to give OpenCode for each task:
 
 > Read AGENTS.md and docs/TASKS.md. Do task **T<n>** only, on a new `agent/` branch, following
-> its steps and checks. Open a draft PR to main when the checks pass, then stop.
+> its steps and checks. Tick the task and add its Done log line in that PR, open it as a draft
+> to main when the checks pass, then stop.
 
 **Dependencies.** A task can start once everything it needs has merged. Tasks on the same line
 can run in parallel; each still starts from the latest `main`.
@@ -301,7 +302,7 @@ the rewound replacement is saved **without** its images and nothing tells the us
   a message without images); F9.4 on a rewind send. `cargo build` prints no unused-dependency
   warning.
 
-### [ ] T26. Tidy `App`, modal routing and storage pairs (no behaviour change)
+### [x] T26. Tidy `App`, modal routing and storage pairs (no behaviour change)
 - **Group `App`'s fields** (`tui/app.rs`, 32 fields, 17 of them `Option`) into small structs,
   for example `Composer { prompt, pending_images, selected_image, edit, pending_rewind }`,
   `ChatList { chats, selected, list_top, search, search_due, search_focused }` and
@@ -385,7 +386,7 @@ is still there before changing it.
 after it.** Say in the PR which scenario covers which bullet. Use a tmux smoke test only for
 what a `TestBackend` can't show (for example the redraw after `$EDITOR`).
 
-### [ ] T27a. UI scenario tests and tmux smoke tests (test-only)
+### [x] T27a. UI scenario tests and tmux smoke tests (test-only)
 No behaviour change. This builds the harness T28–T31 use, plus a few scenarios for flows that
 work today, so later fixes can't break them.
 
@@ -448,7 +449,7 @@ work today, so later fixes can't break them.
   and are skipped cleanly without it. Document the harness in a `//!` comment at the top of
   `scenario.rs` with a five-line example.
 
-### [ ] T28. Rendering and layout (F3, F10)
+### [x] T28. Rendering and layout (F3, F10)
 - **Pop-ups don't clear the screen behind them.** Nothing in `src/tui` renders
   `ratatui::widgets::Clear`, so every overlay in `tui/screens/` (request preview, exchange log
   list and detail, model picker, help, palette, params editor, text input, confirm, attach
@@ -485,7 +486,7 @@ work today, so later fixes can't break them.
   a 40-character title still shows `~` while streaming; light theme uses the light syntect
   theme; a long confirm message wraps; chips and conversation show the same size for one image.
 
-### [ ] T29. Focus and navigation (F8, F10)
+### [x] T29. Focus and navigation (F8, F10)
 - **No visible focus.** Pane borders look the same whatever has focus; only the footer hints
   change (`tui/view/`). Draw the focused pane's border in the accent colour (and bold title).
   This matters because letters typed in the conversation pane are commands (`e`, `r`, `d`).
@@ -515,7 +516,7 @@ work today, so later fixes can't break them.
   chat scrolls it into view; picker Enter with a filter returns the highlighted target;
   `~/x.md` resolves to the home directory.
 
-### [ ] T30. CLI `ask` defaults, log output and wire masking (F1, F6, F11)
+### [x] T30. CLI `ask` defaults, log output and wire masking (F1, F6, F11)
 - **`ask` ignores the provider's `default_params`** (`cli/ask.rs`): chats it creates (and its
   `--save` chats) start with `{}`, so `ask -m anthropic:…` sends no `max_tokens` and the real
   API rejects it, and OpenAI-type providers lose `stream_options.include_usage`. Start from the
@@ -779,7 +780,7 @@ code, so recount before writing the PR's before/after numbers.
 
 ## Done log
 
-<!-- One line per merged task: "T<n> — <date> — PR #<n> — <what changed>" -->
+<!-- One line per task PR: "T<n> — <date> — PR #<n> — <what changed>" -->
 - T1 — 2026-12-10 — PR #2 — Cargo skeleton, module map with `//!` docs, `--version`.
 - T2 — 2026-12-10 — PR #3 — `paths.rs`, `target.rs`, `config.rs` with provider defaults and `write_sample_config`.
 - T3 — 2026-12-10 — PR #4 — SQLite storage: migrations, chats, messages, exchanges, search, export.
@@ -809,3 +810,8 @@ code, so recount before writing the PR's before/after numbers.
 - T23 — 2026-12-10 — PR #34 — `--bench-startup` (1.9 ms first frame with 1,000 chats), `dist init`, `dist-workspace.toml`. `release.yml` is in the PR description, still to add on a `human/` branch.
 - T25 — 2026-12-10 — PR #38 — Images restored when editing a user message, `o` opens an image, size warning on rewind sends.
 - T27 — 2026-12-10 — PR #39 — DeepSeek built-in provider, fixture, live tests.
+- T26 — 2026-12-13 — PR #47 — Grouped `App` state into `Composer`, `ChatList` and `ConversationView`; collapsed modal routing; merged the storage pairs.
+- T27a — 2026-12-13 — PR #48 — Scenario harness with starter scenarios, plus tmux smoke tests.
+- T28 — 2026-12-13 — PR #49 — Clear overlays, grow the prompt, wrap at spaces, redraw after `$EDITOR`.
+- T29 — 2026-12-13 — PR #50 — Focused borders, status clearing, Esc to the prompt, picker Enter, selection scrolling.
+- T30 — 2026-12-14 — PR #51 — `ask` starts from provider defaults, plain log values, scheme-aware masking, `curl -N`.

@@ -36,7 +36,7 @@ The AI reviewer ([mattbuckingham/ai-review](https://github.com/mattbuckingham/ai
 2. **Key leaks:** an API key in code, logs, the raw exchange log, error messages, test output, `copy as curl` output or the SQLite database; or a key value printed by any command.
 3. **Privacy:** telemetry, analytics or any network call other than the provider request the user sent.
 4. **Spec drift:** an `agent/` PR changes behaviour that the spec on `main` doesn't describe. The fix is a `docs/` PR to the spec first, not a code workaround.
-5. **Boundary breach:** an `agent/` PR touches docs, markdown or `.github/`, or a `docs/` PR touches code or config. The path guard should catch this too.
+5. **Boundary breach:** an `agent/` PR touches docs other than `docs/TASKS.md`, markdown or `.github/`, or a `docs/` PR touches code or config. The path guard should catch this too.
 6. **Missing tests:** a behaviour change with no new or updated test; a test that calls a real provider instead of a mock server; or a test weakened, ignored or deleted to make CI pass.
 7. **Unsafe code or panics on user input:** `unsafe` blocks; `unwrap`, `expect` or indexing that can panic on provider responses, config files, system prompt files or stored data.
 8. **Dependencies:** a new crate not listed in AGENTS.md or declared in the PR description, or one that looks like a typo or invented crate name.
