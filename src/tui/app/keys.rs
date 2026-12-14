@@ -32,8 +32,9 @@ impl App {
             return vec![Effect::Quit];
         }
         if key.code == KeyCode::F(1) {
-            self.help_visible = !self.help_visible;
-            self.needs_redraw = true;
+            return self.toggle_help();
+        }
+        if self.help_visible && self.scroll_help_key(key) {
             return Vec::new();
         }
         if self.screen.is_some() {
@@ -170,10 +171,33 @@ impl App {
         true
     }
 
-    /// Show or hide the help overlay.
+    /// Show or hide the help overlay, starting it at its first line.
     pub(super) fn toggle_help(&mut self) -> Vec<Effect> {
         self.help_visible = !self.help_visible;
+        self.scroll_help_top();
         Vec::new()
+    }
+
+    /// While help is open, the scroll keys move its columns instead of the
+    /// conversation behind it.
+    fn scroll_help_key(&mut self, key: KeyEvent) -> bool {
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return false;
+        }
+        let page = i32::from(self.help_page_lines());
+        match key.code {
+            KeyCode::Up => self.scroll_help_lines(-1),
+            KeyCode::Down => self.scroll_help_lines(1),
+            KeyCode::PageUp => self.scroll_help_lines(-page),
+            KeyCode::PageDown => self.scroll_help_lines(page),
+            KeyCode::Home => self.scroll_help_top(),
+            KeyCode::End => self.scroll_help_bottom(),
+            _ => return false,
+        }
+        true
     }
 
     /// Open the command palette.

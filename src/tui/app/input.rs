@@ -26,18 +26,19 @@ use super::{App, Focus, Screen, non_conversation_rows};
 impl App {
     /// Apply one terminal event, returning the effects it requires.
     ///
-    /// Only key presses are acted on; repeats and releases are ignored so a
-    /// held key does not repeat a command.
+    /// Key repeats and releases are ignored so a held key does not repeat a
+    /// command; a mouse event is ignored unless the settings capture the mouse.
     pub(crate) fn update(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),
-            Event::Resize(_, height) => {
-                self.set_screen_height(height);
+            Event::Resize(width, height) => {
+                self.set_screen_size(width, height);
                 // Cached renderings include the pane width.
                 self.clear_render_cache();
                 self.needs_redraw = true;
                 Vec::new()
             }
+            Event::Mouse(mouse) if self.mouse_enabled() => self.handle_mouse(mouse),
             Event::Paste(text) => {
                 self.paste(text);
                 Vec::new()
@@ -269,7 +270,7 @@ impl App {
     }
 
     /// Close the open screen and abandon any rewind it was carrying.
-    fn close_screen(&mut self) -> Vec<Effect> {
+    pub(super) fn close_screen(&mut self) -> Vec<Effect> {
         self.screen = None;
         self.composer.pending_rewind = None;
         Vec::new()

@@ -3,19 +3,23 @@
 //! The picker is pure state. It receives live lists from the event loop and
 //! returns the chosen target; it must not perform HTTP itself.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use crate::target::Target;
 
 use super::super::theme::{self, Theme};
+use super::WHEEL_ROWS;
 use super::text_input::centred_popup;
 
 /// What the chosen target is for.
@@ -45,6 +49,9 @@ pub(crate) struct ModelPicker {
     selected: usize,
     error: Option<String>,
     fetch_errors: Vec<String>,
+    /// The entry rows as the last draw placed them, for clicks.
+    entries_area: Cell<Rect>,
+    entries_offset: Cell<usize>,
 }
 
 impl ModelPicker {
@@ -66,6 +73,8 @@ impl ModelPicker {
             selected: 0,
             error: None,
             fetch_errors: Vec::new(),
+            entries_area: Cell::new(Rect::default()),
+            entries_offset: Cell::new(0),
         }
     }
 
@@ -128,6 +137,47 @@ impl ModelPicker {
             }
             _ => None,
         }
+    }
+
+    /// Apply one mouse event over `area`, or return what the user chose.
+    ///
+    /// The wheel moves the selection; a click selects the entry under the
+    /// pointer and a click on that same entry chooses it, as Enter does.
+    pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PickerEvent> {
+        let popup = centred_popup(area, 80, 20);
+        let point = Position::new(mouse.column, mouse.row);
+        if !popup.contains(point) {
+            return None;
+        }
+        self.error = None;
+        match mouse.kind {
+            MouseEventKind::ScrollUp => {
+                self.selected = self.selected.saturating_sub(WHEEL_ROWS);
+            }
+            MouseEventKind::ScrollDown => {
+                let last = self.visible().len().saturating_sub(1);
+                self.selected = self.selected.saturating_add(WHEEL_ROWS).min(last);
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                let index = self.row_at(point)?;
+                if index == self.selected {
+                    return self.resolve();
+                }
+                self.selected = index;
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// The entry row under `point`, from the rows the last draw showed.
+    fn row_at(&self, point: Position) -> Option<usize> {
+        let area = self.entries_area.get();
+        if !area.contains(point) {
+            return None;
+        }
+        let index = self.entries_offset.get() + usize::from(point.y - area.y);
+        (index < self.visible().len()).then_some(index)
     }
 
     /// The entries matching the current filter, in display order.
@@ -232,6 +282,7 @@ impl ModelPicker {
 
     /// Draw the matching targets with the selection highlighted.
     fn draw_entries(&self, frame: &mut Frame, area: Rect, theme: Theme) {
+        self.entries_area.set(area);
         let visible = self.visible();
         let items = visible
             .iter()
@@ -249,6 +300,7 @@ impl ModelPicker {
             area,
             &mut state,
         );
+        self.entries_offset.set(state.offset());
     }
 }
 

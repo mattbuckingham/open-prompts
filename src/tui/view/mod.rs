@@ -3,7 +3,7 @@
 //! Views only read state; all mutations happen in `App::update`.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Modifier;
 use ratatui::widgets::Block;
 
@@ -19,13 +19,22 @@ pub(crate) mod header;
 pub(crate) mod prompt;
 pub(crate) mod sidebar;
 
-/// Draw the whole app: header, sidebar, conversation, prompt and footer.
-pub(crate) fn draw(frame: &mut Frame, app: &App) {
-    let area = frame.area();
-    let theme = app.theme();
-    theme::fill(frame, area, theme);
-    let prompt_height = prompt_box_height_for(app.prompt().lines().len(), area.height);
+/// The rectangles one frame is split into.
+///
+/// `draw` and the mouse handler both use [`layout`], so a click always lands in
+/// the pane it was drawn in.
+pub(crate) struct PaneAreas {
+    pub(crate) header: Rect,
+    pub(crate) sidebar: Option<Rect>,
+    pub(crate) conversation: Rect,
+    pub(crate) chips: Rect,
+    pub(crate) prompt: Rect,
+    pub(crate) footer: Rect,
+}
 
+/// Lay the panes out inside `area`.
+pub(crate) fn layout(area: Rect, app: &App) -> PaneAreas {
+    let prompt_height = prompt_box_height_for(app.prompt().lines().len(), area.height);
     let rows = Layout::vertical([
         Constraint::Length(1),             // header
         Constraint::Min(1),                // sidebar and conversation
@@ -34,20 +43,39 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
         Constraint::Length(1),             // footer
     ])
     .split(area);
-
-    header::draw(frame, rows[0], app);
-
-    if app.sidebar_visible() {
+    let (sidebar, conversation) = if app.sidebar_visible() {
         let main = Layout::horizontal([Constraint::Length(26), Constraint::Min(1)]).split(rows[1]);
-        sidebar::draw(frame, main[0], app);
-        conversation::draw(frame, main[1], app);
+        (Some(main[0]), main[1])
     } else {
-        conversation::draw(frame, rows[1], app);
+        (None, rows[1])
+    };
+    PaneAreas {
+        header: rows[0],
+        sidebar,
+        conversation,
+        chips: rows[2],
+        prompt: rows[3],
+        footer: rows[4],
     }
+}
 
-    attachments::draw(frame, rows[2], app);
-    prompt::draw(frame, rows[3], app);
-    footer::draw(frame, rows[4], app);
+/// Draw the whole app: header, sidebar, conversation, prompt and footer.
+pub(crate) fn draw(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    let theme = app.theme();
+    theme::fill(frame, area, theme);
+    let panes = layout(area, app);
+
+    header::draw(frame, panes.header, app);
+
+    if let Some(sidebar) = panes.sidebar {
+        sidebar::draw(frame, sidebar, app);
+    }
+    conversation::draw(frame, panes.conversation, app);
+
+    attachments::draw(frame, panes.chips, app);
+    prompt::draw(frame, panes.prompt, app);
+    footer::draw(frame, panes.footer, app);
 
     if let Some(screen) = app.screen() {
         match screen {
@@ -63,7 +91,8 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     }
 
     if app.help_visible() {
-        screens::help::draw(frame, area, theme);
+        let max = screens::help::draw(frame, area, theme, app.help_scroll());
+        app.set_help_max_scroll(max);
     }
 }
 
@@ -144,6 +173,34 @@ mod tests {
     #[test]
     fn chat_list_snapshot_at_80x24() {
         insta::assert_snapshot!("chat_list_80x24", render_app(&chat_list_app(), 80, 24));
+    }
+
+    #[test]
+    fn the_layout_splits_the_sidebar_and_the_conversation() {
+        use ratatui::layout::Rect;
+
+        let panes = layout(Rect::new(0, 0, 80, 24), &chat_list_app());
+        assert_eq!(panes.header, Rect::new(0, 0, 80, 1));
+        assert_eq!(panes.sidebar, Some(Rect::new(0, 1, 26, 18)));
+        assert_eq!(panes.conversation, Rect::new(26, 1, 54, 18));
+        assert_eq!(panes.chips, Rect::new(0, 19, 80, 1));
+        assert_eq!(panes.prompt, Rect::new(0, 20, 80, 3));
+        assert_eq!(panes.footer, Rect::new(0, 23, 80, 1));
+    }
+
+    #[test]
+    fn hiding_the_sidebar_gives_the_whole_width_to_the_conversation() {
+        use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+        use ratatui::layout::Rect;
+
+        let mut app = chat_list_app();
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char('b'),
+            KeyModifiers::CONTROL,
+        )));
+        let panes = layout(Rect::new(0, 0, 80, 24), &app);
+        assert_eq!(panes.sidebar, None);
+        assert_eq!(panes.conversation, Rect::new(0, 1, 80, 18));
     }
 
     #[test]

@@ -7,17 +7,20 @@
 use std::cell::Cell;
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Text;
 use ratatui::widgets::{Block, Cell as TableCell, Paragraph, Row, Table};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use crate::storage::{Exchange, ExchangeId, ExchangeSummary, Outcome};
 
 use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
+use super::{WHEEL_LINES, WHEEL_ROWS};
 
 /// How many lines PageUp and PageDown move in the detail panes.
 const DETAIL_PAGE: u16 = 10;
@@ -52,6 +55,9 @@ struct Detail {
     /// how the wrapped text fits the terminal, so it records the limits.
     max_request_scroll: Cell<u16>,
     max_response_scroll: Cell<u16>,
+    /// Each pane's rectangle as the latest draw placed it, for the wheel.
+    request_area: Cell<Rect>,
+    response_area: Cell<Rect>,
 }
 
 impl Detail {
@@ -64,12 +70,19 @@ impl Detail {
             response_scroll: 0,
             max_request_scroll: Cell::new(0),
             max_response_scroll: Cell::new(0),
+            request_area: Cell::new(Rect::default()),
+            response_area: Cell::new(Rect::default()),
         }
     }
 
     /// Move the focused pane by `delta` lines, staying inside its content.
     fn scroll(&mut self, delta: i32) {
-        match self.pane {
+        self.scroll_pane(self.pane, delta);
+    }
+
+    /// Move `pane` by `delta` lines, staying inside its content.
+    fn scroll_pane(&mut self, pane: Pane, delta: i32) {
+        match pane {
             Pane::Request => {
                 self.request_scroll =
                     step(self.request_scroll, delta, self.max_request_scroll.get());
@@ -102,6 +115,9 @@ pub(crate) struct ExchangeLog {
     list_top: usize,
     /// How many exchange rows fit below the header, reported by the latest draw.
     visible_rows: Cell<u16>,
+    /// The first exchange row and the body rows as the latest draw placed them.
+    drawn_top: Cell<usize>,
+    list_area: Cell<Rect>,
     /// The open exchange, when the list is not showing.
     detail: Option<Detail>,
 }
@@ -115,6 +131,8 @@ impl ExchangeLog {
             selected: 0,
             list_top: 0,
             visible_rows: Cell::new(0),
+            drawn_top: Cell::new(0),
+            list_area: Cell::new(Rect::default()),
             detail: None,
         }
     }
@@ -227,6 +245,74 @@ impl ExchangeLog {
         top
     }
 
+    /// Apply one mouse event over `area`, or return what the user chose.
+    ///
+    /// In the list the wheel moves the selection and a click selects a row; a
+    /// click on the selected row opens it, as Enter does. In a detail the wheel
+    /// scrolls whichever pane is under the pointer.
+    pub(crate) fn handle_mouse(
+        &mut self,
+        mouse: MouseEvent,
+        area: Rect,
+    ) -> Option<ExchangeLogEvent> {
+        let popup = centred_popup(area, 100, area.height);
+        let point = Position::new(mouse.column, mouse.row);
+        if !popup.contains(point) {
+            return None;
+        }
+        if let Some(detail) = self.detail.as_mut() {
+            let pane = if detail.request_area.get().contains(point) {
+                Pane::Request
+            } else if detail.response_area.get().contains(point) {
+                Pane::Response
+            } else {
+                return None;
+            };
+            match mouse.kind {
+                MouseEventKind::ScrollUp => detail.scroll_pane(pane, -i32::from(WHEEL_LINES)),
+                MouseEventKind::ScrollDown => detail.scroll_pane(pane, i32::from(WHEEL_LINES)),
+                _ => {}
+            }
+            return None;
+        }
+        match mouse.kind {
+            MouseEventKind::ScrollUp => {
+                self.selected = self.selected.saturating_sub(WHEEL_ROWS);
+                self.keep_selection_visible();
+            }
+            MouseEventKind::ScrollDown => {
+                self.selected = self
+                    .selected
+                    .saturating_add(WHEEL_ROWS)
+                    .min(self.last_index());
+                self.keep_selection_visible();
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                let index = self.row_at(point)?;
+                if index == self.selected {
+                    return self
+                        .exchanges
+                        .get(index)
+                        .map(|e| ExchangeLogEvent::Open(e.id));
+                }
+                self.selected = index;
+                self.keep_selection_visible();
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// The exchange row under `point`, from the rows the last draw showed.
+    fn row_at(&self, point: Position) -> Option<usize> {
+        let area = self.list_area.get();
+        if !area.contains(point) {
+            return None;
+        }
+        let index = self.drawn_top.get() + usize::from(point.y - area.y);
+        (index < self.exchanges.len()).then_some(index)
+    }
+
     /// The list of exchanges, oldest first.
     fn draw_list(&self, frame: &mut Frame, popup: Rect, theme: Theme) {
         let block = Block::bordered()
@@ -254,6 +340,12 @@ impl ExchangeLog {
         self.visible_rows
             .set(u16::try_from(visible).unwrap_or(u16::MAX));
         let top = self.visible_top(visible);
+        self.drawn_top.set(top);
+        self.list_area.set(Rect {
+            y: sections[0].y.saturating_add(1),
+            height: sections[0].height.saturating_sub(1),
+            ..sections[0]
+        });
         let selected = self.selected;
         let rows = self
             .exchanges
@@ -305,6 +397,8 @@ impl ExchangeLog {
         );
 
         let panes = Layout::vertical([Constraint::Min(1), Constraint::Min(1)]).split(rows[1]);
+        detail.request_area.set(panes[0]);
+        detail.response_area.set(panes[1]);
         let request = pane_block("Request (masked)", detail.pane == Pane::Request, theme);
         draw_pane(
             frame,

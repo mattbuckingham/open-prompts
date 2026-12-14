@@ -6,14 +6,15 @@
 //! `target`, prompt-file changes in `prompt_file`, params changes in `params`,
 //! the request preview in `preview`, the exchange log in `exchange_log`, message
 //! history edits in `history`, regeneration in `rewind`, image chips in
-//! `images` and exports in `export`. `update` never performs HTTP, and the
-//! app's one `Store` is used only on the UI loop.
+//! `images`, exports in `export` and mouse events in `mouse`. `update` never
+//! performs HTTP, and the app's one `Store` is used only on the UI loop.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use ratatui::layout::Rect;
 use ratatui::text::Text;
 use ratatui::widgets::Block;
 use ratatui_textarea::TextArea;
@@ -43,6 +44,7 @@ mod history;
 pub(crate) mod images;
 mod input;
 mod keys;
+mod mouse;
 mod params;
 mod preview;
 mod prompt_file;
@@ -108,6 +110,8 @@ pub(crate) struct Composer {
     pub(super) edit: Option<history::EditTarget>,
     /// A rewind waiting for confirmation or for the request preview to send.
     pub(super) pending_rewind: Option<rewind::PendingRewind>,
+    /// Each chip's screen columns as the last draw placed them, for clicks.
+    pub(super) chip_columns: RefCell<Vec<(usize, u16, u16)>>,
 }
 
 impl Composer {
@@ -119,6 +123,7 @@ impl Composer {
             selected_image: 0,
             edit: None,
             pending_rewind: None,
+            chip_columns: RefCell::new(Vec::new()),
         }
     }
 
@@ -252,6 +257,8 @@ pub(crate) struct ConversationView {
     pub(super) max_scroll_back: Cell<u16>,
     /// The first display line of each stored message, reported by the view.
     pub(super) message_starts: RefCell<Vec<(MessageId, usize)>>,
+    /// The display line of each reply's "Thinking" summary, reported by the view.
+    pub(super) thinking_starts: RefCell<Vec<(MessageId, usize)>>,
     /// How many lines the conversation pane showed last, reported by the view.
     pub(super) visible_rows: Cell<u16>,
     /// Rendered Markdown keyed by message and pane width.
@@ -273,6 +280,7 @@ impl ConversationView {
             scroll_back: 0,
             max_scroll_back: Cell::new(0),
             message_starts: RefCell::new(Vec::new()),
+            thinking_starts: RefCell::new(Vec::new()),
             visible_rows: Cell::new(0),
             render_cache: RefCell::new(HashMap::new()),
         }
@@ -324,6 +332,20 @@ impl ConversationView {
             Action::ScrollTop => self.scroll_back = max,
             Action::ScrollBottom => self.scroll_back = 0,
             _ => {}
+        }
+    }
+
+    /// Move the conversation by `delta` lines, as a wheel does.
+    ///
+    /// A negative `delta` scrolls back toward older messages.
+    fn scroll_lines(&mut self, delta: i32) {
+        let max = self.max_scroll_back.get();
+        if delta < 0 {
+            let amount = u16::try_from(delta.unsigned_abs()).unwrap_or(u16::MAX);
+            self.scroll_back = self.scroll_back.saturating_add(amount).min(max);
+        } else {
+            let amount = u16::try_from(delta).unwrap_or(u16::MAX);
+            self.scroll_back = self.scroll_back.min(max).saturating_sub(amount);
         }
     }
 
@@ -429,8 +451,14 @@ pub(crate) struct App {
     status: Option<String>,
     /// Running generations, for the sidebar's live indicator.
     generations: Generations,
-    /// The terminal height, used to size a scroll page and the chat list.
+    /// The terminal size, used to size a scroll page and the chat list and to
+    /// turn a click into a pane.
+    screen_width: u16,
     screen_height: u16,
+    /// How many lines the help screen is scrolled down.
+    help_scroll: u16,
+    /// The furthest help can scroll, reported by its latest draw.
+    help_max_scroll: Cell<u16>,
 }
 
 impl App {
@@ -455,7 +483,10 @@ impl App {
             pending_send: None,
             status: None,
             generations: Generations::new(),
+            screen_width: 80,
             screen_height: 24,
+            help_scroll: 0,
+            help_max_scroll: Cell::new(0),
         };
         app.reload_chats();
         if !app.has_remote_provider() {
@@ -565,11 +596,63 @@ impl App {
         self.view.scroll_back
     }
 
-    /// Record the terminal height used to size a scroll page and the list.
-    pub(crate) fn set_screen_height(&mut self, height: u16) {
+    /// Record the terminal size used to size a scroll page, the chat list and
+    /// mouse hit-testing.
+    pub(crate) fn set_screen_size(&mut self, width: u16, height: u16) {
+        self.screen_width = width;
         self.screen_height = height;
         let visible = self.visible_chat_rows();
         self.list.clamp_top(visible);
+    }
+
+    /// The whole terminal as one rectangle, for hit-testing.
+    pub(crate) fn screen_area(&self) -> Rect {
+        Rect::new(0, 0, self.screen_width, self.screen_height)
+    }
+
+    /// Whether the settings capture the mouse.
+    pub(crate) fn mouse_enabled(&self) -> bool {
+        self.config.settings.mouse
+    }
+
+    /// How far the help screen is scrolled down.
+    pub(crate) fn help_scroll(&self) -> u16 {
+        self.help_scroll
+    }
+
+    /// Record the furthest the help screen can scroll.
+    pub(crate) fn set_help_max_scroll(&self, max: u16) {
+        self.help_max_scroll.set(max);
+    }
+
+    /// Scroll the help screen by `delta` lines, clamped to its content.
+    pub(crate) fn scroll_help_lines(&mut self, delta: i32) {
+        let max = self.help_max_scroll.get();
+        if delta < 0 {
+            let amount = u16::try_from(delta.unsigned_abs()).unwrap_or(u16::MAX);
+            self.help_scroll = self.help_scroll.saturating_sub(amount);
+        } else {
+            let amount = u16::try_from(delta).unwrap_or(u16::MAX);
+            self.help_scroll = self.help_scroll.saturating_add(amount).min(max);
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Scroll the help screen to its first line.
+    pub(crate) fn scroll_help_top(&mut self) {
+        self.help_scroll = 0;
+        self.needs_redraw = true;
+    }
+
+    /// Scroll the help screen to its last page.
+    pub(crate) fn scroll_help_bottom(&mut self) {
+        self.help_scroll = self.help_max_scroll.get();
+        self.needs_redraw = true;
+    }
+
+    /// The rows one help page moves: everything but the box border.
+    pub(crate) fn help_page_lines(&self) -> u16 {
+        self.screen_height.saturating_sub(2).max(1)
     }
 
     /// The prompt box's current height, from the text it holds.
@@ -584,10 +667,31 @@ impl App {
         self.view.max_scroll_back.set(max);
     }
 
-    /// Record where the conversation view put each message's first line.
-    pub(crate) fn set_message_starts(&self, starts: Vec<(MessageId, usize)>, visible_rows: u16) {
+    /// Record where the conversation view put each message's first line and
+    /// each reply's thinking summary.
+    pub(crate) fn set_message_starts(
+        &self,
+        starts: Vec<(MessageId, usize)>,
+        thinking_starts: Vec<(MessageId, usize)>,
+        visible_rows: u16,
+    ) {
         *self.view.message_starts.borrow_mut() = starts;
+        *self.view.thinking_starts.borrow_mut() = thinking_starts;
         self.view.visible_rows.set(visible_rows);
+    }
+
+    /// Record each chip's screen columns, as the attachment row drew them.
+    pub(crate) fn set_chip_columns(&self, columns: Vec<(usize, u16, u16)>) {
+        *self.composer.chip_columns.borrow_mut() = columns;
+    }
+
+    /// The chip whose columns contain `column`, if any.
+    pub(crate) fn chip_at(&self, column: u16) -> Option<usize> {
+        let columns = self.composer.chip_columns.borrow();
+        columns
+            .iter()
+            .find(|(_, start, end)| column >= *start && column < *end)
+            .map(|(index, _, _)| *index)
     }
 
     /// Return a cached rendering of `id` at `width`, if present.

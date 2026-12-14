@@ -13,13 +13,17 @@ use super::super::app::{App, Focus};
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let images = app.pending_images();
     if images.is_empty() {
+        app.set_chip_columns(Vec::new());
         return;
     }
     let theme = app.theme();
     let mut spans = Vec::new();
+    let mut columns = Vec::new();
+    let mut column = area.x;
     for (index, image) in images.iter().enumerate() {
         if index > 0 {
             spans.push(Span::raw("  "));
+            column = column.saturating_add(2);
         }
         let large = u64::from(image.bytes) > app.image_warn_bytes();
         let mut style = if large { theme.warning() } else { theme.base() };
@@ -27,13 +31,15 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
             style = style.add_modifier(Modifier::REVERSED);
         }
         let bytes = format_bytes(u64::from(image.bytes));
-        spans.push(Span::styled(
-            format!(
-                " {} · {}×{} · {bytes} ",
-                image.filename, image.width, image.height
-            ),
-            style,
-        ));
+        let text = format!(
+            " {} · {}×{} · {bytes} ",
+            image.filename, image.width, image.height
+        );
+        let width = u16::try_from(Span::raw(text.clone()).width()).unwrap_or(u16::MAX);
+        columns.push((index, column, column.saturating_add(width)));
+        column = column.saturating_add(width);
+        spans.push(Span::styled(text, style));
     }
+    app.set_chip_columns(columns);
     frame.render_widget(Paragraph::new(Line::from(spans)).style(theme.base()), area);
 }

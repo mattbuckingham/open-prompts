@@ -610,3 +610,286 @@ async fn a_model_only_switch_opens_no_dialog() {
     assert_eq!(chat.provider, "anthropic");
     assert_eq!(chat.model, "claude-sonnet-5-5");
 }
+
+/// A chip that stands in for an imported image.
+fn chip(filename: &str) -> crate::tui::app::images::PendingImage {
+    crate::tui::app::images::PendingImage {
+        sha256: "0".repeat(64),
+        mime: "image/png".to_string(),
+        ext: "png".to_string(),
+        filename: filename.to_string(),
+        bytes: 68,
+        width: 1,
+        height: 1,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clicking_a_pane_moves_the_focus_and_its_border() {
+    let mut scenario = Scenario::with_chats(&[
+        ("First chat", "anthropic", "claude-opus-5-5"),
+        ("Second chat", "anthropic", "claude-opus-5-5"),
+    ])
+    .await;
+    let accent = scenario.app().theme().accent().fg;
+
+    scenario.click(40, 5);
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+    assert_eq!(scenario.cell_style(26, 1).fg, accent);
+
+    scenario.click_text("Type a message");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    assert_eq!(scenario.cell_style(0, 36).fg, accent);
+
+    scenario
+        .app_mut()
+        .add_pending_image_for_test(chip("tiny.png"));
+    scenario.redraw();
+    scenario.click_text("tiny.png");
+    assert_eq!(scenario.app().focus(), Focus::Attachments);
+
+    scenario.click_text("Second chat");
+    let title = open_chat(&scenario).title.clone();
+    assert_eq!(title, "Second chat");
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clicking_the_second_chat_opens_it_and_the_search_line_searches() {
+    let mut scenario = Scenario::with_chats(&[
+        ("First chat", "anthropic", "claude-opus-5-5"),
+        ("Second chat", "anthropic", "claude-opus-5-5"),
+    ])
+    .await;
+
+    scenario.click_text("Second chat");
+    assert_eq!(open_chat(&scenario).title, "Second chat");
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+
+    scenario.click_text("search…");
+    assert_eq!(scenario.app().focus(), Focus::Sidebar);
+    assert!(scenario.app().search_focused());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clicking_a_message_selects_it_for_the_message_keys() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    scenario
+        .app_mut()
+        .seed_messages_for_test(chat_id, &["first message", "second message"]);
+    scenario.redraw();
+
+    scenario.click_text("second message");
+    let second = conversation_messages(&scenario)
+        .iter()
+        .find(|message| message.content == "second message")
+        .map(|message| message.id);
+    assert_eq!(scenario.app().selected_message_id(), second);
+
+    scenario.keys("e");
+    assert_eq!(
+        scenario.app().editing_role(),
+        Some(crate::storage::Role::User)
+    );
+    assert_eq!(scenario.app().prompt_text(), "second message");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clicking_a_thinking_line_expands_and_collapses_it() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_THINKING)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("think first");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    scenario.click_text("Thinking · 1 line (collapsed)");
+    let expanded = scenario.screen();
+    assert!(
+        expanded.contains("Thinking · 1 line (expanded)"),
+        "screen:\n{expanded}"
+    );
+    assert!(expanded.contains("Let me think."), "screen:\n{expanded}");
+
+    scenario.click_text("Thinking · 1 line (expanded)");
+    let collapsed = scenario.screen();
+    assert!(
+        collapsed.contains("Thinking · 1 line (collapsed)"),
+        "screen:\n{collapsed}"
+    );
+    assert!(!collapsed.contains("Let me think."), "screen:\n{collapsed}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clicking_in_the_prompt_puts_the_cursor_there() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.keys("enter tab");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    scenario.type_text("one");
+    scenario.keys("shift+enter");
+    scenario.type_text("two");
+    scenario.keys("shift+enter");
+    scenario.type_text("three");
+
+    let (column, row) = scenario.click_text("two");
+    scenario.click(column + 1, row);
+    scenario.type_text("X");
+    assert_eq!(scenario.app().prompt_text(), "one\ntXwo\nthree");
+
+    // A click past the end of the line lands at the line's end.
+    let (column, row) = scenario.click_text("tXwo");
+    scenario.click(column + 40, row);
+    scenario.type_text("Y");
+    assert_eq!(scenario.app().prompt_text(), "one\ntXwoY\nthree");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_wheel_over_the_conversation_scrolls_without_moving_focus() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    let contents: Vec<String> = (0..40).map(|index| format!("message {index}")).collect();
+    let messages: Vec<&str> = contents.iter().map(String::as_str).collect();
+    scenario
+        .app_mut()
+        .seed_messages_for_test(chat_id, &messages);
+    scenario.keys("esc");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+
+    let before = scenario.screen();
+    scenario.wheel_up(40, 10);
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    assert!(scenario.app().selected_message_id().is_none());
+    assert!(scenario.app().scroll_back() > 0);
+    assert_ne!(scenario.screen(), before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_wheel_over_the_chat_list_scrolls_it_without_opening_a_chat() {
+    const TITLES: [&str; 12] = [
+        "Chat 0", "Chat 1", "Chat 2", "Chat 3", "Chat 4", "Chat 5", "Chat 6", "Chat 7", "Chat 8",
+        "Chat 9", "Chat 10", "Chat 11",
+    ];
+    let chats: Vec<(&str, &str, &str)> = TITLES
+        .iter()
+        .map(|title| (*title, "anthropic", "claude-opus-5-5"))
+        .collect();
+    let mut scenario = Scenario::with_size_and_chats(80, 24, &chats).await;
+
+    scenario.keys("tab tab");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    let before_top = scenario.app().list_top();
+    for _ in 0..3 {
+        scenario.wheel_down(5, 10);
+    }
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    assert!(scenario.app().list_top() > before_top);
+    assert!(scenario.app().conversation().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_palette_row_click_highlights_and_a_second_click_runs_it() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.keys("ctrl+p");
+    assert!(matches!(scenario.app().screen(), Some(Screen::Palette(_))));
+
+    scenario.click_text("Toggle sidebar");
+    assert!(
+        matches!(scenario.app().screen(), Some(Screen::Palette(_))),
+        "the first click must only highlight the row"
+    );
+
+    scenario.click_text("Toggle sidebar");
+    assert!(scenario.app().screen().is_none());
+    assert!(!scenario.app().sidebar_visible());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_wheel_scrolls_a_long_request_preview() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    let contents: Vec<String> = (0..40).map(|index| format!("message {index}")).collect();
+    let messages: Vec<&str> = contents.iter().map(String::as_str).collect();
+    scenario
+        .app_mut()
+        .seed_messages_for_test(chat_id, &messages);
+
+    scenario.keys("f5");
+    assert!(matches!(scenario.app().screen(), Some(Screen::Preview(_))));
+    let before = scenario.screen();
+    scenario.wheel_down(60, 20);
+    assert_ne!(scenario.screen(), before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_click_outside_a_popup_or_in_a_confirm_dialog_changes_nothing() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+
+    scenario.keys("ctrl+p");
+    let before = scenario.screen();
+    scenario.click(0, 0);
+    assert_eq!(scenario.screen(), before);
+    assert!(matches!(scenario.app().screen(), Some(Screen::Palette(_))));
+    scenario.keys("esc");
+
+    scenario.keys("d");
+    assert!(matches!(scenario.app().screen(), Some(Screen::Confirm(_))));
+    let before = scenario.screen();
+    scenario.click_text("Delete chat");
+    assert_eq!(scenario.screen(), before);
+    assert!(matches!(scenario.app().screen(), Some(Screen::Confirm(_))));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_disabled_mouse_changes_nothing() {
+    let mut scenario = Scenario::with_settings(
+        &[
+            ("First chat", "anthropic", "claude-opus-5-5"),
+            ("Second chat", "anthropic", "claude-opus-5-5"),
+        ],
+        |settings| settings.mouse = false,
+    )
+    .await;
+
+    let before = scenario.screen();
+    scenario.click_text("Second chat");
+    assert!(scenario.app().conversation().is_none());
+    assert_eq!(scenario.app().focus(), Focus::Sidebar);
+    assert_eq!(scenario.screen(), before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clicks_land_on_the_right_panes_at_80x24_without_the_sidebar() {
+    let mut scenario =
+        Scenario::with_size_and_chats(80, 24, &[("Test chat", "anthropic", "claude-opus-5-5")])
+            .await;
+    scenario.keys("ctrl+b");
+    assert!(!scenario.app().sidebar_visible());
+
+    scenario.click(40, 5);
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+
+    scenario.click_text("Type a message");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+
+    // The sidebar is hidden, so its old columns belong to the conversation.
+    scenario.click(2, 5);
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_wheel_scrolls_the_help_screen() {
+    let mut scenario = Scenario::with_size(80, 24).await;
+    scenario.keys("f1");
+
+    let before = scenario.screen();
+    scenario.wheel_down(40, 10);
+    assert!(scenario.app().help_scroll() > 0);
+    assert_ne!(scenario.screen(), before);
+
+    scenario.keys("home");
+    assert_eq!(scenario.app().help_scroll(), 0);
+}

@@ -3,16 +3,21 @@
 //! The palette is pure state. It returns the chosen [`Action`] and lets the app
 //! close the screen and run it; it must not change any other state.
 
+use std::cell::Cell;
+
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use super::super::action::Action;
 use super::super::theme::{self, Theme};
+use super::WHEEL_ROWS;
 use super::text_input::centred_popup;
 
 /// What the user chose in the palette.
@@ -28,6 +33,9 @@ pub(crate) enum PaletteEvent {
 pub(crate) struct Palette {
     query: String,
     selected: usize,
+    /// The command rows as the last draw placed them, for clicks.
+    list_area: Cell<Rect>,
+    list_offset: Cell<usize>,
 }
 
 impl Palette {
@@ -36,6 +44,8 @@ impl Palette {
         Palette {
             query: String::new(),
             selected: 0,
+            list_area: Cell::new(Rect::default()),
+            list_offset: Cell::new(0),
         }
     }
 
@@ -91,6 +101,46 @@ impl Palette {
         }
     }
 
+    /// Apply one mouse event over `area`, or return what the user chose.
+    ///
+    /// The wheel moves the selection; a click selects the row under the pointer
+    /// and a click on that same row runs it, as Enter does.
+    pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PaletteEvent> {
+        let popup = centred_popup(area, 70, 24);
+        let point = Position::new(mouse.column, mouse.row);
+        if !popup.contains(point) {
+            return None;
+        }
+        match mouse.kind {
+            MouseEventKind::ScrollUp => {
+                self.selected = self.selected.saturating_sub(WHEEL_ROWS);
+            }
+            MouseEventKind::ScrollDown => {
+                let last = self.visible().len().saturating_sub(1);
+                self.selected = self.selected.saturating_add(WHEEL_ROWS).min(last);
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                let index = self.row_at(point)?;
+                if index == self.selected {
+                    return self.visible().get(index).copied().map(PaletteEvent::Run);
+                }
+                self.selected = index;
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// The command row under `point`, from the rows the last draw showed.
+    fn row_at(&self, point: Position) -> Option<usize> {
+        let area = self.list_area.get();
+        if !area.contains(point) {
+            return None;
+        }
+        let index = self.list_offset.get() + usize::from(point.y - area.y);
+        (index < self.visible().len()).then_some(index)
+    }
+
     /// Draw the palette centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 70, 24);
@@ -131,8 +181,10 @@ impl Palette {
 
     /// Draw the matching commands with the selection highlighted.
     fn draw_commands(&self, frame: &mut Frame, area: Rect, theme: Theme) {
+        self.list_area.set(area);
         let visible = self.visible();
         if visible.is_empty() {
+            self.list_offset.set(0);
             frame.render_widget(
                 Paragraph::new("No matching commands").style(theme.muted()),
                 area,
@@ -157,6 +209,7 @@ impl Palette {
             area,
             &mut state,
         );
+        self.list_offset.set(state.offset());
     }
 }
 

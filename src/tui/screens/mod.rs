@@ -9,6 +9,12 @@ pub(crate) fn clear(frame: &mut Frame, area: Rect) {
     frame.render_widget(Clear, area);
 }
 
+/// Lines one wheel step scrolls.
+pub(crate) const WHEEL_LINES: i16 = 3;
+
+/// Rows one wheel step moves a selectable list.
+pub(crate) const WHEEL_ROWS: usize = 3;
+
 pub(crate) mod attach_path;
 pub(crate) mod confirm;
 pub(crate) mod exchange_log;
