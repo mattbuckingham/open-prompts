@@ -16,6 +16,7 @@ use super::{AskArgs, require_configured};
 use crate::config::{Config, ProviderConfig};
 use crate::paths::Paths;
 use crate::target::Target;
+use crate::title;
 
 /// Run `open-prompts ask`.
 pub async fn run(config: &Config, paths: &Paths, args: AskArgs) -> anyhow::Result<()> {
@@ -57,7 +58,7 @@ async fn inputs(
     params: Map<String, Value>,
     images: Vec<PathBuf>,
 ) -> anyhow::Result<request::Inputs> {
-    let title = title_for(&prompt);
+    let title = title::from_prompt(&prompt, 60, false);
     let attachments_dir = paths.data_dir.join("attachments");
     let images = request::import_images(images, attachments_dir.clone()).await?;
     Ok(request::Inputs {
@@ -156,25 +157,11 @@ fn merge_params(
     params
 }
 
-/// A short chat title from the prompt's first non-empty line.
-fn title_for(prompt: &str) -> String {
-    let first = prompt
-        .lines()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or("ask")
-        .trim();
-    let mut title: String = first.chars().take(60).collect();
-    if first.chars().count() > 60 {
-        title.push('…');
-    }
-    title
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::{Map, json};
 
-    use super::{merge_params, parse_params, title_for};
+    use super::{merge_params, parse_params};
 
     #[test]
     fn params_must_be_an_object() {
@@ -204,11 +191,5 @@ mod tests {
         let mut defaults = Map::new();
         defaults.insert("max_tokens".to_string(), json!(16000));
         assert_eq!(merge_params(&defaults, Map::new()), defaults);
-    }
-
-    #[test]
-    fn a_title_uses_the_first_non_empty_line() {
-        assert_eq!(title_for("\n  hello world  \nsecond"), "hello world");
-        assert_eq!(title_for(""), "ask");
     }
 }

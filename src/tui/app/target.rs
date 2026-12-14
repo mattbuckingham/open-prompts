@@ -7,8 +7,10 @@ use crate::prompts;
 use crate::storage::{ChatId, NewChat};
 use crate::target::Target;
 
+use super::super::effects::Effect;
+use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::model_picker::{PickerPurpose, push_unique};
-use super::{App, Focus};
+use super::{App, Focus, Screen};
 
 impl App {
     /// Use the target chosen in the picker.
@@ -84,7 +86,7 @@ impl App {
             self.status = Some("Invalid target".to_string());
             return;
         };
-        let Some(provider) = self.config.providers.get(&target.provider) else {
+        let Some(provider) = self.config.providers.get(&target.provider).cloned() else {
             self.status = Some(format!("Provider `{}` is not configured", target.provider));
             return;
         };
@@ -102,24 +104,119 @@ impl App {
             self.status = Some("No chat selected".to_string());
             return;
         };
+        let chat = match self.store.chat(chat_id) {
+            Ok(Some(chat)) => chat,
+            Ok(None) => {
+                self.status = Some("That chat is gone".to_string());
+                return;
+            }
+            Err(error) => {
+                self.status = Some(format!("Cannot load the chat: {error}"));
+                return;
+            }
+        };
 
-        match self
-            .store
-            .set_chat_target(chat_id, &target.provider, &target.model)
-        {
+        if chat.provider != target.provider && chat.params != provider.default_params {
+            let current = serde_json::to_string(&chat.params).unwrap_or_default();
+            let defaults = serde_json::to_string(&provider.default_params).unwrap_or_default();
+            let message = format!(
+                "Switch from {} to {}?\nCurrent params: {current}\nNew defaults: {defaults}",
+                chat.provider, target.provider
+            );
+            self.screen = Some(Screen::Confirm(
+                Confirm::with_alternate(
+                    "Change provider",
+                    message,
+                    "keep params",
+                    ConfirmKind::ChangeTarget {
+                        chat_id,
+                        provider: target.provider.clone(),
+                        model: target.model.clone(),
+                        replace_params: false,
+                    },
+                    "replace with defaults",
+                    ConfirmKind::ChangeTarget {
+                        chat_id,
+                        provider: target.provider.clone(),
+                        model: target.model.clone(),
+                        replace_params: true,
+                    },
+                )
+                .with_key_choices('k', 'r'),
+            ));
+            self.needs_redraw = true;
+            return;
+        }
+        self.change_target_to(chat_id, &target.provider, &target.model, false);
+    }
+
+    /// Apply a target change, optionally replacing the chat's params with the
+    /// new provider's defaults.
+    pub(super) fn change_target_to(
+        &mut self,
+        chat_id: ChatId,
+        provider: &str,
+        model: &str,
+        replace_params: bool,
+    ) -> Vec<Effect> {
+        let defaults = if replace_params {
+            let Some(provider_config) = self.config.providers.get(provider) else {
+                self.status = Some(format!("Provider `{provider}` is not configured"));
+                return Vec::new();
+            };
+            Some(provider_config.default_params.clone())
+        } else {
+            None
+        };
+        if let Some(defaults) = &defaults {
+            let chat = match self.store.chat(chat_id) {
+                Ok(Some(chat)) => chat,
+                Ok(None) => {
+                    self.status = Some("That chat is gone".to_string());
+                    return Vec::new();
+                }
+                Err(error) => {
+                    self.status = Some(format!("Cannot load the chat: {error}"));
+                    return Vec::new();
+                }
+            };
+            if let Err(error) = self.store.set_chat_request_settings(
+                chat_id,
+                defaults,
+                &chat.headers,
+                chat.preview_before_send,
+            ) {
+                self.status = Some(format!("Cannot replace the params: {error}"));
+                return Vec::new();
+            }
+        }
+
+        match self.store.set_chat_target(chat_id, provider, model) {
             Ok(_) => {
                 if let Some(conversation) = &mut self.view.conversation
                     && conversation.chat.id == chat_id
                 {
-                    conversation.chat.provider = target.provider.clone();
-                    conversation.chat.model = target.model.clone();
+                    conversation.chat.provider = provider.to_string();
+                    conversation.chat.model = model.to_string();
+                    if let Some(defaults) = defaults {
+                        conversation.chat.params = defaults;
+                    }
                 }
                 self.reload_chats();
                 self.select_chat_id(chat_id);
-                self.status = Some(format!("Target changed to {target}"));
+                let target = Target {
+                    provider: provider.to_string(),
+                    model: model.to_string(),
+                };
+                self.status = Some(if replace_params {
+                    format!("Target changed to {target}; params replaced with its defaults")
+                } else {
+                    format!("Target changed to {target}")
+                });
             }
             Err(error) => self.status = Some(format!("Cannot change the target: {error}")),
         }
+        Vec::new()
     }
 }
 
@@ -156,12 +253,22 @@ pub(super) fn no_provider_notice(config: &Config) -> String {
         .collect();
     variables.sort_unstable();
     variables.dedup();
+    let local = match config
+        .providers
+        .values()
+        .find(|provider| provider.enabled && provider.local)
+    {
+        Some(provider) => format!(
+            "A local provider ({}) is assumed at {}.",
+            provider.name, provider.base_url
+        ),
+        None => "Enable a local provider to send without a key.".to_string(),
+    };
     if variables.is_empty() {
-        return "No provider is configured. Edit the config or enable a local provider."
-            .to_string();
+        return format!("No provider is configured. {local}");
     }
     format!(
-        "No provider is configured. Set one of {} or enable a local provider.",
+        "No API key is set. Set one of {}; {local}",
         variables.join(", ")
     )
 }

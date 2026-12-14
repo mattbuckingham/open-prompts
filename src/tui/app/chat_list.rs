@@ -114,6 +114,7 @@ impl App {
             prompt,
         });
         self.view.selected_message = None;
+        self.view.expanded_thinking.clear();
         self.clear_render_cache();
         self.view.scroll_back = 0;
         self.focus = Focus::Conversation;
@@ -302,6 +303,12 @@ impl App {
                 Vec::new()
             }
             ConfirmKind::SendLargeImages => self.send_prompt(false),
+            ConfirmKind::ChangeTarget {
+                chat_id,
+                provider,
+                model,
+                replace_params,
+            } => self.change_target_to(chat_id, &provider, &model, replace_params),
         }
     }
 

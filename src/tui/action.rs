@@ -42,6 +42,8 @@ pub(crate) enum Action {
     DeleteMessage,
     /// Copy the selected message's text.
     CopyMessage,
+    /// Expand or collapse the selected reply's thinking text.
+    ToggleThinking,
     /// Open the selected message's image, or the highlighted chip, in the
     /// system viewer.
     OpenImage,
@@ -138,6 +140,7 @@ const ALL: &[Action] = &[
     Action::RegenerateMessage,
     Action::DeleteMessage,
     Action::CopyMessage,
+    Action::ToggleThinking,
     Action::OpenImage,
     Action::ShowMessageExchange,
     Action::ShowExchangeLog,
@@ -186,6 +189,7 @@ impl Action {
             Action::RegenerateMessage => "Regenerate reply",
             Action::DeleteMessage => "Delete message",
             Action::CopyMessage => "Copy message",
+            Action::ToggleThinking => "Toggle thinking",
             Action::OpenImage => "Open image",
             Action::ShowMessageExchange => "Open message exchange",
             Action::ShowExchangeLog => "Open exchange log",
@@ -229,6 +233,7 @@ impl Action {
             Action::RegenerateMessage => "r",
             Action::DeleteMessage => "d",
             Action::CopyMessage => "y",
+            Action::ToggleThinking => "t",
             Action::OpenImage => "o",
             Action::ShowMessageExchange => "l",
             Action::ShowExchangeLog => "Ctrl+L",
@@ -272,6 +277,7 @@ impl Action {
             | Action::RegenerateMessage
             | Action::DeleteMessage
             | Action::CopyMessage
+            | Action::ToggleThinking
             | Action::OpenImage
             | Action::ShowMessageExchange
             | Action::ShowExchangeLog => HelpSection::Conversation,

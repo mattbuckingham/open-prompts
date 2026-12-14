@@ -29,6 +29,8 @@ pub mod sse;
 pub mod storage;
 /// `provider:model` target parsing.
 pub mod target;
+/// Chat titles from the first line of a prompt.
+pub mod title;
 // The TUI keeps its internals crate-private; only the entry point is public.
 mod tui;
 /// Request masking, attachment expansion and curl export.

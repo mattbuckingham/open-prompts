@@ -148,7 +148,7 @@ fn start_send(app: &mut App, context: &Context) {
 /// Copy through OSC 52 and say so in the footer.
 fn copy_to_clipboard(app: &mut App, text: &str) {
     match super::clipboard::copy(text) {
-        Ok(()) => app.set_status("Copied to the clipboard".to_string()),
+        Ok(()) => app.set_status("Sent to the terminal clipboard (OSC 52)".to_string()),
         Err(error) => app.set_status(format!("Cannot copy: {error}")),
     }
 }
@@ -218,4 +218,19 @@ fn start_model_list(app: &App, context: &Context, provider: String) {
         let result = engine::list_models(&client, &config).await;
         let _ = events.send(UiEvent::Models { provider, result });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copying_says_it_went_to_the_terminal_clipboard() {
+        let mut app = App::test_app();
+        copy_to_clipboard(&mut app, "hello");
+        assert_eq!(
+            app.status(),
+            Some("Sent to the terminal clipboard (OSC 52)")
+        );
+    }
 }

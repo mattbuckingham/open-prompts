@@ -311,6 +311,8 @@ fn changing_the_target_updates_the_store_and_keeps_the_chat() {
     app.open_chat(chat_id);
 
     app.choose_target(PickerPurpose::ChangeTarget, "openai:gpt-6.2-sol");
+    assert!(matches!(app.screen(), Some(Screen::Confirm(_))));
+    app.update(key(KeyCode::Char('k')));
 
     let chat = app
         .store

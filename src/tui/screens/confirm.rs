@@ -36,6 +36,18 @@ pub(crate) enum ConfirmKind {
     AttachPastedImage(PathBuf),
     /// Send the prompt even though an image is larger than the warning limit.
     SendLargeImages,
+    /// Change a chat's provider and model, optionally replacing its params
+    /// with the new provider's defaults.
+    ChangeTarget {
+        /// The chat to change.
+        chat_id: ChatId,
+        /// The new provider.
+        provider: String,
+        /// The new model.
+        model: String,
+        /// Whether the chat's params become the new provider's defaults.
+        replace_params: bool,
+    },
 }
 
 /// The two history rewrites that need a confirmation.
@@ -73,6 +85,9 @@ pub(crate) struct Confirm {
     verb: &'static str,
     kind: ConfirmKind,
     alternate: Option<Alternate>,
+    /// Custom letters for the positive choices, when Enter/y and n would not
+    /// say what they do.
+    keys: Option<[char; 2]>,
 }
 
 impl Confirm {
@@ -94,6 +109,7 @@ impl Confirm {
             verb,
             kind,
             alternate: None,
+            keys: None,
         }
     }
 
@@ -117,6 +133,12 @@ impl Confirm {
         }
     }
 
+    /// Replace the default Enter/y and n with letters that name the choices.
+    pub(crate) fn with_key_choices(mut self, first: char, second: char) -> Confirm {
+        self.keys = Some([first, second]);
+        self
+    }
+
     /// Which action a confirmation will perform.
     pub(crate) fn kind(&self) -> ConfirmKind {
         self.kind.clone()
@@ -129,6 +151,21 @@ impl Confirm {
 
     /// Apply one key press, or return what the user chose.
     pub(crate) fn handle_key(&self, key: KeyEvent) -> Option<ConfirmEvent> {
+        if let Some([first, second]) = self.keys {
+            if key.code == KeyCode::Esc {
+                return Some(ConfirmEvent::Cancel);
+            }
+            let KeyCode::Char(character) = key.code else {
+                return None;
+            };
+            if character.eq_ignore_ascii_case(&first) {
+                return Some(ConfirmEvent::Confirmed);
+            }
+            if character.eq_ignore_ascii_case(&second) {
+                return Some(ConfirmEvent::Alternate);
+            }
+            return None;
+        }
         match key.code {
             KeyCode::Enter | KeyCode::Char('y' | 'Y') => Some(ConfirmEvent::Confirmed),
             KeyCode::Esc => Some(ConfirmEvent::Cancel),
@@ -147,9 +184,15 @@ impl Confirm {
 
     /// Draw the dialog centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
-        let hint = match &self.alternate {
-            Some(alternate) => format!(" y {} · n {} · Esc cancel", self.verb, alternate.verb),
-            None => format!(" Enter/y {} · Esc/n cancel", self.verb),
+        let hint = match (&self.alternate, self.keys) {
+            (Some(alternate), Some([first, second])) => format!(
+                " {first} {} · {second} {} · Esc cancel",
+                self.verb, alternate.verb
+            ),
+            (Some(alternate), None) => {
+                format!(" y {} · n {} · Esc cancel", self.verb, alternate.verb)
+            }
+            (None, _) => format!(" Enter/y {} · Esc/n cancel", self.verb),
         };
         // Two border columns leave 68 for the message; the popup grows with it.
         let message = format!(" {}", self.message());
@@ -237,6 +280,52 @@ mod tests {
                 chat_id: 3,
                 copy_history: false,
             })
+        );
+    }
+
+    #[test]
+    fn custom_keys_name_the_two_choices() {
+        let confirm = Confirm::with_alternate(
+            "Change provider",
+            "Keep or replace?".to_string(),
+            "keep params",
+            ConfirmKind::ChangeTarget {
+                chat_id: 3,
+                provider: "openai".to_string(),
+                model: "gpt-6.2-sol".to_string(),
+                replace_params: false,
+            },
+            "replace with defaults",
+            ConfirmKind::ChangeTarget {
+                chat_id: 3,
+                provider: "openai".to_string(),
+                model: "gpt-6.2-sol".to_string(),
+                replace_params: true,
+            },
+        )
+        .with_key_choices('k', 'r');
+        assert_eq!(
+            confirm.handle_key(key(KeyCode::Char('k'))),
+            Some(ConfirmEvent::Confirmed)
+        );
+        assert_eq!(
+            confirm.handle_key(key(KeyCode::Char('r'))),
+            Some(ConfirmEvent::Alternate)
+        );
+        assert_eq!(
+            confirm.handle_key(key(KeyCode::Enter)),
+            None,
+            "Enter must not pick either choice"
+        );
+        assert_eq!(
+            confirm.handle_key(key(KeyCode::Esc)),
+            Some(ConfirmEvent::Cancel)
+        );
+        let screen = draw(&confirm, 80, 24);
+        assert!(screen.contains("k keep params"), "screen:\n{screen}");
+        assert!(
+            screen.contains("r replace with defaults"),
+            "screen:\n{screen}"
         );
     }
 

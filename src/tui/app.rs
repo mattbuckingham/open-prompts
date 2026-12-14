@@ -10,7 +10,7 @@
 //! app's one `Store` is used only on the UI loop.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -240,6 +240,8 @@ pub(crate) struct ConversationView {
     pub(super) selected_message: Option<MessageId>,
     /// Whether replies show their stored text instead of rendered Markdown.
     pub(super) raw_view: bool,
+    /// The replies whose thinking text the user expanded with `t`.
+    pub(super) expanded_thinking: HashSet<MessageId>,
     /// How many lines the conversation is scrolled back from the bottom.
     pub(super) scroll_back: u16,
     /// The largest useful `scroll_back`, reported by the conversation view.
@@ -267,6 +269,7 @@ impl ConversationView {
             conversation: None,
             selected_message: None,
             raw_view: false,
+            expanded_thinking: HashSet::new(),
             scroll_back: 0,
             max_scroll_back: Cell::new(0),
             message_starts: RefCell::new(Vec::new()),
@@ -455,7 +458,7 @@ impl App {
             screen_height: 24,
         };
         app.reload_chats();
-        if !app.has_configured_provider() {
+        if !app.has_remote_provider() {
             app.status = Some(target::no_provider_notice(&app.config));
         }
         app
@@ -537,14 +540,24 @@ impl App {
         self.generations.is_streaming(chat_id)
     }
 
-    /// Whether any provider has a key (or is local), so the app can send.
-    pub(crate) fn has_configured_provider(&self) -> bool {
-        self.config.providers.values().any(|p| p.is_configured())
+    /// Whether any non-local provider has a key, so the first-run notice is
+    /// not needed. A local provider does not count: the app cannot know its
+    /// server is running (F10.3).
+    fn has_remote_provider(&self) -> bool {
+        self.config
+            .providers
+            .values()
+            .any(|provider| !provider.local && provider.is_configured())
     }
 
     /// Whether the conversation is in raw (unrendered) mode.
     pub(crate) fn raw_view(&self) -> bool {
         self.view.raw_view
+    }
+
+    /// Whether the user expanded this reply's thinking text.
+    pub(crate) fn thinking_expanded(&self, id: MessageId) -> bool {
+        self.view.expanded_thinking.contains(&id)
     }
 
     /// How many lines the conversation is scrolled back from the bottom.

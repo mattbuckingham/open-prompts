@@ -236,6 +236,29 @@ impl App {
         vec![Effect::CopyToClipboard { text }]
     }
 
+    /// Expand or collapse the selected reply's thinking text.
+    pub(super) fn toggle_selected_thinking(&mut self) -> Vec<Effect> {
+        let Some(message) = self.view.selected_message() else {
+            self.set_status("Select a reply first".to_string());
+            return Vec::new();
+        };
+        let has_thinking = message.role == Role::Assistant
+            && message
+                .thinking
+                .as_deref()
+                .is_some_and(|thinking| !thinking.trim().is_empty());
+        if !has_thinking {
+            self.set_status("The selected reply has no thinking text".to_string());
+            return Vec::new();
+        }
+        let id = message.id;
+        if !self.view.expanded_thinking.remove(&id) {
+            self.view.expanded_thinking.insert(id);
+        }
+        self.needs_redraw = true;
+        Vec::new()
+    }
+
     /// Open the exchange log at the selected reply's exchange.
     pub(super) fn show_selected_exchange(&mut self) -> Vec<Effect> {
         let Some(message) = self.view.selected_message().cloned() else {

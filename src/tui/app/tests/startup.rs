@@ -42,4 +42,27 @@ fn startup_loads_the_chat_list_without_opening_a_chat() {
     assert_eq!(app.chats().len(), 25);
     assert!(app.conversation().is_none());
     assert_eq!(app.cached_entries(), 0);
+    assert_eq!(app.status(), None, "a keyed provider needs no notice");
+}
+
+#[test]
+fn the_first_run_notice_ignores_a_local_provider_and_names_ollama() {
+    let mut config = crate::config::Config::with_defaults(std::path::Path::new("/nonexistent"));
+    for provider in config.providers.values_mut() {
+        provider.api_key = None;
+        provider.api_key_env = None;
+    }
+    let store = Store::open_in_memory()
+        .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
+
+    let app = App::new(PathBuf::from("/nonexistent"), config, store);
+
+    let status = app
+        .status()
+        .unwrap_or_else(|| panic!("no notice was shown"));
+    assert!(status.contains("ollama"), "status:\n{status}");
+    assert!(
+        status.contains("http://localhost:11434/v1"),
+        "status:\n{status}"
+    );
 }
