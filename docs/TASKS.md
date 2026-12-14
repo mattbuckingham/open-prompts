@@ -535,7 +535,7 @@ work today, so later fixes can't break them.
   `-p '{"max_tokens":5}'` overrides it; `log --exchange` output has no `Some(`; bearer
   masking keeps the scheme; curl output contains `-N`.
 
-### [ ] T31. Chat behaviour (F2, F3.7, F5.4, F10.3)
+### [x] T31. Chat behaviour (F2, F3.7, F5.4, F10.3)
 - **New chats are never auto-titled** in the TUI (F2): they stay "New chat". After the first
   user message is saved, set the title from it (≤ 48 characters, cut at a word, "…"), unless
   the user has renamed the chat. `ask` has its own `title_for` (`cli/ask.rs`, 60 characters, no
@@ -815,3 +815,4 @@ code, so recount before writing the PR's before/after numbers.
 - T28 — 2026-12-13 — PR #49 — Clear overlays, grow the prompt, wrap at spaces, redraw after `$EDITOR`.
 - T29 — 2026-12-13 — PR #50 — Focused borders, status clearing, Esc to the prompt, picker Enter, selection scrolling.
 - T30 — 2026-12-14 — PR #51 — `ask` starts from provider defaults, plain log values, scheme-aware masking, `curl -N`.
+- T31 — 2026-12-14 — PR #53 — Auto-title from the first message, `t` toggles thinking, first-run notice ignores local-only setup, OSC 52 copy text, provider-switch params warning.
