@@ -160,7 +160,7 @@ marked *(manual)*.
   Image data is shown as placeholders `"$attachment:<sha256>"` that expand at send time.
   The body is editable; **Ctrl+S** sends the edited request once (chat params unchanged),
   **Ctrl+K** keeps the edited body fields as the chat params (non-reserved keys only), **Esc** cancels.
-  **Copy as curl** copies a runnable command that reads the key from its env var.
+  **Copy as curl** (**Ctrl+Y**) copies a runnable command that reads the key from its env var.
 - The app never alters the response or retries. Anything the API returns is logged raw.
 
 **AC**
@@ -238,7 +238,8 @@ marked *(manual)*.
 
 | Key | Action |
 |---|---|
-| Enter / Shift+Enter | Send / newline |
+| Enter / Shift+Enter (or Alt+Enter, Ctrl+J) | Send / newline |
+| Tab / Shift+Tab | Next pane |
 | Ctrl+N | New chat |
 | Ctrl+O | Change model |
 | Ctrl+E | Edit system prompt file in `$EDITOR` |
@@ -258,6 +259,15 @@ marked *(manual)*.
 | Ctrl+Q | Quit |
 
 - In the chat list: **r** rename, **p** pin, **c** duplicate, **d** delete, **x** export.
+- **Key hints.** The footer shows the essential keys for the focused pane and state, and
+  always ends with Ctrl+N (new chat), Ctrl+P (palette) and F1 (all keys); when the line is too
+  narrow, the less common hints drop first. Empty states say what to press: with no chat open,
+  the conversation pane, the prompt placeholder and the "No chat open" status name Ctrl+N, and
+  an empty chat list does too. F1 lists every key: each command with all its keys, and the
+  keys each pane and pop-up handles itself (chat list, search, chips, palette, picker, request
+  preview, params editor, exchange log, dialogs). It scrolls, and Esc or F1 closes it. The
+  footer, empty states and help take key names from the keymap that handles the keys, so they
+  can't disagree with it.
 - First run with no usable provider shows a notice naming the env vars to set. For this notice,
   a local provider (`local = true`, such as the built-in Ollama) does not count as usable,
   because the app can't know a local server is running; the notice says Ollama is assumed at
@@ -265,6 +275,9 @@ marked *(manual)*.
 - **Mouse** (when the `mouse` setting is on, the default). Every mouse action is a shortcut for
   something the keyboard does; nothing needs the mouse.
   - Click a pane to focus it. Click a chat in the list to open it, or the search line to search.
+  - Click **+ New** to start a new chat (same as Ctrl+N). It sits in the Chats pane's top
+    border, at the right of the header while the sidebar is hidden, and in the conversation
+    pane while no chat is open.
   - Click a message to select it (then `e r d y l o t` act on it). Click a reply's thinking line
     to expand or collapse it.
   - Click in the prompt to put the cursor there. Click an attachment chip to select it.
@@ -286,7 +299,8 @@ marked *(manual)*.
 - F10.1 Every action in the table is reachable from the command palette.
 - F10.2 *(manual)* Usable at 100×30, and at 80×24 with the sidebar hidden.
 - F10.3 With no API keys set and only the built-in providers, the first-run notice is shown.
-- F10.4 Clicking a pane focuses it; clicking a chat opens it; clicking a message selects it.
+- F10.4 Clicking a pane focuses it; clicking a chat opens it; clicking a message selects it;
+  clicking **+ New** opens the new-chat picker, with the sidebar shown or hidden.
 - F10.5 Clicking in the prompt moves the cursor to that position (clamped to the text).
 - F10.6 The wheel scrolls the pane or pop-up under the pointer and does not change focus.
 - F10.7 On exit (normal or panic) and while `$EDITOR` runs, mouse capture is off; with
@@ -296,6 +310,12 @@ marked *(manual)*.
 - F10.9 Every theme's text has a contrast ratio of at least 4.5:1 against its background, and
   hints, statuses and Markdown colours at least 3:1.
 - F10.10 An unknown `theme` value starts the app in `dark` and the status names every theme.
+- F10.11 On a fresh start with no chats, Ctrl+N is shown in the footer, the chat list and the
+  conversation pane.
+- F10.12 In every pane and pop-up, the footer or hint line shows the keys that act there; the
+  main footer always shows Ctrl+N, Ctrl+P and F1, at 80 columns too.
+- F10.13 Every key the app handles is listed in the F1 help, and every key the help lists does
+  what it says.
 
 ### F11. Command-line interface
 

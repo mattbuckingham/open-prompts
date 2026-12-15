@@ -48,11 +48,15 @@ can run in parallel; each still starts from the latest `main`.
   `storage/messages/` and `config/sample.rs`) needs nothing and can run alongside any task
   above, because no open task touches those files; if one in flight does, leave that file for
   T34b. T34b (the rest) goes **after every other open task has merged** (T26, T28–T32, T33,
-  T35 and any later TUI task), since those all rewrite the same files.
+  T35, T36 and any later TUI task), since those all rewrite the same files.
   The matching `.github/review/standards.md` change is already merged (PR #46).
 - **CLI output:** T35 needs nothing open and can run alongside T32 and T33. It touches
   `cli/report.rs`, `cli/mod.rs`, `config/mod.rs` and `tests/cli.rs`. `config/mod.rs` is also
   in T34a's scope: if both are in flight, whichever merges second rebases.
+- **Key discoverability:** T36 needs T32 (PR #54): T32 makes the help screen scroll, adds its
+  Mouse note and draws the "+ New chat" labels that T36's empty-state text sits beside. T36
+  touches `tui/keymap.rs`, `tui/action.rs`, `tui/view/`, `tui/screens/` and `tui/app/`, so it
+  runs after T32 but alongside T33 (theme files) and T35 (CLI files).
 
 ---
 
@@ -617,6 +621,29 @@ reachable only by mouse. Check file names against `main` first: T26 and T28–T3
   don't use the mouse need no change.
 - **Help** (F1): add a short "Mouse" section, including "hold Shift (Option on macOS
   terminals) to select text with the terminal" and the `mouse = false` setting.
+- **New chat by mouse** (added 2026-12-15 while PR #54 was open: add it to that PR, then
+  untick and re-tick nothing; the Done log line just gains "+ New chat"). Starting a chat is
+  the first thing a new user does, so it needs a visible target. Draw a **+ New** label and
+  make one click on it run `Action::NewChat` (the target picker, exactly as Ctrl+N). It is a
+  button, not a list row, so one click is enough (the two-click rule is for pop-up rows only).
+  - Right-aligned in the Chats pane's top border, beside "Chats":
+    `Block::title_top(Line::from(" + New ").right_aligned())`. The sidebar is 26 columns, so
+    keep it short.
+  - At the right end of the header row while the sidebar is hidden (Ctrl+B, or 80×24 per
+    F10.2). The header's own text is cut first so the label always fits.
+  - In the conversation pane while no chat is open, under "No chat open":
+    `+ New chat (Ctrl+N)`.
+  Each view records the label's rectangle when it draws it (like the chips' columns) and the
+  mouse handler hit-tests that; no guessed positions. The labels are drawn with `mouse =
+  false` too (they still tell keyboard users that new chats exist); only the click needs the
+  mouse. Style: `theme.accent()`, no new colour.
+  - Scenario tests: on a fresh start with no chats, `click_text("+ New")` in the Chats border
+    opens the model picker, and Enter in the picker creates the chat (same end state as Ctrl+N
+    then Enter); with the sidebar hidden, clicking the header's "+ New" does the same; clicking
+    "+ New chat" in the empty conversation pane does the same; with `mouse = false` the labels
+    are shown and a click on them changes nothing.
+  - tmux smoke test: an SGR click on "+ New" (coordinates from `capture-pane`) shows the
+    picker.
 - **Scenario harness** (`tui/scenario.rs`, extends T27a): `click(col, row)` (sends `Down(Left)`
   then `Up(Left)`), `wheel_up(col, row)` and `wheel_down(col, row)`, each fed through
   `App::update` and followed by a draw, like `keys`. Add `click_text("Second chat")`, which
@@ -837,6 +864,103 @@ change to what counts as configured (`ProviderConfig::is_configured`).
     add that the output starts with `PROVIDER`.
 - **Checks:** CI checks pass. After merge, the README's quick start shows the example
   output (a `docs/` change).
+
+---
+
+## Key discoverability
+
+### [ ] T36. Show the essential keys: footer hints, empty states and a complete F1 help (F10.11–F10.13)
+On a fresh start with no chats there is no visible way to start one: the conversation pane
+says only "No chat open", the chat-list footer lists `Enter open · r rename · p pin · c dup ·
+d delete · x export · Ctrl+P palette · F1 help` but not Ctrl+N, and the prompt placeholder says
+"Enter sends" although with no chat Enter only sets the status "No chat open". Key names are
+also written in four places that can disagree: `tui/keymap.rs` (what a key does),
+`Action::keys()` in `tui/action.rs` (help and palette labels), the hand-written strings in
+`tui/view/footer.rs`, and each pop-up's own hint line. They already disagree: `Action::keys()`
+has one label per action, so help leaves out Alt+Enter and Ctrl+J (new line), Shift+Tab, and
+plain ↑/↓ for selecting messages; and the keys that panes and pop-ups handle themselves
+(chat list ↑/↓ Enter Esc, search box, chips ←/→ Delete o, request preview Ctrl+S Ctrl+K
+Ctrl+Y, params editor Ctrl+S, exchange log j/k/h/l Tab, picker and palette typing) are not in
+help at all. Make the keymap the one source, show the essential keys in the footer of every
+pane, name Ctrl+N wherever the screen is empty, and make F1 list every key. No key changes
+what it does. Start from `main` after T32 (PR #54): it makes help scroll, adds the Mouse note
+and the "+ New chat" labels; check file names against `main` first.
+
+- **One keymap table** (`tui/keymap.rs`). Replace the `match` chains with one table,
+  `BINDINGS: &[Binding]`, where `Binding` is a plain struct: `scope` (an enum: `Global`,
+  `Prompt`, `Conversation`, `Sidebar`, `Attachments`), `code`, `modifiers`, `action` and
+  `label` (`"Ctrl+N"`, `"Shift+Enter"`, `"↑"`). `action_for_key` walks the table with exactly
+  today's rules (letters match either case; a Ctrl binding matches whatever else is held;
+  single letters in the sidebar, chips and conversation don't match with Ctrl or Alt; global
+  bindings win). Every existing keymap test passes unchanged. Add `keymap::labels(action)`,
+  which joins every label bound to the action with " / " (`Shift+Enter / Alt+Enter / Ctrl+J`),
+  and `keymap::first_label(action)` for the footer. Delete `Action::keys()`; the palette and
+  help call `keymap::labels`. Actions with no binding (`ChoosePromptFile`, `ClearPromptFile`)
+  show "palette".
+- **Keys a pane or pop-up handles itself.** Each module that handles keys before the keymap
+  (the sidebar and search box in `tui/app/keys.rs`, the chips, and every file in
+  `tui/screens/`) gets one `KEYS: &[(&str, &str)]` const of (label, what it does) beside the
+  `match` that handles them, for example `("Ctrl+S", "send this body once")`. That module's
+  hint line (the request preview already has one at the bottom; add one where a pop-up has
+  none) and the help screen both read it. A unit test per module presses each listed key and
+  checks it is handled, so a list entry can't outlive its key.
+- **Footer** (`tui/view/footer.rs`). Build the hints from the table and the `KEYS` consts,
+  never from string literals. Per state, in this order:
+  - chat list, no chats: `Ctrl+N new chat · Ctrl+F search · Ctrl+P palette · F1 all keys`
+  - chat list: `Enter open · Ctrl+N new · r rename · p pin · c dup · d delete · x export ·
+    Ctrl+P palette · F1 all keys`
+  - search box: as today, ending in `F1 all keys`
+  - prompt, no chat open: `Ctrl+N new chat · Tab focus · Ctrl+P palette · F1 all keys`
+  - prompt, chat open: `Enter send · Shift+Enter newline · Ctrl+O model · Ctrl+A attach ·
+    F5 preview · Ctrl+N new · Ctrl+P palette · F1 all keys`; while a reply streams, `Esc stop`
+    comes first
+  - conversation, nothing selected: `↑/↓ select · PgUp/PgDn scroll · Ctrl+L log · Ctrl+N new ·
+    Ctrl+P palette · F1 all keys`
+  - conversation, a message selected: `e edit · r regen · d delete · y copy · l log · Esc
+    prompt · Ctrl+P palette · F1 all keys`, plus `t thinking` on a reply with thinking and
+    `o image` on a message with an image
+  - chips: as today, ending in `F1 all keys`
+
+  When the line is wider than the terminal, drop hints from the right of the list, but keep
+  `Ctrl+N`, `Ctrl+P palette` and `F1 all keys` (in that order, at the end). Never cut a hint
+  in half. A status message still replaces the hints, as today.
+- **Empty states**, key names from `keymap::first_label`, not literals:
+  - conversation pane, no chat open: "No chat open." then T32's `+ New chat (Ctrl+N)` line,
+    then `Ctrl+B shows the chat list` while the sidebar is hidden, or `or pick one from the
+    chat list (Tab, then Enter)` while it is shown and has chats;
+  - chat list with no chats: `No chats yet` then `Ctrl+N to start one`;
+  - prompt placeholder while no chat is open: `No chat open: press Ctrl+N to start one.`
+    (today's placeholder once a chat is open);
+  - the status "No chat open", set in nine places (`tui/app/send.rs`, `history.rs`,
+    `preview.rs`, `rewind.rs`, `exchange_log.rs`), becomes one function that returns
+    `No chat open: press Ctrl+N to start one`.
+- **Help** (F1, `tui/screens/help.rs`). List every key:
+  - each command with all its labels (`keymap::labels`), in today's sections;
+  - new sections "Chat list", "Search box", "Attachment chips" and one per pop-up (palette,
+    model picker, request preview, params editor, exchange log list and detail, text input
+    for rename and attach, confirm dialogs), each from that module's `KEYS`;
+  - a first line: `The footer shows the keys for where you are. Ctrl+P runs any command by
+    name.`, and T32's Mouse note kept;
+  - help opens scrolled to the top each time; Esc closes it as well as F1 (add Esc if T32
+    didn't). The title says how to scroll and close.
+- **Spec:** PRODUCT_SPEC F10 "Key hints" and F10.11–F10.13 are already written (docs PR).
+- **Tests**:
+  - keymap unit tests: every `Action::all()` entry has a binding or is in the palette-only
+    list; every binding, turned back into a `KeyEvent` and passed to `action_for_key` with its
+    scope, gives its own action (no label without a key); no two bindings in one scope, or a
+    scope and `Global`, share a key;
+  - footer unit tests: for every state above, at 120 and 80 columns, the line contains
+    `Ctrl+N`, `Ctrl+P` and `F1`, fits the width, and doesn't end in a cut hint;
+  - help unit test: at 80×24, scrolling from top to bottom shows every binding label, every
+    `KEYS` entry and every action title;
+  - scenario snapshots: a fresh start with no chats (Bucky's case) shows Ctrl+N in the
+    conversation pane, the chat-list footer and the sidebar; Tab to the prompt, type, Enter
+    shows the `No chat open: press Ctrl+N…` status; F1, End shows the last pop-up section, Esc
+    closes help; a chat with a selected reply shows the selected-message footer;
+  - update the snapshots the new placeholder and footer change, and list them in the PR.
+- **Checks:** CI checks pass. No new crate, no new theme colour, no key changes what it does
+  (the old keymap tests pass unchanged). After merge, the README's key table can point to F1
+  for the full list (a `docs/` change).
 
 ---
 
