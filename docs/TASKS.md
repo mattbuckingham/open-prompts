@@ -775,7 +775,7 @@ colours into the theme. Check file names against `main` first: T26 and T28–T31
 
 ## CLI output
 
-### [ ] T35. Readable `providers` output (F11)
+### [x] T35. Readable `providers` output (F11)
 `open-prompts providers` (`cli/report.rs`, `providers`) prints one tab-separated line per
 provider with no header (`deepseek`, tab, `openai`, tab, `ready`). A reader can't tell that the second column
 is the API type, so `deepseek … openai` looks like DeepSeek is routed through OpenAI; `local`
@@ -1103,3 +1103,4 @@ code, so recount before writing the PR's before/after numbers.
 - T31 — 2026-12-14 — PR #53 — Auto-title from the first message, `t` toggles thinking, first-run notice ignores local-only setup, OSC 52 copy text, provider-switch params warning.
 - T32 — 2026-12-14 — PR #54 — `mouse` setting and capture modes, shared pane layout, click to focus/open/select, prompt click-to-cursor, wheel scrolling, pop-up row clicks, help Mouse note and scrolling.
 - T33 — 2026-12-15 — PR #57 — Gruvbox Dark, Catppuccin Mocha and Solarized Light themes: palette per theme, Markdown and syntect colours, vendored theme files, unknown-theme status and help theme note.
+- T35 — 2026-12-15 — PR #58 — Aligned `providers` table with API labels, key-source statuses and missing-key hints; shared wording in `models`; key-source helper in config.
