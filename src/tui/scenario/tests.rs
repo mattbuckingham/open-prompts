@@ -897,18 +897,6 @@ async fn the_wheel_scrolls_the_help_screen() {
 /// A reply that shows every Markdown colour the theme colours.
 const THEME_MARKDOWN: &str = "# Title\n\n## Section\n\n#### Small\n\nUse `inline` and [link](https://example.com).\n\n> quoted\n\n```rust\nfn main() {\n    let value = 1;\n}\n```";
 
-/// The 0-based cell where `text` first appears on the scenario screen.
-fn cell_of_text(scenario: &Scenario, text: &str) -> (u16, u16) {
-    for row in 0..40 {
-        let line = scenario.row(row);
-        if let Some(byte) = line.find(text) {
-            let column = u16::try_from(line[..byte].chars().count()).unwrap_or(u16::MAX);
-            return (column, row);
-        }
-    }
-    panic!("`{text}` is not on the screen:\n{}", scenario.screen());
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_theme_colours_the_panes_markdown_and_code() {
     use crate::storage::NewMessage;
@@ -964,7 +952,7 @@ async fn every_theme_colours_the_panes_markdown_and_code() {
         let snapshot_name = format!("theme_{}_summary", theme.name().replace('-', "_"));
         insta::assert_snapshot!(snapshot_name, summary);
 
-        let (column, row) = cell_of_text(&scenario, "fn main");
+        let (column, row) = scenario.find_text("fn main");
         let style = scenario.cell_style(column, row);
         assert_eq!(
             style.bg,

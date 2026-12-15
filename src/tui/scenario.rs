@@ -229,12 +229,18 @@ impl Scenario {
     /// Tests name what they click instead of hard-coding cells that move with
     /// the layout; a missing text panics with the screen.
     pub(crate) fn click_text(&mut self, text: &str) -> (u16, u16) {
+        let cell = self.find_text(text);
+        self.click(cell.0, cell.1);
+        cell
+    }
+
+    /// The 0-based cell where `text` first appears on the current screen.
+    pub(crate) fn find_text(&self, text: &str) -> (u16, u16) {
         let height = self.terminal.backend().buffer().area.height;
         for row in 0..height {
             let line = self.row(row);
             if let Some(byte) = line.find(text) {
                 let column = u16::try_from(line[..byte].chars().count()).unwrap_or(u16::MAX);
-                self.click(column, row);
                 return (column, row);
             }
         }
