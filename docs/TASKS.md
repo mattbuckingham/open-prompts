@@ -621,8 +621,8 @@ reachable only by mouse. Check file names against `main` first: T26 and T28–T3
   don't use the mouse need no change.
 - **Help** (F1): add a short "Mouse" section, including "hold Shift (Option on macOS
   terminals) to select text with the terminal" and the `mouse = false` setting.
-- **New chat by mouse** (added 2026-12-15 while PR #54 was open: add it to that PR, then
-  untick and re-tick nothing; the Done log line just gains "+ New chat"). Starting a chat is
+- **New chat by mouse** (added 2026-12-15 while PR #54 was open: add it to that PR and
+  mention it in T32's Done log line). Starting a chat is
   the first thing a new user does, so it needs a visible target. Draw a **+ New** label and
   make one click on it run `Action::NewChat` (the target picker, exactly as Ctrl+N). It is a
   button, not a list row, so one click is enough (the two-click rule is for pop-up rows only).
