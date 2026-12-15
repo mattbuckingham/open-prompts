@@ -47,9 +47,12 @@ can run in parallel; each still starts from the latest `main`.
 - **Comment cleanup:** T34a (everything outside `tui/`, `cli/`, `wire.rs`,
   `storage/messages/` and `config/sample.rs`) needs nothing and can run alongside any task
   above, because no open task touches those files; if one in flight does, leave that file for
-  T34b. T34b (the rest) goes **after every other open task has merged** (T26, T28–T32, T33
-  and any later TUI task), since those all rewrite the same files.
+  T34b. T34b (the rest) goes **after every other open task has merged** (T26, T28–T32, T33,
+  T35 and any later TUI task), since those all rewrite the same files.
   The matching `.github/review/standards.md` change is already merged (PR #46).
+- **CLI output:** T35 needs nothing open and can run alongside T32 and T33. It touches
+  `cli/report.rs`, `cli/mod.rs`, `config/mod.rs` and `tests/cli.rs`. `config/mod.rs` is also
+  in T34a's scope: if both are in flight, whichever merges second rebases.
 
 ---
 
@@ -738,6 +741,102 @@ colours into the theme. Check file names against `main` first: T26 and T28–T31
 - **Checks:** CI checks pass. `cargo tree -i plist` shows it only under `syntect`. No crate
   besides what `plist-load` brings. After merge, the README's settings line and feature table
   list the new themes (a `docs/` change).
+
+---
+
+## CLI output
+
+### [ ] T35. Readable `providers` output (F11)
+`open-prompts providers` (`cli/report.rs`, `providers`) prints one tab-separated line per
+provider with no header (`deepseek`, tab, `openai`, tab, `ready`). A reader can't tell that the second column
+is the API type, so `deepseek … openai` looks like DeepSeek is routed through OpenAI; `local`
+doesn't say that no key is needed or whether anything was checked; `ready` doesn't say where
+the key came from; and a missing key names the variable but not how to set it. Make it a
+labelled, aligned table with plain wording and a hint for missing keys. Output only: no
+change to what counts as configured (`ProviderConfig::is_configured`).
+
+- **Table.** A header row and space-aligned columns: `PROVIDER`, `API`, `STATUS`. Pad each
+  column to its widest cell (header included) with two spaces between columns; no tabs, no
+  trailing spaces, no colour. Rows stay in config order (alphabetical, as today). Build the
+  table as a `String` in a pure function (for example `providers_table(config, env, config_file)
+  -> String`, with `env` the same `&dyn Fn(&str) -> Option<String>` seam `config/mod.rs`
+  already uses) and have `providers` print it, so tests don't touch the real environment.
+  `providers` gets `&Paths` from `cli::run` for the config file path.
+- **API column** says which wire protocol the adapter speaks, not a company:
+
+  | `ProviderType` | Shown as |
+  |---|---|
+  | `Anthropic` | `Anthropic Messages` |
+  | `OpenAi` | `OpenAI-compatible` |
+  | `Gemini` | `Gemini` |
+
+  Keep `provider_type_name` for anything else that uses the config spelling; add a separate
+  label function for this column.
+- **STATUS column**, first match wins. `<VAR>` is the provider's `api_key_env`.
+
+  | Situation | Status |
+  |---|---|
+  | `enabled = false` | `disabled (enabled = false in config)` |
+  | `local = true` | `no key needed (local server at <base_url>, not checked)` |
+  | key from `<VAR>` | `ready (key from <VAR>)` |
+  | key from `GOOGLE_API_KEY` (built-in `gemini` fallback) | `ready (key from GOOGLE_API_KEY)` |
+  | key from `api_key` in the config file | `ready (key in config file)` |
+  | no key, built-in `gemini` | `no key: set GEMINI_API_KEY or GOOGLE_API_KEY` |
+  | no key, has `<VAR>` | `no key: set <VAR>` |
+  | no key, no `api_key_env` | `no key: add api_key_env to [providers.<name>]` |
+
+  Where the key came from needs one small method beside `resolved_api_key_from` in
+  `config/mod.rs` that returns the source (an enum: env var name, `GOOGLE_API_KEY`
+  fallback, config file, none) using the same order and the same empty-means-unset rule, and
+  `resolved_api_key_from` should use it so the two can't drift. It never returns the key.
+  Print `base_url` through the existing `masked_base_url`.
+- **Hint.** When any enabled, non-local provider has no key, print after the table:
+
+  ```
+  To use a provider, set its key in your shell, for example:
+    export ANTHROPIC_API_KEY=...
+  or set api_key_env (or api_key) under [providers.<name>] in <config file>.
+  ```
+
+  The example variable is the first missing provider's `<VAR>` (fall back to the generic
+  line alone if none has one). If `<config file>` doesn't exist, add
+  `Run open-prompts init to create it.` Print nothing after the table when every provider is
+  ready, local or disabled.
+- **Same wording in `models`.** `models` without a provider prints `<name>: not configured;
+  set <VAR>` from `key_hint` (`cli/mod.rs`). Make it `<name>: no key: set <VAR>` using the
+  same status text as the table, and drop `key_hint` if nothing else needs it.
+- With today's built-ins and only `DEEPSEEK_API_KEY` set, the output is:
+
+  ```
+  PROVIDER   API                 STATUS
+  anthropic  Anthropic Messages  no key: set ANTHROPIC_API_KEY
+  deepseek   OpenAI-compatible   ready (key from DEEPSEEK_API_KEY)
+  gemini     Gemini              no key: set GEMINI_API_KEY or GOOGLE_API_KEY
+  ollama     OpenAI-compatible   no key needed (local server at http://localhost:11434/v1, not checked)
+  openai     OpenAI-compatible   no key: set OPENAI_API_KEY
+
+  To use a provider, set its key in your shell, for example:
+    export ANTHROPIC_API_KEY=...
+  or set api_key_env (or api_key) under [providers.<name>] in /home/you/.config/open-prompts/config.toml.
+  Run open-prompts init to create it.
+  ```
+
+  (`masked_base_url` may print a trailing `/` on some URLs; that's fine.)
+- **Tests:**
+  - insta snapshot of `providers_table` for the example above (fake env with only
+    `DEEPSEEK_API_KEY`, a temp config path that doesn't exist);
+  - one row per status in the STATUS table, including the `GOOGLE_API_KEY` fallback, an
+    empty `<VAR>` with `api_key` set (→ `ready (key in config file)`), and a disabled
+    provider;
+  - no hint when every provider is ready, local or disabled; no `init` line when the config
+    file exists;
+  - every line has no tab and no trailing space, and the `API` and `STATUS` columns start at
+    the same character offset on every row;
+  - the key-source method agrees with `is_configured_from` for every case above;
+  - `tests/cli.rs`: keep `providers_never_prints_a_key_value` (it still finds `ready`), and
+    add that the output starts with `PROVIDER`.
+- **Checks:** CI checks pass. After merge, the README's quick start shows the example
+  output (a `docs/` change).
 
 ---
 
