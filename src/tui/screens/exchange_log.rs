@@ -20,10 +20,27 @@ use crate::storage::{Exchange, ExchangeId, ExchangeSummary, Outcome};
 
 use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
-use super::{WHEEL_LINES, WHEEL_ROWS};
+use super::{WHEEL_LINES, WHEEL_ROWS, keys_hint};
 
 /// How many lines PageUp and PageDown move in the detail panes.
 const DETAIL_PAGE: u16 = 10;
+
+/// The keys the exchange list handles itself.
+pub(crate) const LIST_KEYS: &[(&str, &str)] = &[
+    ("↑/↓/k/j", "move"),
+    ("Home/End", "first/last"),
+    ("Enter/→/l", "open detail"),
+    ("Esc", "close"),
+];
+
+/// The keys the exchange detail handles itself.
+pub(crate) const DETAIL_KEYS: &[(&str, &str)] = &[
+    ("Esc/←/h", "back"),
+    ("Tab/Shift+Tab", "pane"),
+    ("↑/↓/k/j", "scroll"),
+    ("PgUp/PgDn", "page"),
+    ("Home/End", "ends"),
+];
 
 /// What the user chose in the log viewer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,7 +386,7 @@ impl ExchangeLog {
             .style(theme.base());
         frame.render_widget(table, sections[0]);
         frame.render_widget(
-            Paragraph::new(" ↑/↓ move · Enter detail · Esc close").style(theme.muted()),
+            Paragraph::new(format!(" {}", keys_hint(LIST_KEYS))).style(theme.muted()),
             sections[1],
         );
     }
@@ -388,7 +405,7 @@ impl ExchangeLog {
         let rows = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(1),
+            Constraint::Length(2),
         ])
         .split(inner);
         frame.render_widget(
@@ -420,11 +437,11 @@ impl ExchangeLog {
             theme,
         );
 
-        frame.render_widget(
-            Paragraph::new(" Tab pane · ↑/↓ scroll · PgUp/PgDn page · Esc back")
-                .style(theme.muted()),
-            rows[2],
+        let hint = crate::tui::markdown::wrap_text(
+            ratatui::text::Text::raw(format!(" {}", keys_hint(DETAIL_KEYS))),
+            rows[2].width.max(1),
         );
+        frame.render_widget(Paragraph::new(hint).style(theme.muted()), rows[2]);
     }
 
     /// The number of listed exchanges, for tests.

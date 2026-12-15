@@ -149,7 +149,7 @@ impl App {
     /// Whether the open chat has messages to select.
     fn ensure_messages(&mut self) -> bool {
         let Some(conversation) = &self.view.conversation else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return false;
         };
         if conversation.messages.is_empty() {
@@ -228,7 +228,7 @@ impl App {
             .as_ref()
             .map(|conversation| conversation.chat.id)
         else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         if self.generations.is_streaming(chat_id) {
@@ -305,7 +305,7 @@ impl App {
 
     /// Clear the prompt and the state that made it an edit.
     fn clear_edit_state(&mut self) {
-        self.composer.reset();
+        self.composer.reset(true);
         self.needs_redraw = true;
     }
 
@@ -321,7 +321,7 @@ impl App {
             .as_ref()
             .map(|conversation| conversation.chat.id)
         else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         if self.generations.is_streaming(chat_id) {
@@ -405,7 +405,7 @@ impl App {
             .as_ref()
             .map(|conversation| conversation.chat.clone())
         else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         let exchanges = match self.store.list_exchanges(chat.id) {

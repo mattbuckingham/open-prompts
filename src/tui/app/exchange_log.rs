@@ -13,7 +13,7 @@ impl App {
     /// Show the open chat's raw request/response log (F7).
     pub(super) fn open_exchange_log(&mut self) -> Vec<Effect> {
         let Some(conversation) = self.view.conversation.as_ref() else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         let chat = conversation.chat.clone();
@@ -151,6 +151,6 @@ mod tests {
             KeyModifiers::CONTROL,
         )));
         assert!(app.screen().is_none());
-        assert_eq!(app.status(), Some("No chat open"));
+        assert_eq!(app.status(), Some(super::super::no_chat_status().as_str()));
     }
 }

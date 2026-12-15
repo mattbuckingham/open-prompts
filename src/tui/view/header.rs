@@ -4,6 +4,7 @@ use std::time::SystemTime;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 
 use super::super::app::{App, PromptState};
@@ -32,7 +33,29 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
         }
         None => format!(" open-prompts · {} chats", app.chats().len()),
     };
-    frame.render_widget(Paragraph::new(text), area);
+    if app.sidebar_visible() {
+        frame.render_widget(Paragraph::new(text), area);
+        return;
+    }
+    let label = " + New ";
+    let label_width = u16::try_from(Span::raw(label).width()).unwrap_or(u16::MAX);
+    let label_width = label_width.min(area.width);
+    let text_width = area.width.saturating_sub(label_width);
+    let text_area = Rect {
+        width: text_width,
+        ..area
+    };
+    let label_area = Rect {
+        x: area.x + text_width,
+        width: label_width,
+        ..area
+    };
+    frame.render_widget(Paragraph::new(text), text_area);
+    frame.render_widget(
+        Paragraph::new(Span::styled(label, app.theme().accent())),
+        label_area,
+    );
+    app.record_new_chat_rect(label_area);
 }
 
 /// A short age for the prompt file's last modification time.

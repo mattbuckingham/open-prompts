@@ -469,6 +469,26 @@ async fn a_click_opens_the_chat_under_the_pointer() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn clicking_the_new_chat_label_opens_the_picker() {
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the new-chat click smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+
+    let session = Session::start(&env.script());
+    let screen = session.wait_for("No chats yet");
+    let (column, row) = find_cell(&screen, "+ New");
+    session.send_mouse(0, column, row, true);
+    session.send_mouse(0, column, row, false);
+
+    session.wait_for("New chat target");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
 async fn the_wheel_scrolls_the_conversation() {
     if !tmux_available() {
         eprintln!("tmux is not installed; skipping the wheel smoke test");

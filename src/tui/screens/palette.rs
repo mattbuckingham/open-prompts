@@ -16,9 +16,10 @@ use ratatui::crossterm::event::{
 };
 
 use super::super::action::Action;
+use super::super::keymap;
 use super::super::theme::{self, Theme};
-use super::WHEEL_ROWS;
 use super::text_input::centred_popup;
+use super::{WHEEL_ROWS, keys_hint};
 
 /// What the user chose in the palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,15 @@ pub(crate) enum PaletteEvent {
     /// Run this command.
     Run(Action),
 }
+
+/// The keys the palette handles itself.
+pub(crate) const KEYS: &[(&str, &str)] = &[
+    ("type", "filter commands"),
+    ("Backspace", "delete a character"),
+    ("↑/↓", "move selection"),
+    ("Enter", "run the command"),
+    ("Esc", "close"),
+];
 
 /// The palette's filter text and selection.
 pub(crate) struct Palette {
@@ -58,7 +68,7 @@ impl Palette {
             .filter(|action| {
                 query.is_empty()
                     || action.title().to_lowercase().contains(&query)
-                    || action.keys().to_lowercase().contains(&query)
+                    || keymap::labels(*action).to_lowercase().contains(&query)
             })
             .collect()
     }
@@ -174,7 +184,7 @@ impl Palette {
         self.draw_commands(frame, rows[1], theme);
 
         frame.render_widget(
-            Paragraph::new(" Enter run · Esc close · type to filter").style(theme.muted()),
+            Paragraph::new(format!(" {}", keys_hint(KEYS))).style(theme.muted()),
             rows[2],
         );
     }
@@ -195,7 +205,7 @@ impl Palette {
             .iter()
             .map(|action| {
                 ListItem::new(Line::from(vec![
-                    Span::styled(format!(" {:<12}", action.keys()), theme.muted()),
+                    Span::styled(format!(" {:<12}", keymap::labels(*action)), theme.muted()),
                     Span::raw(action.title()),
                 ]))
             })
@@ -278,5 +288,37 @@ mod tests {
         type_text(&mut palette, "zzzzzz");
         assert!(palette.visible().is_empty());
         assert_eq!(palette.handle_key(key(KeyCode::Enter)), None);
+    }
+
+    #[test]
+    fn every_listed_key_is_handled() {
+        for (label, _) in KEYS {
+            for event in crate::tui::screens::key_events_for_label(label) {
+                let mut palette = Palette::new();
+                let handled = match event.code {
+                    KeyCode::Char(_) => {
+                        palette.handle_key(event);
+                        !palette.query.is_empty()
+                    }
+                    KeyCode::Backspace => {
+                        palette.query = "x".to_string();
+                        palette.handle_key(event);
+                        palette.query.is_empty()
+                    }
+                    KeyCode::Up => {
+                        palette.selected = 1;
+                        palette.handle_key(event);
+                        palette.selected == 0
+                    }
+                    KeyCode::Down => {
+                        palette.handle_key(event);
+                        palette.selected == 1
+                    }
+                    KeyCode::Enter | KeyCode::Esc => palette.handle_key(event).is_some(),
+                    _ => false,
+                };
+                assert!(handled, "{label}: {event:?}");
+            }
+        }
     }
 }

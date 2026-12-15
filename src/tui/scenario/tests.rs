@@ -637,7 +637,7 @@ async fn clicking_a_pane_moves_the_focus_and_its_border() {
     assert_eq!(scenario.app().focus(), Focus::Conversation);
     assert_eq!(scenario.cell_style(26, 1).fg, accent);
 
-    scenario.click_text("Type a message");
+    scenario.click_text("No chat open: press Ctrl+N");
     assert_eq!(scenario.app().focus(), Focus::Prompt);
     assert_eq!(scenario.cell_style(0, 36).fg, accent);
 
@@ -872,7 +872,7 @@ async fn clicks_land_on_the_right_panes_at_80x24_without_the_sidebar() {
     scenario.click(40, 5);
     assert_eq!(scenario.app().focus(), Focus::Conversation);
 
-    scenario.click_text("Type a message");
+    scenario.click_text("No chat open: press Ctrl+N");
     assert_eq!(scenario.app().focus(), Focus::Prompt);
 
     // The sidebar is hidden, so its old columns belong to the conversation.
@@ -1194,4 +1194,164 @@ async fn every_theme_colours_the_panes_markdown_and_code() {
             );
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fresh_start_names_ctrl_n_in_every_empty_state() {
+    let scenario = Scenario::with_size(120, 40).await;
+
+    let screen = scenario.screen();
+    assert!(screen.contains("┌ Chats"), "screen:\n{screen}");
+    assert!(screen.contains("+ New"), "sidebar + New missing:\n{screen}");
+    assert!(
+        screen.contains("Ctrl+N to start one"),
+        "chat list empty state missing Ctrl+N:\n{screen}"
+    );
+    assert!(
+        screen.contains("+ New chat (Ctrl+N)"),
+        "conversation empty state missing Ctrl+N:\n{screen}"
+    );
+    assert!(
+        screen.contains("No chat open: press Ctrl+N to start one."),
+        "prompt placeholder missing Ctrl+N:\n{screen}"
+    );
+    assert!(
+        screen.contains("Ctrl+N new chat · Ctrl+P palette · F1 all keys"),
+        "footer missing Ctrl+N:\n{screen}"
+    );
+    insta::assert_snapshot!("fresh_start", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sending_with_no_chat_open_says_to_press_ctrl_n() {
+    let mut scenario = Scenario::with_size(120, 40).await;
+
+    scenario.keys("tab tab");
+    scenario.type_text("hello");
+    scenario.keys("enter");
+
+    let screen = scenario.screen();
+    assert!(
+        screen.contains("status: No chat open: press Ctrl+N to start one"),
+        "screen:\n{screen}"
+    );
+    insta::assert_snapshot!("no_chat_open_status", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn help_opens_at_the_top_and_end_reaches_the_last_popup_section() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+
+    scenario.keys("f1");
+    assert!(scenario.app().help_visible());
+    scenario.keys("end");
+    let screen = scenario.screen();
+    assert!(screen.contains("CONFIRM DIALOGS"), "screen:\n{screen}");
+    assert!(
+        screen.contains("second choice or cancel"),
+        "screen:\n{screen}"
+    );
+    insta::assert_snapshot!("help_end", screen);
+
+    scenario.keys("esc");
+    assert!(!scenario.app().help_visible());
+    assert!(
+        !scenario.screen().contains("CONFIRM DIALOGS"),
+        "screen:\n{}",
+        scenario.screen()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_selected_reply_shows_the_selected_message_footer() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_THINKING)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("think first");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    scenario.keys("ctrl+up tab tab");
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+    let screen = scenario.screen();
+    assert!(
+        screen.contains("e edit · r regen · d delete · y copy · l log · t thinking"),
+        "screen:\n{screen}"
+    );
+    insta::assert_snapshot!("selected_reply_footer", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn question_mark_opens_help_and_esc_closes_it() {
+    let mut scenario = Scenario::with_size(120, 40).await;
+    scenario.keys("?");
+    assert!(scenario.app().help_visible());
+    scenario.keys("esc");
+    assert!(!scenario.app().help_visible());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn clicking_the_new_chat_labels_opens_the_picker() {
+    // The sidebar border label.
+    let mut scenario = Scenario::with_size(120, 40).await;
+    scenario.click_text("+ New");
+    assert!(
+        matches!(scenario.app().screen(), Some(Screen::Picker(_))),
+        "screen:\n{}",
+        scenario.screen()
+    );
+    scenario.keys("enter");
+    assert!(scenario.app().conversation().is_some());
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+
+    // The header label when the sidebar is hidden.
+    let mut hidden = Scenario::with_size(120, 40).await;
+    hidden.keys("ctrl+b");
+    hidden.click_text("+ New");
+    assert!(matches!(hidden.app().screen(), Some(Screen::Picker(_))));
+    hidden.keys("esc");
+
+    // The empty conversation pane label.
+    let mut pane = Scenario::with_size(120, 40).await;
+    pane.click_text("+ New chat");
+    assert!(matches!(pane.app().screen(), Some(Screen::Picker(_))));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_new_chat_labels_still_render_when_mouse_capture_is_off() {
+    let mut scenario = Scenario::with_settings(&[], |settings| settings.mouse = false).await;
+    let screen = scenario.screen();
+    assert!(screen.contains("+ New"), "screen:\n{screen}");
+    assert!(screen.contains("+ New chat"), "screen:\n{screen}");
+    scenario.click_text("+ New");
+    assert!(scenario.app().screen().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_footer_shows_esc_stop_first_while_a_reply_streams() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.mock_slow_stream(ProviderType::Anthropic, ANTHROPIC_TEXT);
+    let chat_id = scenario.chat_id(0);
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario.wait_until(|app| app.is_streaming(chat_id)).await;
+
+    let screen = scenario.screen();
+    let footer = screen
+        .lines()
+        .find(|line| line.contains("Ctrl+N new · Ctrl+P palette"))
+        .unwrap_or_else(|| panic!("the streaming footer is missing; screen:\n{screen}"));
+    assert!(
+        footer.contains("Esc stop · Enter send"),
+        "footer: `{footer}`"
+    );
+    assert!(
+        footer.contains("Ctrl+N new · Ctrl+P palette · F1 all keys"),
+        "footer: `{footer}`"
+    );
 }

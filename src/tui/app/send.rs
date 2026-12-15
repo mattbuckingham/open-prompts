@@ -142,7 +142,7 @@ impl App {
     /// The chat and draft to send, after the checks every send path shares.
     fn current_draft(&mut self) -> Option<(Chat, UserDraft)> {
         let Some(conversation) = self.view.conversation.as_ref() else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return None;
         };
         let chat = conversation.chat.clone();
@@ -182,7 +182,7 @@ impl App {
         draft: Option<UserDraft>,
     ) -> Option<PreparedSend> {
         let Some(conversation) = self.view.conversation.as_ref() else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return None;
         };
         let chat = conversation.chat.clone();
@@ -266,7 +266,7 @@ impl App {
                 self.set_status(format!("Cannot rewrite the history: {error}"));
                 return false;
             }
-            self.composer.reset();
+            self.composer.reset(true);
             self.view.selected_message = None;
             // The deleted turns may have cached renderings of their own.
             self.clear_render_cache();
@@ -286,7 +286,7 @@ impl App {
             if first_message && chat.title == "New chat" {
                 self.set_first_title(chat.id, &draft.text);
             }
-            self.composer.reset();
+            self.composer.reset(true);
         }
         true
     }
@@ -421,7 +421,7 @@ impl App {
                     !messages.iter().any(|message| message.id == edit.message_id)
                 }) {
                     self.composer.edit = None;
-                    self.composer.prompt = super::new_prompt();
+                    self.composer.prompt = super::new_prompt(&super::placeholder(true));
                 }
                 if let Some(conversation) = &mut self.view.conversation {
                     conversation.messages = messages;

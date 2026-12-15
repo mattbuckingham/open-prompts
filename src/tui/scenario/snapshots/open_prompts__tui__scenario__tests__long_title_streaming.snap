@@ -3,7 +3,7 @@ source: src/tui/scenario/tests.rs
 expression: screen
 ---
 " A very long chat title that overflows the sidebar · anthropic:claude-opus-5-5 · prompt: none                           "
-"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
 "│> search…               ││You                                                                                         │"
 "│ ~ A very long chat titl││hi                                                                                          │"
 "│   claude-opus-5-5      ││                                                                                            │"
@@ -41,7 +41,7 @@ expression: screen
 "┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
 "│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
-" Enter send · Shift+Enter newline · PgUp/PgDn scroll · ↑ select · Tab focus · Ctrl+P palette · F1 help                  "
+" Esc stop · Enter send · Shift+Enter newline · ↑ select message · Ctrl+N new · Ctrl+P palette · F1 all keys             "
 
 cursor: hidden
 focus: Prompt

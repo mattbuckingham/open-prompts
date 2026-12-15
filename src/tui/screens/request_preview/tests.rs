@@ -153,3 +153,31 @@ fn ctrl_y_explains_a_missing_key_env() {
         preview.error()
     );
 }
+
+#[test]
+fn every_listed_key_is_handled() {
+    for (label, _) in KEYS {
+        for event in crate::tui::screens::key_events_for_label(label) {
+            let mut preview = preview();
+            let before = preview.body_text();
+            let handled = match event.modifiers {
+                KeyModifiers::CONTROL if event.code == KeyCode::Char('s') => {
+                    preview.handle_key(event).is_some()
+                }
+                KeyModifiers::CONTROL if event.code == KeyCode::Char('k') => {
+                    preview.handle_key(event).is_some()
+                }
+                KeyModifiers::CONTROL if event.code == KeyCode::Char('y') => {
+                    preview.handle_key(event).is_some()
+                }
+                KeyModifiers::CONTROL => false,
+                _ if event.code == KeyCode::Esc => preview.handle_key(event).is_some(),
+                _ => {
+                    preview.handle_key(event);
+                    preview.body_text() != before
+                }
+            };
+            assert!(handled, "{label}: {event:?}");
+        }
+    }
+}

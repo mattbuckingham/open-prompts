@@ -13,7 +13,7 @@ impl App {
     /// Open the params editor for the open chat.
     pub(super) fn open_params_editor(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.view.conversation else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         let provider_type = match self.config.providers.get(&conversation.chat.provider) {
@@ -46,7 +46,7 @@ impl App {
             .as_ref()
             .map(|conversation| conversation.chat.id)
         else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return;
         };
         let saved = self.store.set_chat_request_settings(

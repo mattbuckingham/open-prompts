@@ -23,7 +23,7 @@ impl App {
     /// Show the request for the current prompt without sending it (F5).
     pub(super) fn preview_request(&mut self) -> Vec<Effect> {
         let Some(conversation) = self.view.conversation.as_ref() else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         let chat = conversation.chat.clone();
@@ -134,7 +134,7 @@ impl App {
     /// Keep the preview's non-reserved body fields as the chat params.
     pub(super) fn keep_preview_params(&mut self, params: Map<String, Value>) {
         let Some(conversation) = self.view.conversation.as_ref() else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return;
         };
         let chat_id = conversation.chat.id;

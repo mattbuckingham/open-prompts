@@ -64,6 +64,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     let theme = app.theme();
     theme::fill(frame, area, theme);
+    app.clear_new_chat_rects();
     let panes = layout(area, app);
 
     header::draw(frame, panes.header, app);

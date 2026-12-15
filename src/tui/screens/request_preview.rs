@@ -17,7 +17,17 @@ use crate::engine::UserDraft;
 use crate::wire::WireRequest;
 
 use super::super::theme::{self, Theme};
-use super::WHEEL_LINES;
+use super::{WHEEL_LINES, keys_hint};
+
+/// The keys the request preview handles itself.
+pub(crate) const KEYS: &[(&str, &str)] = &[
+    ("type", "edit body"),
+    ("Ctrl+S", "send this body once"),
+    ("Ctrl+K", "keep as params"),
+    ("Ctrl+Y", "copy as curl"),
+    ("Esc", "cancel"),
+];
+
 use super::text_input::centred_popup;
 
 /// What the user did in the preview.
@@ -161,10 +171,7 @@ impl RequestPreview {
             );
         }
         frame.render_widget(
-            Paragraph::new(
-                " Ctrl+S send · Ctrl+K keep as params · Ctrl+Y copy as curl · Esc cancel",
-            )
-            .style(theme.muted()),
+            Paragraph::new(format!(" {}", keys_hint(KEYS))).style(theme.muted()),
             feedback[1],
         );
     }

@@ -21,7 +21,7 @@ impl App {
     /// An empty value clears the file; it never deletes anything on disk.
     pub(super) fn open_prompt_file_dialog(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.view.conversation else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         let current = conversation
@@ -75,7 +75,7 @@ impl App {
     /// The effect that edits the open chat's prompt file, if it has one.
     pub(super) fn edit_prompt_file(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.view.conversation else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         let Some(path) = &conversation.chat.prompt_path else {
@@ -101,7 +101,7 @@ impl App {
             .as_ref()
             .map(|conversation| conversation.chat.id)
         else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return;
         };
         match self.store.set_chat_prompt_path(chat_id, path.as_deref()) {

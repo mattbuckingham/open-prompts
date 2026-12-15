@@ -3,10 +3,10 @@ source: src/tui/scenario/tests.rs
 expression: scenario.screen()
 ---
 " open-prompts · 1 chats                                                                                                 "
-"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
-"│> search…               ││No chat open                                                                                │"
-"│   Test chat            ││                                                                                            │"
-"│   claude-opus-5-5      ││                                                                                            │"
+"┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││No chat open.                                                                               │"
+"│   Test chat            ││+ New chat (Ctrl+N)                                                                         │"
+"│   claude-opus-5-5      ││or pick one from the chat list (Tab, then Enter)                                            │"
 "│                        ││                                                                                            │"
 "│                        ││                                                                                            │"
 "│                        ││                                                                                            │"
@@ -39,9 +39,9 @@ expression: scenario.screen()
 "└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
 "                                                                                                                        "
 "┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
-"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"│ No chat open: press Ctrl+N to start one.                                                                             │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
-" Enter send · Shift+Enter newline · PgUp/PgDn scroll · ↑ select · Tab focus · Ctrl+P palette · F1 help                  "
+" Tab focus · Ctrl+N new chat · Ctrl+P palette · F1 all keys                                                             "
 
 cursor: hidden
 focus: Prompt

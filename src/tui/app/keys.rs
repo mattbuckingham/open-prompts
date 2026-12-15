@@ -15,6 +15,32 @@ use super::{App, Focus, Screen};
 /// How long the search box waits after the last key before querying messages.
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
 
+/// Keys the chat list handles before the keymap.
+pub(crate) const SIDEBAR_KEYS: &[(&str, &str)] = &[
+    ("↑/↓", "select"),
+    ("Enter", "open"),
+    ("Esc", "focus prompt"),
+];
+
+/// Keys the search box handles itself.
+pub(crate) const SEARCH_KEYS: &[(&str, &str)] = &[
+    ("type", "to filter"),
+    ("↑/↓", "select"),
+    ("Enter", "open"),
+    ("Esc", "clear/leave"),
+    ("Backspace", "delete a character"),
+];
+
+/// Keys the prompt box handles before the keymap.
+pub(crate) const PROMPT_KEYS: &[(&str, &str)] = &[("↑", "select message when empty")];
+
+/// Keys the attachment chip row handles before the keymap.
+pub(crate) const CHIP_KEYS: &[(&str, &str)] = &[
+    ("←/→", "select"),
+    ("Delete", "remove"),
+    ("Esc", "focus prompt"),
+];
+
 impl App {
     /// Map a key press through the active screen, the sidebar or the keymap.
     pub(super) fn handle_key(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -33,6 +59,16 @@ impl App {
         }
         if key.code == KeyCode::F(1) {
             return self.toggle_help();
+        }
+        if self.help_visible
+            && key.code == KeyCode::Esc
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            self.help_visible = false;
+            self.scroll_help_top();
+            return Vec::new();
         }
         if self.help_visible && self.scroll_help_key(key) {
             return Vec::new();
@@ -266,5 +302,78 @@ impl App {
         self.focus = Focus::Sidebar;
         self.list.search_focused = true;
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::screens::key_events_for_label;
+
+    fn handled(app: &mut App, event: KeyEvent) -> bool {
+        app.status = None;
+        app.needs_redraw = false;
+        let effects = app.handle_key(event);
+        app.needs_redraw || !effects.is_empty() || app.status.is_some()
+    }
+
+    #[test]
+    fn every_listed_sidebar_key_is_handled() {
+        for (label, _) in SIDEBAR_KEYS {
+            for event in key_events_for_label(label) {
+                let mut app = App::test_app();
+                assert!(handled(&mut app, event), "{label}: {event:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_listed_search_key_is_handled() {
+        for (label, _) in SEARCH_KEYS {
+            for event in key_events_for_label(label) {
+                let mut app = App::test_app();
+                app.focus_search();
+                assert!(handled(&mut app, event), "{label}: {event:?}");
+            }
+        }
+    }
+
+    fn image(filename: &str) -> super::super::images::PendingImage {
+        super::super::images::PendingImage {
+            sha256: filename.to_string(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            filename: filename.to_string(),
+            bytes: 1,
+            width: 1,
+            height: 1,
+        }
+    }
+
+    #[test]
+    fn every_listed_chip_key_is_handled() {
+        for (label, _) in CHIP_KEYS {
+            for event in key_events_for_label(label) {
+                let mut app = App::test_app();
+                app.add_pending_image_for_test(image("a.png"));
+                app.add_pending_image_for_test(image("b.png"));
+                app.focus = Focus::Attachments;
+                if matches!(event.code, KeyCode::Left | KeyCode::Char('x')) {
+                    app.composer.selected_image = 1;
+                }
+                assert!(handled(&mut app, event), "{label}: {event:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_listed_prompt_key_is_handled() {
+        for (label, _) in PROMPT_KEYS {
+            for event in key_events_for_label(label) {
+                let mut app = crate::tui::app::App::with_conversation(Vec::new());
+                app.focus = Focus::Prompt;
+                assert!(handled(&mut app, event), "{label}: {event:?}");
+            }
+        }
     }
 }

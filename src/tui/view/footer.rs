@@ -5,7 +5,15 @@ use ratatui::layout::Rect;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 
+use crate::storage::Role;
+
+use super::super::action::Action;
+use super::super::app::keys::{CHIP_KEYS, PROMPT_KEYS, SEARCH_KEYS, SIDEBAR_KEYS};
 use super::super::app::{App, Focus};
+use super::super::keymap;
+use super::super::screens::key_label;
+
+type Hint = (&'static str, &'static str);
 
 /// Draw the latest status message, or the key hints when there is none.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
@@ -15,7 +23,12 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(fit_status(status, area.width)).style(theme.warning()),
             area,
         ),
-        None => frame.render_widget(Paragraph::new(hints(app)).style(theme.base()), area),
+        None => {
+            frame.render_widget(
+                Paragraph::new(hints(app, area.width)).style(theme.base()),
+                area,
+            );
+        }
     }
 }
 
@@ -44,28 +57,379 @@ fn fit_status(status: &str, width: u16) -> String {
     fitted
 }
 
-/// The hint line for the focused pane.
-fn hints(app: &App) -> &'static str {
-    match app.focus() {
-        Focus::Sidebar if app.search_focused() => {
-            " type to filter · ↑/↓ select · Enter open · Esc clear/leave · F1 help"
+/// The hint line for the focused pane at `width` columns.
+///
+/// The three common hints stay at the end; the others drop from the right
+/// until the line fits, so a hint is never cut in half.
+fn hints(app: &App, width: u16) -> String {
+    let (optional, new_label) = match app.focus() {
+        Focus::Sidebar if app.search_focused() => (search_hints(), "new"),
+        Focus::Sidebar if app.chats().is_empty() && app.search().is_empty() => (
+            vec![(keymap::first_label(Action::FocusSearch), "search")],
+            "new chat",
+        ),
+        Focus::Sidebar => (sidebar_hints(), "new"),
+        Focus::Conversation => (conversation_hints(app), "new"),
+        Focus::Prompt if app.conversation().is_none() => (
+            vec![(keymap::first_label(Action::FocusNext), "focus")],
+            "new chat",
+        ),
+        Focus::Prompt => (prompt_hints(app), "new"),
+        Focus::Attachments => (chip_hints(), "new"),
+    };
+    let mandatory: [Hint; 3] = [
+        (keymap::first_label(Action::NewChat), new_label),
+        (keymap::first_label(Action::ShowPalette), "palette"),
+        (keymap::first_label(Action::ToggleHelp), "all keys"),
+    ];
+    fit_hints(optional, &mandatory, width)
+}
+
+fn search_hints() -> Vec<Hint> {
+    SEARCH_KEYS.to_vec()
+}
+
+fn sidebar_hints() -> Vec<Hint> {
+    vec![
+        (key_label(SIDEBAR_KEYS, "open"), "open"),
+        (keymap::first_label(Action::RenameChat), "rename"),
+        (keymap::first_label(Action::TogglePin), "pin"),
+        (keymap::first_label(Action::DuplicateChat), "dup"),
+        (keymap::first_label(Action::DeleteChat), "delete"),
+        (keymap::first_label(Action::ExportChat), "export"),
+    ]
+}
+
+fn prompt_hints(app: &App) -> Vec<Hint> {
+    let mut hints = Vec::new();
+    if let Some(conversation) = app.conversation()
+        && app.is_streaming(conversation.chat.id)
+    {
+        hints.push((keymap::first_label(Action::StopSend), "stop"));
+    }
+    hints.push((keymap::first_label(Action::Send), "send"));
+    hints.push((keymap::first_label(Action::InsertNewline), "newline"));
+    if app.prompt_text().is_empty() {
+        let arrow = key_label(PROMPT_KEYS, "select message when empty");
+        hints.push((arrow, "select message"));
+    }
+    hints.push((keymap::first_label(Action::ChangeTarget), "model"));
+    hints.push((keymap::first_label(Action::AttachImage), "attach"));
+    hints.push((keymap::first_label(Action::PreviewRequest), "preview"));
+    hints
+}
+
+fn conversation_hints(app: &App) -> Vec<Hint> {
+    let Some(selected) = app.selected_message_id() else {
+        return vec![
+            (
+                key_pair(
+                    keymap::first_label(Action::StepPreviousMessage),
+                    keymap::first_label(Action::StepNextMessage),
+                ),
+                "select",
+            ),
+            (
+                key_pair(
+                    keymap::first_label(Action::ScrollPageUp),
+                    keymap::first_label(Action::ScrollPageDown),
+                ),
+                "scroll",
+            ),
+            (keymap::first_label(Action::ShowExchangeLog), "log"),
+        ];
+    };
+    let mut hints = vec![
+        (keymap::first_label(Action::EditMessage), "edit"),
+        (keymap::first_label(Action::RegenerateMessage), "regen"),
+        (keymap::first_label(Action::DeleteMessage), "delete"),
+        (keymap::first_label(Action::CopyMessage), "copy"),
+        (keymap::first_label(Action::ShowMessageExchange), "log"),
+    ];
+    let selected = app
+        .conversation()
+        .and_then(|conversation| conversation.messages.iter().find(|m| m.id == selected));
+    if let Some(message) = selected {
+        if message.role == Role::Assistant
+            && message
+                .thinking
+                .as_deref()
+                .is_some_and(|thinking| !thinking.trim().is_empty())
+        {
+            hints.push((keymap::first_label(Action::ToggleThinking), "thinking"));
         }
-        Focus::Sidebar => {
-            " Enter open · r rename · p pin · c dup · d delete · x export · Ctrl+P palette · F1 help"
+        if !message.attachments.is_empty() {
+            hints.push((keymap::first_label(Action::OpenImage), "image"));
         }
-        Focus::Conversation => {
-            " ↑/↓ scroll/select · Alt+↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit"
+    }
+    hints.push((keymap::first_label(Action::StopSend), "prompt"));
+    hints
+}
+
+fn chip_hints() -> Vec<Hint> {
+    let mut hints: Vec<Hint> = CHIP_KEYS.to_vec();
+    hints.push((keymap::first_label(Action::AttachImage), "attach"));
+    hints.push((keymap::first_label(Action::FocusNext), "focus"));
+    hints
+}
+
+fn key_pair(first: &'static str, second: &'static str) -> &'static str {
+    if first == "↑" && second == "↓" {
+        "↑/↓"
+    } else if first == "PgUp" && second == "PgDn" {
+        "PgUp/PgDn"
+    } else {
+        first
+    }
+}
+
+fn fit_hints(optional: Vec<Hint>, mandatory: &[Hint; 3], width: u16) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    let mut optional = optional;
+    loop {
+        let parts: Vec<String> = optional
+            .iter()
+            .chain(mandatory.iter())
+            .map(|(key, what)| format!("{key} {what}"))
+            .collect();
+        let line = format!(" {}", parts.join(" · "));
+        if Span::raw(line.as_str()).width() <= usize::from(width) || optional.is_empty() {
+            return line;
         }
-        Focus::Prompt => {
-            " Enter send · Shift+Enter newline · PgUp/PgDn scroll · ↑ select · Tab focus · Ctrl+P palette · F1 help"
-        }
-        Focus::Attachments => " ←/→ select · Delete remove · Ctrl+A attach · Tab focus · F1 help",
+        optional.pop();
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::fit_status;
+    use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::text::Span;
+
+    use crate::storage::{ChatSummary, Message, MessageAttachment, MessageStatus, Role};
+
+    use super::super::super::app::{App, images::PendingImage};
+    use super::*;
+
+    fn press(app: &mut App, code: KeyCode) {
+        app.update(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+    }
+
+    fn with_chats() -> App {
+        let mut app = App::test_app();
+        app.set_chats_for_test(vec![ChatSummary {
+            id: 1,
+            title: "Test chat".to_string(),
+            provider: "anthropic".to_string(),
+            model: "claude-opus-5-5".to_string(),
+            pinned: false,
+            updated_at: 1,
+        }]);
+        app
+    }
+
+    fn message(thinking: bool, image: bool) -> Message {
+        Message {
+            id: 1,
+            chat_id: 1,
+            position: 0,
+            role: Role::Assistant,
+            content: "hello".to_string(),
+            provider: Some("anthropic".to_string()),
+            model: Some("claude-opus-5-5".to_string()),
+            native: None,
+            thinking: thinking.then(|| "reason".to_string()),
+            status: MessageStatus::Ok,
+            stop_reason: None,
+            input_tokens: None,
+            output_tokens: None,
+            edited: false,
+            created_at: 0,
+            attachments: if image {
+                vec![MessageAttachment {
+                    sha256: "abc".to_string(),
+                    filename: "a.png".to_string(),
+                    ordinal: 0,
+                    mime: "image/png".to_string(),
+                    ext: "png".to_string(),
+                    bytes: 1,
+                    width: Some(1),
+                    height: Some(1),
+                }]
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    fn check_line(app: &App, width: u16, tail: &str) {
+        let line = hints(app, width);
+        assert!(
+            Span::raw(line.as_str()).width() <= usize::from(width),
+            "too wide at {width}: `{line}`"
+        );
+        assert!(line.ends_with(tail), "expected tail `{tail}` in `{line}`");
+    }
+
+    #[test]
+    fn every_pane_ends_with_the_common_hints_and_fits() {
+        let mut states: Vec<(&str, App, &str)> = Vec::new();
+
+        states.push((
+            "chat list, no chats",
+            App::test_app(),
+            " Ctrl+N new chat · Ctrl+P palette · F1 all keys",
+        ));
+
+        let list = with_chats();
+        states.push((
+            "chat list",
+            list,
+            " Ctrl+N new · Ctrl+P palette · F1 all keys",
+        ));
+
+        let mut search = with_chats();
+        search.update(Event::Key(KeyEvent::new(
+            KeyCode::Char('f'),
+            KeyModifiers::CONTROL,
+        )));
+        states.push((
+            "search box",
+            search,
+            " Ctrl+N new · Ctrl+P palette · F1 all keys",
+        ));
+
+        let mut prompt_no_chat = App::test_app();
+        press(&mut prompt_no_chat, KeyCode::Tab);
+        press(&mut prompt_no_chat, KeyCode::Tab);
+        states.push((
+            "prompt, no chat",
+            prompt_no_chat,
+            " Ctrl+N new chat · Ctrl+P palette · F1 all keys",
+        ));
+
+        let mut prompt_rows = vec![message(true, true)];
+        prompt_rows[0].role = Role::User;
+        prompt_rows[0].thinking = None;
+        let mut prompt = App::with_conversation(prompt_rows);
+        press(&mut prompt, KeyCode::Tab);
+        press(&mut prompt, KeyCode::Tab);
+        states.push((
+            "prompt, chat open",
+            prompt,
+            " Ctrl+N new · Ctrl+P palette · F1 all keys",
+        ));
+
+        let mut conversation = App::with_conversation(Vec::new());
+        press(&mut conversation, KeyCode::Tab);
+        states.push((
+            "conversation",
+            conversation,
+            " Ctrl+N new · Ctrl+P palette · F1 all keys",
+        ));
+
+        let mut selected = App::with_conversation(vec![message(true, true)]);
+        press(&mut selected, KeyCode::Tab);
+        selected.select_message_for_test(Some(1));
+        states.push((
+            "selected reply",
+            selected,
+            " Ctrl+N new · Ctrl+P palette · F1 all keys",
+        ));
+
+        let mut chips = App::with_conversation(Vec::new());
+        chips.add_pending_image_for_test(PendingImage {
+            sha256: "abc".to_string(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            filename: "a.png".to_string(),
+            bytes: 1,
+            width: 1,
+            height: 1,
+        });
+        press(&mut chips, KeyCode::Tab);
+        press(&mut chips, KeyCode::Tab);
+        press(&mut chips, KeyCode::Tab);
+        states.push(("chips", chips, " Ctrl+N new · Ctrl+P palette · F1 all keys"));
+
+        for (name, app, tail) in states {
+            for width in [120, 80] {
+                check_line(&app, width, tail);
+            }
+            let line = hints(&app, 120);
+            assert!(!line.contains("  "), "{name} at 120: `{line}`");
+        }
+    }
+
+    #[test]
+    fn state_specific_hints_are_shown() {
+        let list = with_chats();
+        let line = hints(&list, 120);
+        assert!(
+            line.contains("Enter open · r rename · p pin · c dup · d delete · x export"),
+            "list: `{line}`"
+        );
+
+        let mut prompt = App::with_conversation(vec![message(false, false)]);
+        press(&mut prompt, KeyCode::Tab);
+        press(&mut prompt, KeyCode::Tab);
+        let line = hints(&prompt, 120);
+        assert!(
+            line.starts_with(" Enter send · Shift+Enter newline"),
+            "`{line}`"
+        );
+        assert!(line.contains("↑ select message · Ctrl+O model"), "`{line}`");
+
+        let mut conversation = App::with_conversation(Vec::new());
+        press(&mut conversation, KeyCode::Tab);
+        let line = hints(&conversation, 120);
+        assert!(
+            line.contains("↑/↓ select · PgUp/PgDn scroll · Ctrl+L log"),
+            "conversation: `{line}`"
+        );
+
+        let mut selected = App::with_conversation(vec![message(true, true)]);
+        press(&mut selected, KeyCode::Tab);
+        selected.select_message_for_test(Some(1));
+        let line = hints(&selected, 160);
+        assert!(
+            line.contains(
+                "e edit · r regen · d delete · y copy · l log · t thinking · o image · Esc prompt"
+            ),
+            "selected: `{line}`"
+        );
+
+        let mut chips = App::with_conversation(Vec::new());
+        chips.add_pending_image_for_test(PendingImage {
+            sha256: "abc".to_string(),
+            mime: "image/png".to_string(),
+            ext: "png".to_string(),
+            filename: "a.png".to_string(),
+            bytes: 1,
+            width: 1,
+            height: 1,
+        });
+        press(&mut chips, KeyCode::Tab);
+        press(&mut chips, KeyCode::Tab);
+        press(&mut chips, KeyCode::Tab);
+        let line = hints(&chips, 120);
+        assert!(
+            line.contains(
+                "←/→ select · Delete remove · Esc focus prompt · Ctrl+A attach · Tab focus"
+            ),
+            "chips: `{line}`"
+        );
+
+        let no_chat = App::test_app();
+        let line = hints(&no_chat, 80);
+        assert!(line.contains("Ctrl+F search"), "`{line}`");
+        let mut prompt_no_chat = App::test_app();
+        press(&mut prompt_no_chat, KeyCode::Tab);
+        press(&mut prompt_no_chat, KeyCode::Tab);
+        let line = hints(&prompt_no_chat, 80);
+        assert!(line.contains("Tab focus"), "`{line}`");
+    }
 
     #[test]
     fn a_short_status_is_shown_in_full() {

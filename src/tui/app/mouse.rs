@@ -48,6 +48,9 @@ impl App {
     /// A click never confirms a dialog or opens a chat from inside a pop-up;
     /// those paths only run from the screen handlers.
     fn click(&mut self, point: Position, panes: &PaneAreas) -> Vec<Effect> {
+        if self.new_chat_at(point) {
+            return self.apply(super::super::action::Action::NewChat);
+        }
         if let Some(sidebar) = panes.sidebar
             && sidebar.contains(point)
         {
