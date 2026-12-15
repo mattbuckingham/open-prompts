@@ -1,8 +1,5 @@
 //! Request assembly: the single source of truth for what is sent.
-//!
-//! This module reads the prompt file and the stored history, but performs no
-//! HTTP and never touches the UI. The adapter owns the provider JSON shape;
-//! this module only supplies the neutral turns and the user's params.
+//! Reads the prompt file and history, never HTTP or UI; adapters own provider JSON shapes.
 
 use std::path::PathBuf;
 
@@ -15,57 +12,44 @@ use crate::providers::{self, Adapter, BuildInput, Part, Turn};
 use crate::storage::{self, Chat, Message, MessageStatus, StorageError, Store};
 use crate::wire::WireRequest;
 
-/// A message the user is about to send, not yet stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserDraft {
-    /// The prompt text.
     pub text: String,
-    /// Images attached to the draft, in the order they were added.
+    /// In the order they were added.
     pub images: Vec<DraftImage>,
 }
 
-/// One image attached to a draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftImage {
     /// Lowercase hex SHA-256 of the stored bytes.
     pub sha256: String,
-    /// Media type of the stored bytes.
     pub mime: String,
 }
 
-/// Why a request cannot be assembled.
 #[derive(Debug, Error)]
 pub enum SendBlocked {
-    /// The chat names a provider that is not in the configuration.
     #[error("provider `{provider}` is not configured")]
     UnknownProvider {
         /// The name the chat asked for.
         provider: String,
     },
-    /// The system prompt file could not be read.
     #[error("system prompt file {} cannot be read: {reason}", path.display())]
     PromptFile {
         /// The file the chat points at.
         path: PathBuf,
-        /// Why it could not be used.
         reason: String,
     },
-    /// A chat param would replace a field the app owns.
     #[error("chat params may not set `{key}`; the app owns that field")]
     ReservedKey {
         /// The reserved key the chat tried to set.
         key: String,
     },
-    /// Reading the chat's messages failed.
     #[error(transparent)]
     Storage(#[from] StorageError),
 }
 
-/// Build the request the TUI previews and the engine sends.
-///
-/// The prompt file is read on every call, and nothing is cached. The chat's
-/// params are merged over the adapter body last, so every other field is the
-/// adapter's own.
+/// Reads the prompt file on every call; nothing is cached. The chat's params are
+/// merged over the adapter body last, so every other field is the adapter's own.
 pub fn assemble_request(
     config: &Config,
     store: &Store,
@@ -76,11 +60,8 @@ pub fn assemble_request(
     assemble_request_from_messages(config, chat, &messages, draft)
 }
 
-/// Build a request from an explicit history.
-///
-/// `assemble_request` reads the store and calls this with the result. The TUI
-/// uses it to validate a rewind before deleting anything: the history it passes
-/// is the one the send will leave behind. Nothing else may bypass the store.
+/// `assemble_request` reads the store and calls this; the TUI uses it to validate a
+/// rewind before deleting anything, passing the history the send will leave behind.
 pub(crate) fn assemble_request_from_messages(
     config: &Config,
     chat: &Chat,
@@ -102,8 +83,7 @@ pub(crate) fn assemble_request_from_messages(
         turns.push(draft_turn(draft));
     }
 
-    // Check before building so a param can never silently replace a field that
-    // holds the model, history or streaming switch.
+    // Check before building so a param cannot silently replace model, history or streaming.
     for key in adapter.reserved_body_keys() {
         if chat.params.contains_key(*key) {
             return Err(SendBlocked::ReservedKey {
@@ -131,8 +111,6 @@ pub(crate) fn assemble_request_from_messages(
     })
 }
 
-/// Read the chat's prompt file, if it has one.
-///
 /// A whitespace-only file means no system field; an unreadable file blocks the
 /// send rather than silently dropping the prompt.
 fn read_system_prompt(chat: &Chat) -> Result<Option<String>, SendBlocked> {
@@ -162,10 +140,8 @@ fn turns_for(chat: &Chat, messages: &[Message]) -> Vec<Turn> {
     turns
 }
 
-/// One stored message as a neutral turn.
-///
-/// Native content is replayed only when the message came from this chat's
-/// provider and model and the user has not edited it.
+/// Native content is replayed only when it came from this chat's provider and model
+/// and the user has not edited it.
 fn turn_for(chat: &Chat, message: &Message) -> Turn {
     let role = match message.role {
         storage::Role::User => providers::Role::User,
@@ -190,7 +166,6 @@ fn turn_for(chat: &Chat, message: &Message) -> Turn {
     }
 }
 
-/// The image parts of a stored message.
 fn images_for(attachments: &[storage::MessageAttachment]) -> Vec<Part> {
     attachments
         .iter()
@@ -201,7 +176,6 @@ fn images_for(attachments: &[storage::MessageAttachment]) -> Vec<Part> {
         .collect()
 }
 
-/// The draft as a final user turn.
 fn draft_turn(draft: &UserDraft) -> Turn {
     let mut parts = draft
         .images
@@ -219,14 +193,12 @@ fn draft_turn(draft: &UserDraft) -> Turn {
     }
 }
 
-/// Merge the chat's params over the adapter body.
 fn merge_params(body: &mut Value, params: &Map<String, Value>) {
     if let Value::Object(body) = body {
         merge_objects(body, params);
     }
 }
 
-/// Merge objects recursively; every other value replaces the old one.
 fn merge_objects(target: &mut Map<String, Value>, source: &Map<String, Value>) {
     for (key, value) in source {
         match (target.get_mut(key), value) {
@@ -240,7 +212,7 @@ fn merge_objects(target: &mut Map<String, Value>, source: &Map<String, Value>) {
     }
 }
 
-/// The headers in the order the preview shows them.
+/// In the order the preview shows them.
 fn request_headers(
     provider: &ProviderConfig,
     chat: &Chat,

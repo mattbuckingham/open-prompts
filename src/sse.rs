@@ -1,26 +1,14 @@
-//! A line-based Server-Sent Events parser.
-//!
-//! The parser only splits frames into `event:` and `data:` fields. It must not
-//! interpret provider-specific JSON; the provider accumulators do that.
-//!
-//! Bytes are fed as they arrive, so a line or a `\r\n` split across network
-//! chunks is still one line, and a split multibyte character is buffered with
-//! its line. Decoding is lossy per line: invalid UTF-8 inside a line becomes the
-//! replacement character instead of stopping the stream.
+//! A line-based Server-Sent Events parser splitting frames into `event:` and `data:` fields.
+//! Never interprets provider JSON; bytes are fed as chunks arrive, so split lines and
+//! multibyte characters are buffered, with lossy UTF-8 per line.
 
 use thiserror::Error;
 
-/// The largest buffer the parser holds before giving up.
-///
-/// A provider that streams megabytes without a line terminator is broken; the
-/// cap keeps a bad stream from consuming all memory. It bounds the buffered
-/// bytes, so a held-back `\r` counts too.
+/// Caps memory against a broken stream; a held-back `\r` counts toward the buffer.
 pub const MAX_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 
-/// Why a stream could not be parsed.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SseError {
-    /// No line terminator arrived before the buffer limit.
     #[error("an SSE line exceeded {limit} bytes")]
     BufferLimit {
         /// The limit that was exceeded.
@@ -28,59 +16,45 @@ pub enum SseError {
     },
 }
 
-/// One complete Server-Sent Events frame, dispatched by a blank line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SseEvent {
-    /// The `event:` field as sent; `None` means the SSE default, `message`.
+    /// `None` means the SSE default, `message`.
     pub event: Option<String>,
-    /// Every `data:` line joined with `\n`, with no trailing newline.
+    /// Every `data:` line joined with `\n`, no trailing newline.
     pub data: String,
-    /// The `id:` field sent with this frame, if any.
     pub id: Option<String>,
 }
 
 impl SseEvent {
-    /// The event type, applying the SSE default of `message`.
     pub fn event_type(&self) -> &str {
         self.event.as_deref().unwrap_or("message")
     }
 
-    /// Whether this frame is OpenAI's `data: [DONE]` terminator.
-    ///
-    /// The parser reports it as an ordinary event; stopping is the caller's
-    /// decision.
+    /// True for OpenAI's `data: [DONE]`; the parser reports it like any event,
+    /// and the caller decides to stop.
     pub fn is_done(&self) -> bool {
         self.data.trim() == "[DONE]"
     }
 }
 
-/// An incremental SSE parser: feed bytes, collect complete frames.
 #[derive(Debug, Default)]
 pub struct SseParser {
-    /// Bytes received but not yet a complete line.
     pending: Vec<u8>,
-    /// The `event:` field of the frame being built.
     event: Option<String>,
-    /// The `data:` fields of the frame being built.
     data: Vec<String>,
-    /// The `id:` field of the frame being built.
     id: Option<String>,
-    /// Whether any line has been handled yet, so a leading BOM is stripped once.
+    /// Whether a line has been handled yet, so a leading BOM is stripped once.
     started: bool,
 }
 
 impl SseParser {
-    /// A parser with no buffered bytes.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Feed a network chunk and return the frames it completed.
-    ///
-    /// Events completed earlier keep their order, and several events in one
-    /// chunk come back together. A line longer than [`MAX_BUFFER_BYTES`] is
-    /// refused and the parser resets, so a broken stream cannot exhaust memory.
-    /// On that error the buffered bytes and any in-progress frame are discarded.
+    /// Events keep their order, and several completed by one chunk come back together.
+    /// A line past [`MAX_BUFFER_BYTES`] returns an error and resets the parser, discarding
+    /// buffered bytes and any in-progress frame.
     pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<SseEvent>, SseError> {
         // Refuse before buffering, so one huge chunk cannot allocate past the
         // cap. Network chunks are far below this size, so a chunk this large is
@@ -105,11 +79,8 @@ impl SseParser {
         Ok(events)
     }
 
-    /// Flush the final line and any event that had no closing blank line.
-    ///
-    /// A final `\r` is treated as that line's terminator. The provider should
-    /// end the stream with a blank line; this keeps a truncated response from
-    /// silently dropping a complete frame.
+    /// Flushes the final line and any event without a closing blank line; a final
+    /// `\r` counts as its terminator, so a truncated response keeps a complete frame.
     pub fn finish(&mut self) -> Vec<SseEvent> {
         let mut events = Vec::new();
 
@@ -126,7 +97,6 @@ impl SseParser {
         events
     }
 
-    /// Apply one complete line (without its terminator) to the frame state.
     fn handle_line(&mut self, line: &str, events: &mut Vec<SseEvent>) {
         // A stream may start with a BOM; the spec says to ignore it.
         let line = if self.started {
@@ -160,18 +130,14 @@ impl SseParser {
         }
     }
 
-    /// Drop the frame being built without emitting it.
     fn clear_frame(&mut self) {
         self.event = None;
         self.data.clear();
         self.id = None;
     }
 
-    /// Emit the frame being built, unless its data buffer is empty.
-    ///
-    /// The SSE spec dispatches no event for a frame whose whole data is empty
-    /// (a keep-alive or a single empty `data:` line), and resets the event
-    /// type either way.
+    /// The SSE spec dispatches no event for a frame whose data is empty (a keep-alive
+    /// or a single empty `data:` line), and resets the event type either way.
     fn dispatch(&mut self, events: &mut Vec<SseEvent>) {
         let data = self.data.join("\n");
         // `take` clears the event type and id, which is what the SSE spec does
@@ -185,10 +151,8 @@ impl SseParser {
     }
 }
 
-/// Find the next line terminator (`\n`, `\r` or `\r\n`).
-///
-/// A trailing `\r` is held back: the next chunk may start with `\n`, and the
-/// pair must count as one terminator.
+/// Finds the next line terminator (`\n`, `\r` or `\r\n`). A trailing `\r` is held
+/// back because the next chunk may start with `\n`; the pair is one terminator.
 fn next_line_end(bytes: &[u8]) -> Option<(usize, usize)> {
     for (index, byte) in bytes.iter().enumerate() {
         match byte {
@@ -428,7 +392,6 @@ mod tests {
                 limit: MAX_BUFFER_BYTES
             })
         );
-        // The parser recovers for the next stream.
         assert_eq!(feed_ok(&mut parser, b"data: ok\n\n").len(), 1);
     }
 

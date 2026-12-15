@@ -116,8 +116,7 @@ fn to_log_json_keeps_the_preview_shape_and_placeholders() {
 
 #[test]
 fn masked_keeps_the_body_exactly() {
-    // The preview must equal what is sent, so a credential the user typed
-    // into a param stays visible here; the doc comment says so.
+    // The preview must equal what is sent, so a credential in a param stays visible.
     let body = json!({"token": "visible-by-design"});
     let wire = request_with(&[("authorization", "secret-1234567890")], body.clone());
     assert_eq!(wire.masked().body, body);
@@ -150,7 +149,6 @@ fn body_expansion_replaces_placeholders_everywhere() -> Result<(), Box<dyn std::
         content[1]["data"],
         format!("data:image/png;base64,{}", STANDARD.encode(b"image bytes"))
     );
-    // The request itself still holds the placeholder.
     assert!(wire.body.to_string().contains(ATTACHMENT_PREFIX));
     Ok(())
 }

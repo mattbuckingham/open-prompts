@@ -1,7 +1,5 @@
 //! TOML parsing and merging of a user config file over the built-in defaults.
-//!
-//! Every unknown field is rejected and every value is checked, so a typo fails
-//! loudly. This module must not write files or perform HTTP.
+//! Every unknown field is rejected and every value checked; no file writes or HTTP.
 
 use std::path::{Path, PathBuf};
 
@@ -14,11 +12,8 @@ use super::providers::blank_provider;
 use super::{Config, ConfigError, ProviderConfig, ProviderType, Settings};
 
 impl Config {
-    /// Merge a TOML document over the built-in defaults.
-    ///
-    /// Built-in providers keep every field the document omits; providers the
-    /// document adds need `type` and `base_url`. `default_params` and `headers`
-    /// merge one level deep; every other field replaces its default.
+    /// Built-in providers keep omitted fields; new ones need `type` and `base_url`.
+    /// `default_params` and `headers` merge one level deep; other fields replace defaults.
     pub fn from_toml(text: &str, config_dir: &Path) -> Result<Config, ConfigError> {
         let document = text.parse::<toml::Table>().map_err(ConfigError::Toml)?;
         let mut config = Config::with_defaults(config_dir);
@@ -50,8 +45,7 @@ impl Config {
 
         let target = Target::parse(&config.settings.default_target)
             .map_err(ConfigError::InvalidDefaultTarget)?;
-        // A disabled provider still exists here; whether it is offered is the
-        // picker's concern.
+        // A disabled provider still exists here; the picker decides whether to offer it.
         if !config.providers.contains_key(&target.provider) {
             return Err(ConfigError::UnknownDefaultProvider {
                 provider: target.provider,
@@ -62,7 +56,6 @@ impl Config {
     }
 }
 
-/// Merge one `[providers.<name>]` table over its built-in default.
 fn provider_from(
     name: &str,
     fields: &toml::Table,
@@ -105,8 +98,7 @@ fn provider_from(
             }
             "local" => provider.local = bool_field(&context, field, value)?,
             "enabled" => provider.enabled = bool_field(&context, field, value)?,
-            // Reject unknown fields: `defualt_model` should be an error, not a
-            // setting that silently changes nothing.
+            // A typo such as `defualt_model` should be an error, not silently ignored.
             other => return Err(unknown_field(&context, other)),
         }
     }
@@ -115,8 +107,6 @@ fn provider_from(
     Ok(provider)
 }
 
-/// Reject a provider with no adapter, endpoint or applicable role, and fill the
-/// OpenAI role default.
 fn finish_provider(
     name: &str,
     provider: &mut ProviderConfig,
@@ -159,9 +149,7 @@ fn finish_provider(
     Ok(())
 }
 
-/// Whether the base URL points at the OpenAI API host itself.
-///
-/// A prefix check would also match lookalike hosts such as
+/// Compares the exact host: a prefix check would match lookalike hosts such as
 /// `api.openai.com.example`, which speak a different API.
 fn is_openai_cloud(base_url: &str) -> bool {
     match Url::parse(base_url) {
@@ -173,8 +161,6 @@ fn is_openai_cloud(base_url: &str) -> bool {
     }
 }
 
-/// Whether `base_url` is an absolute http(s) URL with a host and no credentials.
-///
 /// Keys belong in `api_key`; a credential embedded in the URL would be sent to
 /// every proxy that logs it, so it is rejected rather than silently accepted.
 fn valid_base_url(base_url: &str) -> bool {
@@ -189,8 +175,7 @@ fn valid_base_url(base_url: &str) -> bool {
     }
 }
 
-/// Merge the `[settings]` table over the defaults. Paths are taken literally;
-/// the app does not expand `~` or environment variables.
+/// Paths are taken literally; the app does not expand `~` or environment variables.
 fn settings_with(defaults: &Settings, table: &toml::Table) -> Result<Settings, ConfigError> {
     let context = "settings";
     let mut settings = defaults.clone();
@@ -223,7 +208,6 @@ fn settings_with(defaults: &Settings, table: &toml::Table) -> Result<Settings, C
     Ok(settings)
 }
 
-/// Build the error for a field with the wrong TOML type.
 fn invalid(context: &str, field: &str, problem: &str) -> ConfigError {
     ConfigError::InvalidField {
         context: format!("{context}, field `{field}`"),
@@ -231,7 +215,6 @@ fn invalid(context: &str, field: &str, problem: &str) -> ConfigError {
     }
 }
 
-/// Build the error for a field the app does not know.
 fn unknown_field(context: &str, field: &str) -> ConfigError {
     ConfigError::InvalidField {
         context: context.to_string(),
@@ -290,7 +273,6 @@ fn models_field(
     Ok(models)
 }
 
-/// Merge `default_params` one level deep: user keys replace defaults, the rest remain.
 fn merge_params(
     provider: &mut ProviderConfig,
     context: &str,
@@ -311,7 +293,6 @@ fn merge_params(
     Ok(())
 }
 
-/// Merge `headers` one level deep: user keys replace defaults, the rest remain.
 fn merge_headers(
     provider: &mut ProviderConfig,
     context: &str,
@@ -330,7 +311,7 @@ fn merge_headers(
     Ok(())
 }
 
-/// Convert a TOML value to JSON. TOML dates have no JSON form, so they fail.
+/// TOML dates have no JSON form, so they fail.
 fn toml_to_json(value: &toml::Value) -> Option<Value> {
     match value {
         toml::Value::String(text) => Some(Value::String(text.clone())),

@@ -1,8 +1,5 @@
-//! Command-line surface tests.
-//!
-//! These run the compiled binary, so they cover the clap wiring that unit
-//! tests inside the crate cannot reach. HTTP is answered by wiremock; no test
-//! needs a real provider or API key.
+//! Command-line surface tests: run the compiled binary for clap wiring that unit
+//! tests cannot reach. HTTP is answered by wiremock; no test needs a real key.
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -16,7 +13,6 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 /// A key no test's output may print.
 const SECRET: &str = "sk-test-secret-0123456789";
 
-/// An isolated set of XDG directories and a config file.
 struct TestEnv {
     directory: TempDir,
     config_dir: PathBuf,
@@ -41,7 +37,6 @@ impl TestEnv {
         }
     }
 
-    /// Point the built-in Anthropic provider at `server` with a test key.
     fn point_at(&self, server: &MockServer) {
         let config = format!(
             "[providers.anthropic]\nbase_url = \"{}\"\napi_key = \"{SECRET}\"\n",
@@ -50,7 +45,6 @@ impl TestEnv {
         self.write_config(&config);
     }
 
-    /// Write the config file and keep the key, for tests with no server.
     fn write_config(&self, config: &str) {
         std::fs::write(&self.config_file, config)
             .unwrap_or_else(|error| panic!("failed to write the config: {error}"));
@@ -73,7 +67,6 @@ impl TestEnv {
     }
 }
 
-/// Run the binary and require success, returning stdout.
 fn stdout_of(command: &mut Command) -> String {
     let output = command
         .output()
@@ -86,7 +79,6 @@ fn stdout_of(command: &mut Command) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// A mock server that answers one chat request with the text fixture.
 async fn text_server() -> MockServer {
     let fixture = include_str!("fixtures/sse/anthropic_text.txt");
     let server = MockServer::start().await;

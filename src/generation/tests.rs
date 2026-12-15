@@ -17,7 +17,6 @@ use crate::providers::{Finished, StreamEvent, Usage};
 use crate::storage::{Chat, ChatId, ExchangeId, MessageStatus, NewExchange, Outcome, Role, Store};
 use crate::test_support::{accumulator_for, chat_for, config_for};
 
-/// Build a generation task for one chat and open its exchange row.
 fn task_for(
     config: &Config,
     store: &mut Store,
@@ -44,7 +43,6 @@ fn task_for(
     })
 }
 
-/// Wait for the next finished send, ignoring stream events.
 async fn next_finished(
     receiver: &mut mpsc::UnboundedReceiver<AppEvent>,
 ) -> Result<(ChatId, ExchangeId, SendOutcome), Box<dyn Error>> {
@@ -64,7 +62,6 @@ async fn next_finished(
     }
 }
 
-/// A mock server that sends one SSE fixture after a delay.
 async fn delayed_sse_server(fixture: &'static str, delay: Duration) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -79,7 +76,6 @@ async fn delayed_sse_server(fixture: &'static str, delay: Duration) -> MockServe
     server
 }
 
-/// A stored chat on the Anthropic provider.
 fn anthropic_chat(store: &mut Store) -> Chat {
     chat_for(store, "anthropic", "claude-opus-5-5")
 }
@@ -305,7 +301,6 @@ async fn an_http_error_is_saved_with_the_provider_body() -> Result<(), Box<dyn E
     Ok(())
 }
 
-/// A registry entry with its own cancellation token.
 fn generation(chat_id: ChatId) -> Generation {
     Generation {
         chat_id,

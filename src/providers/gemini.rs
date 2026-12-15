@@ -1,6 +1,5 @@
 //! Google Gemini API adapter.
-//!
-//! Builds request JSON and accumulates SSE events. No I/O.
+//! Builds request JSON and accumulates SSE events; no I/O.
 
 use serde_json::{Map, Value, json};
 
@@ -13,22 +12,15 @@ use super::{
     join_url,
 };
 
-/// Path appended to the provider's base URL.
 const MODELS_PATH: &str = "v1beta/models";
-/// Models endpoint, including the page size from docs/PROVIDERS.md.
+/// Includes the page size from docs/PROVIDERS.md.
 const MODELS_LIST_PATH: &str = "v1beta/models?pageSize=1000";
-/// Query that makes `streamGenerateContent` answer with SSE.
 const STREAM_QUERY: &str = "alt=sse";
-/// Body fields the adapter owns; chat params may not replace them, including
-/// fields this adapter may omit (such as `systemInstruction` when there is no
-/// prompt).
-///
-/// The model and streaming are in the URL, so the body has no `model` or
-/// `stream` key. Everything else (`generationConfig`, `safetySettings`, …) is
-/// a chat param.
+/// Body fields the adapter owns, including fields it may omit. The model and
+/// streaming live in the URL, so the body has no `model` or `stream` key;
+/// everything else (`generationConfig`, `safetySettings`, …) is a chat param.
 const RESERVED_BODY_KEYS: &[&str] = &["contents", "systemInstruction"];
 
-/// The Google Gemini API adapter.
 #[derive(Debug, Clone, Copy)]
 pub struct GeminiAdapter;
 
@@ -53,9 +45,7 @@ impl Adapter for GeminiAdapter {
 
         BuiltRequest {
             url: stream_url(&provider.base_url, &input.model),
-            // content-type, accept, user-agent, the provider's configured
-            // headers and this auth header are added by the engine, in the
-            // order the request preview shows.
+            // The engine adds common, provider and auth headers in preview order.
             headers: Vec::new(),
             body: Value::Object(body),
         }
@@ -86,15 +76,14 @@ impl Adapter for GeminiAdapter {
     }
 }
 
-/// The streaming endpoint for one model, with the key left to the header.
 fn stream_url(base_url: &str, model: &str) -> String {
     let models_url = join_url(base_url, MODELS_PATH);
     format!("{models_url}/{model}:streamGenerateContent?{STREAM_QUERY}")
 }
 
-/// One `Content` object. Native parts are replayed exactly as stored, and only
-/// for an assistant turn: a user turn is always built from its parts, so a
-/// `$attachment:` placeholder can never enter replayed history.
+/// Native parts are replayed exactly as stored, and only for an assistant turn:
+/// a user turn is built from its parts, so a `$attachment:` placeholder can never
+/// enter replayed history.
 fn content_for(turn: &Turn) -> Value {
     let parts = match (&turn.native, turn.role) {
         (Some(native), Role::Assistant) => native.clone(),
@@ -103,7 +92,6 @@ fn content_for(turn: &Turn) -> Value {
     json!({"role": role_name(turn.role), "parts": parts})
 }
 
-/// The Gemini role name for a neutral role.
 fn role_name(role: Role) -> &'static str {
     match role {
         Role::User => "user",
@@ -111,9 +99,8 @@ fn role_name(role: Role) -> &'static str {
     }
 }
 
-/// Image parts first, then text parts, whatever order the parts are in.
-///
-/// An empty text part adds no part, so an image-only message stays valid.
+/// Image parts first, then text parts, whatever order the parts are in; an empty
+/// text part adds no part, so an image-only message stays valid.
 fn parts_for(parts: &[Part]) -> Vec<Value> {
     let mut built = Vec::with_capacity(parts.len());
     for part in parts {
@@ -131,7 +118,7 @@ fn parts_for(parts: &[Part]) -> Vec<Value> {
     built
 }
 
-/// An inline image part; the placeholder is expanded by `WireRequest` on send.
+/// The placeholder is expanded by `WireRequest` on send.
 fn image_part(sha256: &str, mime: &str) -> Value {
     json!({
         "inlineData": {
@@ -141,7 +128,6 @@ fn image_part(sha256: &str, mime: &str) -> Value {
     })
 }
 
-/// Whether one models response entry can generate content.
 fn supports_generate_content(item: &Value) -> bool {
     item.get("supportedGenerationMethods")
         .and_then(Value::as_array)
@@ -158,23 +144,17 @@ fn strip_models_prefix(name: &str) -> String {
     name.strip_prefix("models/").unwrap_or(name).to_string()
 }
 
-/// Rebuilds the streamed parts list so the reply can be replayed verbatim.
-///
-/// Gemini 3+ models tie reasoning to the conversation with `thoughtSignature`,
-/// so the merged parts must keep signatures and any field this adapter does not
-/// understand. Each SSE frame is a full `GenerateContentResponse` chunk whose
-/// parts are pieces of the reply.
+/// Gemini 3+ models tie reasoning to the conversation with `thoughtSignature`, so
+/// merged parts must keep signatures and any field this adapter does not understand.
+/// Each SSE frame is a full `GenerateContentResponse` chunk whose parts are pieces
+/// of the reply.
 #[derive(Debug, Default)]
 pub struct GeminiAccumulator {
     /// Merged parts in the order they arrived; this becomes `native`.
     parts: Vec<Value>,
-    /// Visible text received so far.
     text: String,
-    /// Thinking text received so far.
     thinking: String,
-    /// Prompt tokens reported so far.
     input_tokens: Option<u64>,
-    /// Reply tokens reported so far.
     output_tokens: Option<u64>,
     /// The usage last reported, so an unchanged count is not repeated.
     reported_usage: Usage,
@@ -185,7 +165,6 @@ pub struct GeminiAccumulator {
 }
 
 impl GeminiAccumulator {
-    /// Feed one complete SSE frame and return what it produced.
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
         // A frame that is not JSON stays in the raw log; there is nothing to
         // accumulate.
@@ -222,7 +201,6 @@ impl GeminiAccumulator {
         events
     }
 
-    /// Finish the stream and return everything accumulated.
     pub fn finish(self) -> Finished {
         let native = if self.parts.is_empty() {
             None
@@ -241,8 +219,6 @@ impl GeminiAccumulator {
         }
     }
 
-    /// Keep a text part (merged with its predecessor where possible) or an
-    /// unknown part whole, and report the text it holds.
     fn add_part(&mut self, part: &Value, events: &mut Vec<StreamEvent>) {
         let Some(text) = part.get("text").and_then(Value::as_str) else {
             // Function calls and other kinds the app does not display are kept
@@ -277,7 +253,6 @@ impl GeminiAccumulator {
         self.parts.push(part.clone());
     }
 
-    /// Record the cumulative token counts and report a change.
     fn report_usage(&mut self, data: &Value, events: &mut Vec<StreamEvent>) {
         let Some(metadata) = data.get("usageMetadata") else {
             return;
@@ -309,7 +284,6 @@ impl GeminiAccumulator {
         }
     }
 
-    /// Record the first finish reason and report it once.
     fn report_stop(&mut self, data: &Value, events: &mut Vec<StreamEvent>) {
         let Some(reason) = data
             .pointer("/candidates/0/finishReason")
@@ -329,8 +303,6 @@ impl GeminiAccumulator {
     }
 }
 
-/// Whether `incoming` may be appended to `previous` without losing anything.
-///
 /// Both must be text of the same kind, the earlier one must not already carry a
 /// signature (appending would change the text it covers), and the incoming part
 /// must hold no field besides the text it adds.

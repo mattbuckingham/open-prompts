@@ -1028,7 +1028,7 @@ and the "+ New chat" labels; check file names against `main` first.
 
 ## Comment cleanup
 
-### [ ] T34a. Cut comments that restate the code, outside the TUI (comments only)
+### [x] T34a. Cut comments that restate the code, outside the TUI (comments only)
 The readability rules used to ask for a `///` doc comment on every public item, so almost
 everything has one: 622 of 663 non-test functions (94%), most struct fields and enum
 variants, about 2,100 `///` lines in `src/` against 17,500 lines of code. Most of them repeat
@@ -1105,3 +1105,4 @@ code, so recount before writing the PR's before/after numbers.
 - T33 — 2026-12-15 — PR #57 — Gruvbox Dark, Catppuccin Mocha and Solarized Light themes: palette per theme, Markdown and syntect colours, vendored theme files, unknown-theme status and help theme note.
 - T35 — 2026-12-15 — PR #58 — Aligned `providers` table with API labels, key-source statuses and missing-key hints; shared wording in `models`; key-source helper in config.
 - T37 — 2026-12-15 — PR #59 — Scroll arrows move through tall selected messages before stepping; PgUp/PgDn work from the prompt; Alt+Up/Down and Up in an empty prompt select messages; updated key labels and footer hints.
+- T34a — 2026-12-15 — PR #60 — Cut restating comments and trimmed module docs outside the TUI (comment lines 1336 → 559); no code or snapshot changes.
