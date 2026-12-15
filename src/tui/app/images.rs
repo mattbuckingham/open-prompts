@@ -105,7 +105,7 @@ impl App {
     /// Open the path dialog for Ctrl+A.
     pub(super) fn open_attach_path(&mut self) -> Vec<Effect> {
         if self.view.conversation.is_none() {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         }
         self.screen = Some(Screen::AttachPath(Box::new(AttachPath::new())));

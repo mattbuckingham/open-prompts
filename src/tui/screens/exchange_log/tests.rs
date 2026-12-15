@@ -272,3 +272,116 @@ fn exchange_detail_snapshot_at_80x24() {
     log.show_detail(exchange());
     insta::assert_snapshot!("exchange_detail_80x24", render(&log, 80, 24));
 }
+
+#[test]
+fn every_listed_list_key_is_handled() {
+    for (label, _) in LIST_KEYS {
+        for event in crate::tui::screens::key_events_for_label(label) {
+            let mut log = ExchangeLog::new(
+                "Test chat",
+                vec![
+                    summary(1, Some(Outcome::Ok), Some(200)),
+                    summary(2, Some(Outcome::Error), Some(500)),
+                ],
+            );
+            let handled = match event.code {
+                KeyCode::Up | KeyCode::Char('k') => {
+                    log.selected = 1;
+                    log.handle_key(event);
+                    log.selected == 0
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    log.handle_key(event);
+                    log.selected == 1
+                }
+                KeyCode::Home => {
+                    log.selected = 1;
+                    log.handle_key(event);
+                    log.selected == 0
+                }
+                KeyCode::End => {
+                    log.handle_key(event);
+                    log.selected == 1
+                }
+                KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
+                    log.handle_key(event).is_some()
+                }
+                KeyCode::Esc => log.handle_key(event).is_some(),
+                _ => false,
+            };
+            assert!(handled, "{label}: {event:?}");
+        }
+    }
+}
+
+#[test]
+fn every_listed_detail_key_is_handled() {
+    for (label, _) in DETAIL_KEYS {
+        for event in crate::tui::screens::key_events_for_label(label) {
+            let mut log = ExchangeLog::new("Test chat", vec![]);
+            log.show_detail(exchange());
+            if let Some(detail) = log.detail.as_mut() {
+                detail.max_request_scroll.set(30);
+            }
+            let handled = match event.code {
+                KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') => {
+                    log.handle_key(event);
+                    log.detail.is_none()
+                }
+                KeyCode::Tab | KeyCode::BackTab => {
+                    log.handle_key(event);
+                    log.detail
+                        .as_ref()
+                        .is_some_and(|detail| detail.pane == Pane::Response)
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if let Some(detail) = log.detail.as_mut() {
+                        detail.request_scroll = 5;
+                    }
+                    log.handle_key(event);
+                    log.detail
+                        .as_ref()
+                        .is_some_and(|detail| detail.request_scroll == 4)
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    log.handle_key(event);
+                    log.detail
+                        .as_ref()
+                        .is_some_and(|detail| detail.request_scroll == 1)
+                }
+                KeyCode::PageUp => {
+                    if let Some(detail) = log.detail.as_mut() {
+                        detail.request_scroll = 20;
+                    }
+                    log.handle_key(event);
+                    log.detail
+                        .as_ref()
+                        .is_some_and(|detail| detail.request_scroll == 10)
+                }
+                KeyCode::PageDown => {
+                    log.handle_key(event);
+                    log.detail
+                        .as_ref()
+                        .is_some_and(|detail| detail.request_scroll == 10)
+                }
+                KeyCode::Home => {
+                    if let Some(detail) = log.detail.as_mut() {
+                        detail.request_scroll = 5;
+                    }
+                    log.handle_key(event);
+                    log.detail
+                        .as_ref()
+                        .is_some_and(|detail| detail.request_scroll == 0)
+                }
+                KeyCode::End => {
+                    log.handle_key(event);
+                    log.detail
+                        .as_ref()
+                        .is_some_and(|detail| detail.request_scroll == 30)
+                }
+                _ => false,
+            };
+            assert!(handled, "{label}: {event:?}");
+        }
+    }
+}

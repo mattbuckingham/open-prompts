@@ -8,14 +8,19 @@ use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
 
 use crate::storage::ChatSummary;
 
+use super::super::action::Action;
 use super::super::app::{App, Focus};
+use super::super::keymap;
 use super::super::theme::Theme;
 use super::focus_block;
 
 /// Draw the search box and the chats that fit at the current height.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = app.theme();
-    let block = Block::bordered().title(" Chats ").style(theme.base());
+    let block = Block::bordered()
+        .title(" Chats ")
+        .title_top(Line::from(Span::styled(" + New ", theme.accent())).right_aligned())
+        .style(theme.base());
     let block = if app.focus() == Focus::Sidebar {
         focus_block(block, theme)
     } else {
@@ -23,6 +28,13 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     };
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    let label_width = 7.min(area.width);
+    app.record_new_chat_rect(Rect {
+        x: area.x + area.width.saturating_sub(label_width),
+        y: area.y,
+        width: label_width,
+        height: 1,
+    });
     if inner.width == 0 || inner.height == 0 {
         return;
     }
@@ -65,12 +77,15 @@ fn search_line(app: &App, theme: Theme) -> Paragraph<'static> {
 /// Draw the chat rows, or the message that explains an empty list.
 fn draw_list(frame: &mut Frame, area: Rect, app: &App, theme: Theme) {
     if app.chats().is_empty() {
-        let message = if app.search().is_empty() {
-            "No chats yet"
+        if app.search().is_empty() {
+            let new = keymap::first_label(Action::NewChat);
+            frame.render_widget(
+                Paragraph::new(format!("No chats yet\n{new} to start one")).style(theme.muted()),
+                area,
+            );
         } else {
-            "No matches"
-        };
-        frame.render_widget(Paragraph::new(message).style(theme.muted()), area);
+            frame.render_widget(Paragraph::new("No matches").style(theme.muted()), area);
+        }
         return;
     }
 

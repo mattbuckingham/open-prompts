@@ -12,9 +12,13 @@ use ratatui::widgets::{Block, Paragraph};
 use crate::generation::Generation;
 use crate::storage::{Chat, Message, MessageId, MessageStatus, Role};
 
+use super::super::action::Action;
 use super::super::app::images::format_bytes;
+use super::super::app::keys::SIDEBAR_KEYS;
 use super::super::app::{App, Conversation, Focus, MessageSpan};
+use super::super::keymap;
 use super::super::markdown;
+use super::super::screens::key_label;
 use super::super::theme::Theme;
 use super::focus_block;
 
@@ -28,7 +32,8 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     };
     let inner = block.inner(area);
     let Some(conversation) = app.conversation() else {
-        frame.render_widget(Paragraph::new("No chat open").block(block), area);
+        frame.render_widget(block, area);
+        draw_empty(frame, inner, app);
         return;
     };
 
@@ -40,6 +45,43 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let paragraph = Paragraph::new(Text::from(lines)).block(block);
 
     frame.render_widget(paragraph.scroll((offset, 0)), area);
+}
+
+/// The empty conversation pane, naming the key that starts a chat.
+fn draw_empty(frame: &mut Frame, inner: Rect, app: &App) {
+    let theme = app.theme();
+    let new = keymap::first_label(Action::NewChat);
+    let new_label = format!("+ New chat ({new})");
+    let mut lines = vec![
+        Line::styled("No chat open.", theme.base()),
+        Line::styled(new_label.clone(), theme.accent()),
+    ];
+    if !app.sidebar_visible() {
+        let toggle = keymap::first_label(Action::ToggleSidebar);
+        lines.push(Line::styled(
+            format!("{toggle} shows the chat list"),
+            theme.muted(),
+        ));
+    } else if !app.chats().is_empty() {
+        let tab = keymap::first_label(Action::FocusNext);
+        let enter = key_label(SIDEBAR_KEYS, "open");
+        lines.push(Line::styled(
+            format!("or pick one from the chat list ({tab}, then {enter})"),
+            theme.muted(),
+        ));
+    }
+    let label_width = u16::try_from(Span::raw(new_label).width())
+        .unwrap_or(u16::MAX)
+        .min(inner.width);
+    if inner.height > 1 && label_width > 0 {
+        app.record_new_chat_rect(Rect {
+            x: inner.x,
+            y: inner.y + 1,
+            width: label_width,
+            height: 1,
+        });
+    }
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 /// Every display line, with where each message and each thinking summary sits.

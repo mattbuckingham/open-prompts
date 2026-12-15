@@ -122,7 +122,7 @@ impl App {
         // the chat that just opened.
         self.list.search_due = None;
         // A draft belongs to the chat that was open; never carry it across.
-        self.composer.reset();
+        self.composer.reset(true);
         self.select_chat_id(chat_id);
         self.status = None;
         self.needs_redraw = true;
@@ -327,6 +327,7 @@ impl App {
                     self.composer.edit = None;
                     self.composer.pending_rewind = None;
                     self.composer.clear_images();
+                    self.composer.set_placeholder(false);
                     self.clear_render_cache();
                     self.view.scroll_back = 0;
                 }

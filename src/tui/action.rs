@@ -1,9 +1,9 @@
 //! Every user command, used by both the keymap and the command palette.
 //!
 //! This module is the command catalogue: [`Action::all`] lists every command,
-//! and [`Action::title`], [`Action::keys`] and [`Action::section`] describe it
-//! for the palette and the help screen. Adding a variant requires adding it
-//! here, so every command stays reachable.
+//! and [`Action::title`] and [`Action::section`] describe it for the palette and
+//! the help screen; key labels come from the keymap. Adding a variant requires
+//! adding it here, so every command stays reachable.
 
 /// A user command, independent of the key or screen that produced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,52 +221,6 @@ impl Action {
         }
     }
 
-    /// The key label shown beside the title, or `—` for palette-only actions.
-    pub(crate) fn keys(self) -> &'static str {
-        match self {
-            Action::Quit => "Ctrl+Q",
-            Action::ToggleHelp => "F1",
-            Action::ShowPalette => "Ctrl+P",
-            Action::ToggleSidebar => "Ctrl+B",
-            Action::ToggleRawView => "Ctrl+R",
-            Action::FocusNext => "Tab",
-            Action::ScrollPageUp => "PgUp",
-            Action::ScrollPageDown => "PgDn",
-            Action::ScrollTop => "Home",
-            Action::ScrollBottom => "End",
-            Action::FocusSearch => "Ctrl+F",
-            Action::SelectPreviousMessage => "Alt/Ctrl+↑",
-            Action::SelectNextMessage => "Alt/Ctrl+↓",
-            Action::StepPreviousMessage => "↑",
-            Action::StepNextMessage => "↓",
-            Action::EditMessage => "e",
-            Action::RegenerateMessage => "r",
-            Action::DeleteMessage => "d",
-            Action::CopyMessage => "y",
-            Action::ToggleThinking => "t",
-            Action::OpenImage => "o",
-            Action::ShowMessageExchange => "l",
-            Action::ShowExchangeLog => "Ctrl+L",
-            Action::NewChat => "Ctrl+N",
-            Action::ChangeTarget => "Ctrl+O",
-            Action::RenameChat => "r",
-            Action::TogglePin => "p",
-            Action::DuplicateChat => "c",
-            Action::DeleteChat => "d",
-            Action::ExportChat => "x",
-            Action::Send => "Enter",
-            Action::AttachImage => "Ctrl+A",
-            Action::InsertNewline => "Shift+Enter",
-            Action::StopSend => "Esc",
-            Action::EditPrompt => "F4",
-            Action::PreviewRequest => "F5",
-            Action::EditParams => "Ctrl+T",
-            Action::EditPromptFile => "Ctrl+E",
-            Action::ChoosePromptFile => "—",
-            Action::ClearPromptFile => "—",
-        }
-    }
-
     /// The help section this command belongs to.
     pub(crate) fn section(self) -> HelpSection {
         match self {
@@ -327,10 +281,9 @@ mod tests {
     }
 
     #[test]
-    fn every_action_has_a_title_and_keys() {
+    fn every_action_has_a_title() {
         for action in Action::all() {
             assert!(!action.title().is_empty(), "{action:?} needs a title");
-            assert!(!action.keys().is_empty(), "{action:?} needs a key label");
         }
     }
 }

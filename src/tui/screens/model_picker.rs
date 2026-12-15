@@ -19,8 +19,8 @@ use ratatui::crossterm::event::{
 use crate::target::Target;
 
 use super::super::theme::{self, Theme};
-use super::WHEEL_ROWS;
 use super::text_input::centred_popup;
+use super::{WHEEL_ROWS, keys_hint};
 
 /// What the chosen target is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +39,15 @@ pub(crate) enum PickerEvent {
     /// A validated `provider:model`.
     Target(String),
 }
+
+/// The keys the model picker handles itself.
+pub(crate) const KEYS: &[(&str, &str)] = &[
+    ("type", "filter"),
+    ("Backspace", "delete"),
+    ("↑/↓", "select"),
+    ("Enter", "choose (or typed text)"),
+    ("Esc", "cancel"),
+];
 
 /// The picker's state: suggestions, live results, filter and selection.
 pub(crate) struct ModelPicker {
@@ -260,10 +269,7 @@ impl ModelPicker {
             rows[2],
         );
         frame.render_widget(
-            Paragraph::new(
-                " Enter choose · Esc cancel · type to filter (Enter uses unmatched text)",
-            )
-            .style(theme.muted()),
+            Paragraph::new(format!(" {}", keys_hint(KEYS))).style(theme.muted()),
             rows[3],
         );
     }
@@ -429,5 +435,44 @@ mod tests {
             picker.handle_key(key(KeyCode::Enter)),
             Some(PickerEvent::Target("anthropic:claude-opus-5-5".to_string()))
         );
+    }
+
+    #[test]
+    fn every_listed_key_is_handled() {
+        for (label, _) in KEYS {
+            for event in crate::tui::screens::key_events_for_label(label) {
+                let mut picker = ModelPicker::new(
+                    PickerPurpose::NewChat,
+                    configured(),
+                    vec![
+                        "anthropic:claude-opus-5-5".to_string(),
+                        "openai:gpt-6.2-sol".to_string(),
+                    ],
+                );
+                let handled = match event.code {
+                    KeyCode::Char(_) => {
+                        picker.handle_key(event);
+                        !picker.query.is_empty()
+                    }
+                    KeyCode::Backspace => {
+                        picker.query = "x".to_string();
+                        picker.handle_key(event);
+                        picker.query.is_empty()
+                    }
+                    KeyCode::Up => {
+                        picker.selected = 1;
+                        picker.handle_key(event);
+                        picker.selected == 0
+                    }
+                    KeyCode::Down => {
+                        picker.handle_key(event);
+                        picker.selected == 1
+                    }
+                    KeyCode::Enter | KeyCode::Esc => picker.handle_key(event).is_some(),
+                    _ => false,
+                };
+                assert!(handled, "{label}: {event:?}");
+            }
+        }
     }
 }

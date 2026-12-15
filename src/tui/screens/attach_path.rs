@@ -14,6 +14,7 @@ use ratatui::widgets::{Block, Paragraph};
 use ratatui_textarea::{CursorMove, Input, TextArea};
 
 use super::super::theme::{self, Theme};
+use super::keys_hint;
 
 /// What the user did in the path dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +24,14 @@ pub(crate) enum AttachPathEvent {
     /// Enter: try to attach this path.
     Submit(String),
 }
+
+/// The keys the attach-path dialog handles itself.
+pub(crate) const KEYS: &[(&str, &str)] = &[
+    ("type", "edit path"),
+    ("Tab", "complete"),
+    ("Enter", "attach"),
+    ("Esc", "cancel"),
+];
 
 /// A one-line path input with matching directory entries below it.
 pub(crate) struct AttachPath {
@@ -111,7 +120,7 @@ impl AttachPath {
 
         frame.render_widget(&self.input, rows[0]);
         frame.render_widget(
-            Paragraph::new(" Tab complete · Enter attach · Esc cancel").style(theme.muted()),
+            Paragraph::new(format!(" {}", keys_hint(KEYS))).style(theme.muted()),
             rows[1],
         );
         let list = self
@@ -456,5 +465,33 @@ mod tests {
             dialog.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
             Some(AttachPathEvent::Submit("/tmp/a.pn".to_string()))
         );
+    }
+
+    #[test]
+    fn every_listed_key_is_handled() {
+        for (label, _) in KEYS {
+            for event in crate::tui::screens::key_events_for_label(label) {
+                let mut dialog = AttachPath::new();
+                let handled = match event.code {
+                    KeyCode::Char(_) => {
+                        dialog.handle_key(event);
+                        dialog.text() == "a"
+                    }
+                    KeyCode::Tab => {
+                        let directory = tempdir().unwrap_or_else(|error| panic!("{error}"));
+                        fs::write(directory.path().join("photo.png"), b"x")
+                            .unwrap_or_else(|error| panic!("{error}"));
+                        let start = format!("{}/pho", directory.path().display());
+                        dialog.set_text(&start);
+                        dialog.handle_key(event);
+                        dialog.text().ends_with("photo.png")
+                    }
+                    KeyCode::Enter => dialog.handle_key(event).is_some(),
+                    KeyCode::Esc => dialog.handle_key(event).is_some(),
+                    _ => false,
+                };
+                assert!(handled, "{label}: {event:?}");
+            }
+        }
     }
 }

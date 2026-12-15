@@ -19,7 +19,16 @@ use crate::storage::Chat;
 use crate::wire::is_secret_header;
 
 use super::super::theme::{self, Theme};
-use super::WHEEL_LINES;
+use super::{WHEEL_LINES, keys_hint};
+
+/// The keys the params editor handles itself.
+pub(crate) const KEYS: &[(&str, &str)] = &[
+    ("type", "edit JSON"),
+    ("Ctrl+S", "save"),
+    ("Ctrl+P", "toggle preview"),
+    ("Esc", "cancel"),
+];
+
 use super::text_input::centred_popup;
 
 /// What the editor returns to the app after Ctrl+S.
@@ -131,10 +140,7 @@ impl ParamsEditor {
         let rows = Layout::vertical([Constraint::Min(3), Constraint::Length(2)]).split(inner);
         frame.render_widget(&self.textarea, rows[0]);
 
-        let hint = format!(
-            " Ctrl+S save · Esc cancel · Ctrl+P preview: {}",
-            self.preview_label()
-        );
+        let hint = format!(" {} · preview: {}", keys_hint(KEYS), self.preview_label());
         let feedback =
             Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(rows[1]);
         if let Some(error) = &self.error {
@@ -407,5 +413,31 @@ mod tests {
         assert_eq!(editor.preview(), Some(false));
         editor.handle_key(ctrl_p);
         assert_eq!(editor.preview(), None);
+    }
+
+    #[test]
+    fn every_listed_key_is_handled() {
+        for (label, _) in KEYS {
+            for event in crate::tui::screens::key_events_for_label(label) {
+                let mut editor = editor();
+                let before = editor.text();
+                let handled = match event.modifiers {
+                    KeyModifiers::CONTROL if event.code == KeyCode::Char('s') => {
+                        editor.handle_key(event).is_some()
+                    }
+                    KeyModifiers::CONTROL if event.code == KeyCode::Char('p') => {
+                        editor.handle_key(event);
+                        editor.preview().is_some()
+                    }
+                    KeyModifiers::CONTROL => false,
+                    _ if event.code == KeyCode::Esc => editor.handle_key(event).is_some(),
+                    _ => {
+                        editor.handle_key(event);
+                        editor.text() != before
+                    }
+                };
+                assert!(handled, "{label}: {event:?}");
+            }
+        }
     }
 }

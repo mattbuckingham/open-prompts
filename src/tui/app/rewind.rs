@@ -47,7 +47,7 @@ impl App {
             .as_ref()
             .map(|conversation| conversation.chat.clone())
         else {
-            self.set_status("No chat open".to_string());
+            self.set_status(super::no_chat_status());
             return Vec::new();
         };
         if self.generations.is_streaming(chat.id) {

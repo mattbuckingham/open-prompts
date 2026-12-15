@@ -3,7 +3,7 @@ source: src/tui/scenario/tests.rs
 expression: screen
 ---
 " Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
-"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
 "│> search…               ││▌ You                                                                                       │"
 "│   Test chat            ││message 0                                                                                   │"
 "│   claude-opus-5-5      ││                                                                                            │"
@@ -41,7 +41,7 @@ expression: screen
 "┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
 "│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
-" ↑/↓ scroll/select · Alt+↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit                       "
+" e edit · r regen · d delete · y copy · l log · Esc prompt · Ctrl+N new · Ctrl+P palette · F1 all keys                  "
 
 cursor: hidden
 focus: Conversation

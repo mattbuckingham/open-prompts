@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+"┌ Help · F1 or Esc closes · PgUp/PgDn scroll · copy: terminal must allow OSC 52 ───────────────────────────────────────┐"
+"│The footer shows the keys for where you are. Ctrl+P runs any command by name.                                         │"
+"│MODEL PICKER                                                Backspace  delete a character                             │"
+"│ type  filter                                               ↑/↓  move selection                                       │"
+"│ Backspace  delete                                          Enter  run the command                                    │"
+"│ ↑/↓  select                                                Esc  close                                                │"
+"│ Enter  choose (or typed text)                             REQUEST PREVIEW                                            │"
+"│ Esc  cancel                                                type  edit body                                           │"
+"│PARAMS EDITOR                                               Ctrl+S  send this body once                               │"
+"│ type  edit JSON                                            Ctrl+K  keep as params                                    │"
+"│ Ctrl+S  save                                               Ctrl+Y  copy as curl                                      │"
+"│ Ctrl+P  toggle preview                                     Esc  cancel                                               │"
+"│ Esc  cancel                                               EXCHANGE LOG LIST                                          │"
+"│EXCHANGE LOG DETAIL                                         ↑/↓/k/j  move                                             │"
+"│ Esc/←/h  back                                              Home/End  first/last                                      │"
+"│ Tab/Shift+Tab  pane                                        Enter/→/l  open detail                                    │"
+"│ ↑/↓/k/j  scroll                                            Esc  close                                                │"
+"│ PgUp/PgDn  page                                           TEXT INPUT                                                 │"
+"│ Home/End  ends                                             type  edit                                                │"
+"│ATTACH PATH                                                 ←/→ Home/End  move cursor                                 │"
+"│ type  edit path                                            Backspace/Delete  delete                                  │"
+"│ Tab  complete                                              Tab  complete path                                        │"
+"│ Enter  attach                                              Enter  save                                               │"
+"│ Esc  cancel                                                Esc  cancel                                               │"
+"│CONFIRM DIALOGS                                            KEY CLASHES                                                │"
+"│ Enter/y  confirm                                           Inside tmux press Ctrl+B twice (Ctrl+A twice in GNU       │"
+"│ n  second choice or cancel                                screen).                                                   │"
+"│ Esc  cancel                                                Some terminals keep F1 for their own help, so use ?       │"
+"│                                                           outside the prompt and search box.                         │"
+"│                                                            On macOS Ctrl+↑/↓ belong to Mission Control, and Windows  │"
+"│                                                           Terminal uses                                              │"
+"│                                                            Alt+arrows for split panes: use ↑ from an empty prompt.   │"
+"│                                                           Every command is                                           │"
+"│                                                            in the palette (Ctrl+P).                                  │"
+"│MOUSE                                                                                                                 │"
+"│ Click a pane to focus it; the wheel scrolls the pane or pop-up under it.                                             │"
+"│ Hold Shift (Option on macOS terminals) to select text with the terminal;                                             │"
+"│ mouse = false turns mouse capture off.                                                                               │"
+"│THEME dark · change with theme in [settings] in the config file                                                       │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+
+cursor: hidden
+focus: Sidebar
+status: none

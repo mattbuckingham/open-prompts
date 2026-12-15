@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+" Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
+"┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││You                                                                                         │"
+"│   Test chat            ││think first                                                                                 │"
+"│   claude-opus-5-5      ││                                                                                            │"
+"│                        ││▌ Assistant · anthropic:claude-opus-5-5                                                     │"
+"│                        ││Thinking · 1 line (collapsed)                                                               │"
+"│                        ││The answer is 4.                                                                            │"
+"│                        ││stop: end_turn · 30 in / 20 out                                                             │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" e edit · r regen · d delete · y copy · l log · t thinking · Esc prompt · Ctrl+N new · Ctrl+P palette · F1 all keys     "
+
+cursor: hidden
+focus: Conversation
+status: none

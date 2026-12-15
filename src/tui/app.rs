@@ -27,6 +27,7 @@ use crate::storage::{
 };
 
 use super::action::Action;
+use super::keymap;
 use super::screens::attach_path::AttachPath;
 use super::screens::confirm::Confirm;
 use super::screens::exchange_log::ExchangeLog;
@@ -43,7 +44,7 @@ pub(crate) mod export;
 mod history;
 pub(crate) mod images;
 mod input;
-mod keys;
+pub(crate) mod keys;
 mod mouse;
 mod params;
 mod preview;
@@ -118,7 +119,7 @@ impl Composer {
     /// An empty composer with a fresh prompt box.
     fn new() -> Composer {
         Composer {
-            prompt: new_prompt(),
+            prompt: new_prompt(&placeholder(false)),
             pending_images: Vec::new(),
             selected_image: 0,
             edit: None,
@@ -133,22 +134,27 @@ impl Composer {
     }
 
     /// Replace the prompt text and put the cursor at the end.
-    fn set_text(&mut self, text: &str) {
+    fn set_text(&mut self, text: &str, chat_open: bool) {
         let lines: Vec<String> = text.split('\n').map(str::to_string).collect();
         self.prompt = TextArea::new(lines);
         self.prompt.set_block(Block::bordered().title(" Prompt "));
-        self.prompt.set_placeholder_text(PLACEHOLDER);
+        self.prompt.set_placeholder_text(placeholder(chat_open));
         self.prompt
             .move_cursor(ratatui_textarea::CursorMove::Bottom);
         self.prompt.move_cursor(ratatui_textarea::CursorMove::End);
     }
 
     /// Drop the draft, the images and every edit or rewind marker.
-    fn reset(&mut self) {
-        self.prompt = new_prompt();
+    fn reset(&mut self, chat_open: bool) {
+        self.prompt = new_prompt(&placeholder(chat_open));
         self.clear_images();
         self.edit = None;
         self.pending_rewind = None;
+    }
+
+    /// Change the placeholder shown while the prompt is empty.
+    fn set_placeholder(&mut self, chat_open: bool) {
+        self.prompt.set_placeholder_text(placeholder(chat_open));
     }
 
     /// Drop every image chip.
@@ -467,6 +473,8 @@ pub(crate) struct App {
     help_scroll: u16,
     /// The furthest help can scroll, reported by its latest draw.
     help_max_scroll: Cell<u16>,
+    /// The rectangles of the "+ New" labels as the last draw placed them.
+    new_chat_rects: RefCell<Vec<Rect>>,
 }
 
 impl App {
@@ -499,6 +507,7 @@ impl App {
             screen_height: 24,
             help_scroll: 0,
             help_max_scroll: Cell::new(0),
+            new_chat_rects: RefCell::new(Vec::new()),
         };
         app.reload_chats();
         let mut notices = Vec::new();
@@ -765,8 +774,29 @@ impl App {
 
     /// Replace the prompt text and put the cursor at the end.
     pub(crate) fn set_prompt(&mut self, text: &str) {
-        self.composer.set_text(text);
+        let chat_open = self.view.conversation.is_some();
+        self.composer.set_text(text, chat_open);
         self.needs_redraw = true;
+    }
+
+    /// Forget the "+ New" label rectangles before a new frame is drawn.
+    pub(crate) fn clear_new_chat_rects(&self) {
+        self.new_chat_rects.borrow_mut().clear();
+    }
+
+    /// Record a "+ New" label's rectangle for mouse hit-testing.
+    pub(crate) fn record_new_chat_rect(&self, rect: Rect) {
+        if rect.width > 0 && rect.height > 0 {
+            self.new_chat_rects.borrow_mut().push(rect);
+        }
+    }
+
+    /// Whether `point` is inside one of the "+ New" labels.
+    pub(crate) fn new_chat_at(&self, point: ratatui::layout::Position) -> bool {
+        self.new_chat_rects
+            .borrow()
+            .iter()
+            .any(|rect| rect.contains(point))
     }
 
     /// The chat's running generation, if it has one.
@@ -800,12 +830,29 @@ impl App {
 mod tests;
 
 /// The prompt hint shown while the box is empty.
-const PLACEHOLDER: &str = "Type a message. Enter sends; Shift+Enter adds a line.";
+fn placeholder(chat_open: bool) -> String {
+    if chat_open {
+        "Type a message. Enter sends; Shift+Enter adds a line.".to_string()
+    } else {
+        format!(
+            "No chat open: press {} to start one.",
+            keymap::first_label(Action::NewChat)
+        )
+    }
+}
+
+/// The single status for an action that needs an open chat.
+pub(super) fn no_chat_status() -> String {
+    format!(
+        "No chat open: press {} to start one.",
+        keymap::first_label(Action::NewChat)
+    )
+}
 
 /// Build an empty prompt box.
-fn new_prompt() -> TextArea<'static> {
+fn new_prompt(placeholder: &str) -> TextArea<'static> {
     let mut prompt = TextArea::default();
     prompt.set_block(Block::bordered().title(" Prompt "));
-    prompt.set_placeholder_text(PLACEHOLDER);
+    prompt.set_placeholder_text(placeholder);
     prompt
 }

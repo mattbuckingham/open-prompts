@@ -13,7 +13,15 @@ use crate::storage::{ChatId, MessageId};
 
 use super::super::markdown::wrap_text;
 use super::super::theme::{self, Theme};
+use super::key_label;
 use super::text_input::centred_popup;
+
+/// The keys the confirmation dialog handles itself.
+pub(crate) const KEYS: &[(&str, &str)] = &[
+    ("Enter/y", "confirm"),
+    ("n", "second choice or cancel"),
+    ("Esc", "cancel"),
+];
 
 /// Which action the dialog asks about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,15 +192,19 @@ impl Confirm {
 
     /// Draw the dialog centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
+        let confirm = key_label(KEYS, "confirm");
+        let second = key_label(KEYS, "second choice or cancel");
+        let cancel = key_label(KEYS, "cancel");
         let hint = match (&self.alternate, self.keys) {
             (Some(alternate), Some([first, second])) => format!(
-                " {first} {} · {second} {} · Esc cancel",
+                " {first} {} · {second} {} · {cancel} cancel",
                 self.verb, alternate.verb
             ),
-            (Some(alternate), None) => {
-                format!(" y {} · n {} · Esc cancel", self.verb, alternate.verb)
-            }
-            (None, _) => format!(" Enter/y {} · Esc/n cancel", self.verb),
+            (Some(alternate), None) => format!(
+                " {confirm} {} · {second} {} · {cancel} cancel",
+                self.verb, alternate.verb
+            ),
+            (None, _) => format!(" {confirm} {} · {cancel}/{second} cancel", self.verb),
         };
         // Two border columns leave 68 for the message; the popup grows with it.
         let message = format!(" {}", self.message());
@@ -357,5 +369,28 @@ mod tests {
             panic!("failed to draw the dialog: {error}");
         }
         terminal.backend().to_string()
+    }
+
+    #[test]
+    fn every_listed_key_is_handled() {
+        for (label, _) in KEYS {
+            for event in crate::tui::screens::key_events_for_label(label) {
+                let confirm = Confirm::new(
+                    "Delete chat",
+                    "Delete?".to_string(),
+                    ConfirmKind::DeleteChat(7),
+                );
+                let handled = match event.code {
+                    KeyCode::Enter => confirm.handle_key(event) == Some(ConfirmEvent::Confirmed),
+                    KeyCode::Esc => confirm.handle_key(event) == Some(ConfirmEvent::Cancel),
+                    KeyCode::Char('y') => {
+                        confirm.handle_key(event) == Some(ConfirmEvent::Confirmed)
+                    }
+                    KeyCode::Char('n') => confirm.handle_key(event) == Some(ConfirmEvent::Cancel),
+                    _ => false,
+                };
+                assert!(handled, "{label}: {event:?}");
+            }
+        }
     }
 }

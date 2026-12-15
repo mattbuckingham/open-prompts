@@ -2,11 +2,12 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Paragraph, Wrap};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::theme::{self, Theme};
+use super::keys_hint;
 
 /// What the dialog's text will be used for after `Enter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,16 @@ pub(crate) enum TextEvent {
     /// Enter: apply the value.
     Submit(String),
 }
+
+/// The keys the text input dialog handles itself.
+pub(crate) const KEYS: &[(&str, &str)] = &[
+    ("type", "edit"),
+    ("←/→ Home/End", "move cursor"),
+    ("Backspace/Delete", "delete"),
+    ("Tab", "complete path"),
+    ("Enter", "save"),
+    ("Esc", "cancel"),
+];
 
 /// One editable line, with the cursor kept on a character boundary.
 pub(crate) struct TextInput {
@@ -112,13 +123,14 @@ impl TextInput {
 
     /// Draw the dialog centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
-        let popup = centred_popup(area, 60, 5);
+        let popup = centred_popup(area, 80, 6);
         let text = self.value.iter().collect::<String>();
         super::clear(frame, popup);
         theme::fill(frame, popup, theme);
         frame.render_widget(
-            Paragraph::new(format!(" {text}\n\n Enter save · Esc cancel"))
+            Paragraph::new(format!(" {text}\n\n {}", keys_hint(KEYS)))
                 .style(theme.base())
+                .wrap(Wrap { trim: false })
                 .block(
                     Block::bordered()
                         .title(format!(" {} ", self.title))
@@ -213,5 +225,51 @@ mod tests {
             input.handle_key(key(KeyCode::Enter)),
             Some(TextEvent::Submit("ab".to_string()))
         );
+    }
+
+    #[test]
+    fn every_listed_key_is_handled() {
+        for (label, _) in KEYS {
+            for event in crate::tui::screens::key_events_for_label(label) {
+                let mut input = TextInput::new("Test", "ab", TextPurpose::RenameChat);
+                let handled = match event.code {
+                    KeyCode::Char(_) => {
+                        input.handle_key(event);
+                        input.value.len() == 3
+                    }
+                    KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End => {
+                        if matches!(event.code, KeyCode::Right | KeyCode::End) {
+                            input.cursor = 0;
+                        }
+                        let before = input.cursor;
+                        input.handle_key(event);
+                        input.cursor != before
+                    }
+                    KeyCode::Backspace => {
+                        input.handle_key(event);
+                        input.value.len() == 1
+                    }
+                    KeyCode::Delete => {
+                        input.handle_key(key(KeyCode::Home));
+                        input.handle_key(event);
+                        input.value.len() == 1
+                    }
+                    KeyCode::Tab => {
+                        let directory =
+                            tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+                        std::fs::write(directory.path().join("system.md"), "x")
+                            .unwrap_or_else(|error| panic!("{error}"));
+                        let start = format!("{}/sys", directory.path().display());
+                        let mut path =
+                            TextInput::new("System prompt file", &start, TextPurpose::PromptFile);
+                        path.handle_key(event);
+                        path.value.len() > start.len()
+                    }
+                    KeyCode::Enter | KeyCode::Esc => input.handle_key(event).is_some(),
+                    _ => false,
+                };
+                assert!(handled, "{label}: {event:?}");
+            }
+        }
     }
 }
