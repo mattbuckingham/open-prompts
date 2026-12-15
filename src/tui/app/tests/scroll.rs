@@ -33,6 +33,47 @@ fn scrolling_clamps_to_the_content() {
 }
 
 #[test]
+fn arrows_step_through_a_message_that_fits_in_the_pane() {
+    use super::super::history::{ArrowMove, arrow_move};
+
+    let span = (10, 12);
+    assert_eq!(arrow_move(true, span, 8, 20, true), ArrowMove::Step);
+    assert_eq!(arrow_move(false, span, 8, 20, true), ArrowMove::Step);
+    // The first message cannot step up; the last cannot step down.
+    assert_eq!(arrow_move(true, span, 8, 20, false), ArrowMove::Stay);
+    assert_eq!(arrow_move(false, span, 8, 20, false), ArrowMove::Stay);
+}
+
+#[test]
+fn arrows_scroll_through_a_tall_message_then_step_past_it() {
+    use super::super::history::{ArrowMove, arrow_move};
+
+    let span = (10, 50);
+    assert_eq!(arrow_move(false, span, 10, 20, true), ArrowMove::Scroll(13));
+    assert_eq!(
+        arrow_move(false, span, 29, 20, true),
+        ArrowMove::Scroll(30),
+        "one row short of the last line"
+    );
+    assert_eq!(
+        arrow_move(false, span, 28, 20, true),
+        ArrowMove::Scroll(30),
+        "the last line lands on the bottom row"
+    );
+    assert_eq!(arrow_move(false, span, 30, 20, true), ArrowMove::Step);
+    assert_eq!(arrow_move(false, span, 30, 20, false), ArrowMove::Stay);
+
+    assert_eq!(arrow_move(true, span, 30, 20, true), ArrowMove::Scroll(27));
+    assert_eq!(
+        arrow_move(true, span, 11, 20, true),
+        ArrowMove::Scroll(10),
+        "the first line lands on the top row"
+    );
+    assert_eq!(arrow_move(true, span, 10, 20, true), ArrowMove::Step);
+    assert_eq!(arrow_move(true, span, 10, 20, false), ArrowMove::Stay);
+}
+
+#[test]
 fn the_prompt_box_grows_with_its_lines_up_to_a_third() {
     use super::super::{non_conversation_rows, prompt_box_height_for};
 

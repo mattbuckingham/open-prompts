@@ -57,12 +57,15 @@ impl App {
 
     /// Route one key press to the chat list or its search box.
     fn handle_sidebar_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
-            KeyCode::Up => {
+            KeyCode::Up if plain => {
                 self.move_selection(-1);
                 return Vec::new();
             }
-            KeyCode::Down => {
+            KeyCode::Down if plain => {
                 self.move_selection(1);
                 return Vec::new();
             }
@@ -87,6 +90,17 @@ impl App {
 
     /// Route one key press to the prompt box or a prompt command.
     fn handle_prompt_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT);
+        if plain
+            && key.code == KeyCode::Up
+            && self.composer.text().is_empty()
+            && self.view.conversation.is_some()
+        {
+            self.focus = Focus::Conversation;
+            return self.select_previous_message();
+        }
         match keymap::action_for_key(key, Focus::Prompt) {
             Some(action) => self.apply(action),
             None => {

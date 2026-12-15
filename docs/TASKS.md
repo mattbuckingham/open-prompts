@@ -871,7 +871,7 @@ change to what counts as configured (`ProviderConfig::is_configured`).
 
 ## Scrolling
 
-### [ ] T37. Reach the end of a long reply; arrows scroll through tall messages (F8, F10.14)
+### [x] T37. Reach the end of a long reply; arrows scroll through tall messages (F8, F10.14)
 **Bug (Bucky, 2026-12-15):** scrolling up works, but scrolling down stops at the top of the
 latest reply, so the end of a long reply can't be read. Cause: in the conversation, ↑/↓ don't
 scroll, they move the message selection (`keymap::scrolling_action` →
@@ -1104,3 +1104,4 @@ code, so recount before writing the PR's before/after numbers.
 - T32 — 2026-12-14 — PR #54 — `mouse` setting and capture modes, shared pane layout, click to focus/open/select, prompt click-to-cursor, wheel scrolling, pop-up row clicks, help Mouse note and scrolling.
 - T33 — 2026-12-15 — PR #57 — Gruvbox Dark, Catppuccin Mocha and Solarized Light themes: palette per theme, Markdown and syntect colours, vendored theme files, unknown-theme status and help theme note.
 - T35 — 2026-12-15 — PR #58 — Aligned `providers` table with API labels, key-source statuses and missing-key hints; shared wording in `models`; key-source helper in config.
+- T37 — 2026-12-15 — PR #59 — Scroll arrows move through tall selected messages before stepping; PgUp/PgDn work from the prompt; Alt+Up/Down and Up in an empty prompt select messages; updated key labels and footer hints.

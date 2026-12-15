@@ -34,6 +34,10 @@ pub(crate) enum Action {
     SelectPreviousMessage,
     /// Select the next (newer) message in the conversation.
     SelectNextMessage,
+    /// Move up from the selected message, scrolling through it when it is tall.
+    StepPreviousMessage,
+    /// Move down from the selected message, scrolling through it when it is tall.
+    StepNextMessage,
     /// Edit the selected message in the prompt.
     EditMessage,
     /// Regenerate from the selected assistant message.
@@ -136,6 +140,8 @@ const ALL: &[Action] = &[
     Action::FocusSearch,
     Action::SelectPreviousMessage,
     Action::SelectNextMessage,
+    Action::StepPreviousMessage,
+    Action::StepNextMessage,
     Action::EditMessage,
     Action::RegenerateMessage,
     Action::DeleteMessage,
@@ -185,6 +191,8 @@ impl Action {
             Action::FocusSearch => "Search chats",
             Action::SelectPreviousMessage => "Select previous message",
             Action::SelectNextMessage => "Select next message",
+            Action::StepPreviousMessage => "Previous message",
+            Action::StepNextMessage => "Next message",
             Action::EditMessage => "Edit message",
             Action::RegenerateMessage => "Regenerate reply",
             Action::DeleteMessage => "Delete message",
@@ -227,8 +235,10 @@ impl Action {
             Action::ScrollTop => "Home",
             Action::ScrollBottom => "End",
             Action::FocusSearch => "Ctrl+F",
-            Action::SelectPreviousMessage => "Ctrl+↑",
-            Action::SelectNextMessage => "Ctrl+↓",
+            Action::SelectPreviousMessage => "Alt/Ctrl+↑",
+            Action::SelectNextMessage => "Alt/Ctrl+↓",
+            Action::StepPreviousMessage => "↑",
+            Action::StepNextMessage => "↓",
             Action::EditMessage => "e",
             Action::RegenerateMessage => "r",
             Action::DeleteMessage => "d",
@@ -273,6 +283,8 @@ impl Action {
             | Action::FocusSearch => HelpSection::Navigation,
             Action::SelectPreviousMessage
             | Action::SelectNextMessage
+            | Action::StepPreviousMessage
+            | Action::StepNextMessage
             | Action::EditMessage
             | Action::RegenerateMessage
             | Action::DeleteMessage

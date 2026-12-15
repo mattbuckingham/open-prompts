@@ -41,7 +41,7 @@ expression: screen.clone()
 "┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
 "│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
-" ↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit                                               "
+" ↑/↓ scroll/select · Alt+↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit                       "
 
 cursor: hidden
 focus: Conversation

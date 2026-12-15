@@ -13,7 +13,7 @@ use crate::generation::Generation;
 use crate::storage::{Chat, Message, MessageId, MessageStatus, Role};
 
 use super::super::app::images::format_bytes;
-use super::super::app::{App, Conversation, Focus};
+use super::super::app::{App, Conversation, Focus, MessageSpan};
 use super::super::markdown;
 use super::super::theme::Theme;
 use super::focus_block;
@@ -32,32 +32,31 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
         return;
     };
 
-    let (lines, starts, thinking_starts) = conversation_lines(app, conversation, inner.width);
+    let (lines, spans, thinking_starts) = conversation_lines(app, conversation, inner.width);
     let max_back = max_scroll_back(lines.len(), inner.height);
     app.set_max_scroll_back(max_back);
-    app.set_message_starts(starts, thinking_starts, inner.height);
+    app.set_message_spans(spans, thinking_starts, inner.height);
     let offset = max_back.saturating_sub(app.scroll_back());
     let paragraph = Paragraph::new(Text::from(lines)).block(block);
 
     frame.render_widget(paragraph.scroll((offset, 0)), area);
 }
 
-/// Every display line, with where each message and each thinking summary starts.
+/// Every display line, with where each message and each thinking summary sits.
 type ConversationLines = (
     Vec<Line<'static>>,
-    Vec<(MessageId, usize)>,
+    Vec<MessageSpan>,
     Vec<(MessageId, usize)>,
 );
 
-/// Build every display line for the conversation, with the first line of each
-/// stored message and each thinking summary so a click can land on them.
+/// Build every display line for the conversation, with each message's span and
+/// each thinking summary's line so a click can land on them.
 fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> ConversationLines {
     let mut lines = Vec::new();
-    let mut starts = Vec::new();
+    let mut spans = Vec::new();
     let mut thinking_starts = Vec::new();
     for message in &conversation.messages {
         let start = lines.len();
-        starts.push((message.id, start));
         if message
             .thinking
             .as_deref()
@@ -66,6 +65,11 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Con
             thinking_starts.push((message.id, start + 1));
         }
         append_message(app, message, width, &mut lines);
+        spans.push(MessageSpan {
+            id: message.id,
+            start,
+            end: lines.len(),
+        });
         lines.push(Line::raw(""));
     }
     if let Some(generation) = app.live_reply(conversation.chat.id) {
@@ -74,7 +78,7 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Con
     while lines.last().is_some_and(|line| line.width() == 0) {
         lines.pop();
     }
-    (lines, starts, thinking_starts)
+    (lines, spans, thinking_starts)
 }
 
 /// Append one message's role line, thinking, content, images and status.

@@ -894,6 +894,229 @@ async fn the_wheel_scrolls_the_help_screen() {
     assert_eq!(scenario.app().help_scroll(), 0);
 }
 
+/// A Markdown list tall enough to fill more than one conversation pane.
+fn long_list(prefix: &str, count: usize, last: &str) -> String {
+    let mut items = (0..count)
+        .map(|index| format!("- {prefix} {index:03}"))
+        .collect::<Vec<_>>();
+    items.push(format!("- {last}"));
+    items.join("\n")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn down_arrows_reach_the_end_of_a_tall_last_reply() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    let reply = long_list("reply", 120, "last reply line");
+    scenario.app_mut().seed_conversation_for_test(
+        chat_id,
+        &[
+            crate::storage::NewMessage::user("question".to_string()),
+            crate::storage::NewMessage::assistant(
+                reply,
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            ),
+        ],
+    );
+    scenario.redraw();
+
+    scenario.keys("ctrl+up");
+    assert_eq!(
+        scenario.app().selected_message_id(),
+        conversation_messages(&scenario)
+            .last()
+            .map(|message| message.id)
+    );
+    for _ in 0..60 {
+        scenario.keys("down");
+    }
+
+    let screen = scenario.screen();
+    assert!(screen.contains("last reply line"), "screen:\n{screen}");
+    insta::assert_snapshot!("tall_last_reply_end", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn paging_from_the_prompt_scrolls_the_conversation_without_moving_focus() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    let reply = long_list("reply", 120, "last reply line");
+    scenario.app_mut().seed_conversation_for_test(
+        chat_id,
+        &[
+            crate::storage::NewMessage::user("question".to_string()),
+            crate::storage::NewMessage::assistant(
+                reply,
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            ),
+        ],
+    );
+    scenario.redraw();
+    scenario.keys("tab");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+
+    for _ in 0..20 {
+        scenario.keys("pgup");
+    }
+    let top = scenario.screen();
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    assert!(top.contains("reply 000"), "screen:\n{top}");
+
+    for _ in 0..20 {
+        scenario.keys("pgdn");
+    }
+    let bottom = scenario.screen();
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    assert!(bottom.contains("last reply line"), "screen:\n{bottom}");
+    insta::assert_snapshot!("paging_from_prompt", bottom);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn up_in_an_empty_prompt_selects_the_last_message() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    scenario
+        .app_mut()
+        .seed_messages_for_test(chat_id, &["first message", "second message"]);
+    scenario.redraw();
+    scenario.keys("tab");
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+
+    scenario.keys("up");
+
+    assert_eq!(scenario.app().focus(), Focus::Conversation);
+    assert_eq!(
+        scenario.app().selected_message_id(),
+        conversation_messages(&scenario)
+            .last()
+            .map(|message| message.id)
+    );
+    insta::assert_snapshot!("up_selects_last_message", scenario.screen());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn up_with_text_in_the_prompt_moves_the_cursor_instead() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    scenario
+        .app_mut()
+        .seed_messages_for_test(chat_id, &["first message", "second message"]);
+    scenario.redraw();
+    scenario.keys("tab");
+    scenario.type_text("prompt text");
+
+    scenario.keys("up");
+
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+    assert_eq!(scenario.app().selected_message_id(), None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn alt_down_from_the_prompt_selects_the_next_message() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    scenario.app_mut().seed_messages_for_test(
+        chat_id,
+        &["first message", "second message", "third message"],
+    );
+    scenario.redraw();
+    scenario.keys("tab");
+
+    scenario.keys("ctrl+up ctrl+up");
+    let second = conversation_messages(&scenario)[1].id;
+    assert_eq!(scenario.app().selected_message_id(), Some(second));
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+
+    scenario.keys("alt+down");
+    assert_eq!(
+        scenario.app().selected_message_id(),
+        conversation_messages(&scenario)
+            .last()
+            .map(|message| message.id)
+    );
+    assert_eq!(scenario.app().focus(), Focus::Prompt);
+
+    scenario.keys("alt+up");
+    assert_eq!(scenario.app().selected_message_id(), Some(second));
+    insta::assert_snapshot!("alt_selection_from_prompt", scenario.screen());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn alt_down_on_a_tall_message_selects_the_next_message_at_once() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    let middle = long_list("middle", 120, "middle end");
+    scenario.app_mut().seed_conversation_for_test(
+        chat_id,
+        &[
+            crate::storage::NewMessage::user("top message".to_string()),
+            crate::storage::NewMessage::assistant(
+                middle,
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            ),
+            crate::storage::NewMessage::user("bottom message".to_string()),
+        ],
+    );
+    scenario.redraw();
+
+    scenario.keys("ctrl+up alt+up");
+    let middle_id = conversation_messages(&scenario)[1].id;
+    assert_eq!(scenario.app().selected_message_id(), Some(middle_id));
+
+    scenario.keys("alt+down");
+    let bottom_id = conversation_messages(&scenario)[2].id;
+    assert_eq!(scenario.app().selected_message_id(), Some(bottom_id));
+    let screen = scenario.screen();
+    assert!(screen.contains("▌ You"), "screen:\n{screen}");
+    insta::assert_snapshot!("alt_down_selects_past_tall", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn up_scrolls_through_a_tall_middle_message_before_selecting_the_one_above() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    let middle = long_list("middle", 120, "middle end");
+    scenario.app_mut().seed_conversation_for_test(
+        chat_id,
+        &[
+            crate::storage::NewMessage::user("top message".to_string()),
+            crate::storage::NewMessage::assistant(
+                middle,
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            ),
+            crate::storage::NewMessage::user("bottom message".to_string()),
+        ],
+    );
+    scenario.redraw();
+
+    scenario.keys("ctrl+up alt+up");
+    let middle_id = conversation_messages(&scenario)[1].id;
+    assert_eq!(scenario.app().selected_message_id(), Some(middle_id));
+    scenario.keys("end");
+    assert_eq!(scenario.app().selected_message_id(), Some(middle_id));
+
+    scenario.keys("up");
+    assert_eq!(
+        scenario.app().selected_message_id(),
+        Some(middle_id),
+        "the first up must scroll inside the selected message"
+    );
+    assert!(scenario.app().scroll_back() > 0);
+
+    for _ in 0..80 {
+        scenario.keys("up");
+    }
+    let top = conversation_messages(&scenario)[0].id;
+    assert_eq!(scenario.app().selected_message_id(), Some(top));
+    let screen = scenario.screen();
+    assert!(screen.contains("top message"), "screen:\n{screen}");
+    insta::assert_snapshot!("up_through_tall_middle", screen);
+}
+
 /// A reply that shows every Markdown colour the theme colours.
 const THEME_MARKDOWN: &str = "# Title\n\n## Section\n\n#### Small\n\nUse `inline` and [link](https://example.com).\n\n> quoted\n\n```rust\nfn main() {\n    let value = 1;\n}\n```";
 

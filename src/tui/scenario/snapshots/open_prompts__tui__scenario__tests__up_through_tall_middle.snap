@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+" Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
+"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││▌ You                                                                                       │"
+"│   Test chat            ││top message                                                                                 │"
+"│   claude-opus-5-5      ││                                                                                            │"
+"│                        ││Assistant · anthropic:claude-opus-5-5                                                       │"
+"│                        ││• middle 000                                                                                │"
+"│                        ││• middle 001                                                                                │"
+"│                        ││• middle 002                                                                                │"
+"│                        ││• middle 003                                                                                │"
+"│                        ││• middle 004                                                                                │"
+"│                        ││• middle 005                                                                                │"
+"│                        ││• middle 006                                                                                │"
+"│                        ││• middle 007                                                                                │"
+"│                        ││• middle 008                                                                                │"
+"│                        ││• middle 009                                                                                │"
+"│                        ││• middle 010                                                                                │"
+"│                        ││• middle 011                                                                                │"
+"│                        ││• middle 012                                                                                │"
+"│                        ││• middle 013                                                                                │"
+"│                        ││• middle 014                                                                                │"
+"│                        ││• middle 015                                                                                │"
+"│                        ││• middle 016                                                                                │"
+"│                        ││• middle 017                                                                                │"
+"│                        ││• middle 018                                                                                │"
+"│                        ││• middle 019                                                                                │"
+"│                        ││• middle 020                                                                                │"
+"│                        ││• middle 021                                                                                │"
+"│                        ││• middle 022                                                                                │"
+"│                        ││• middle 023                                                                                │"
+"│                        ││• middle 024                                                                                │"
+"│                        ││• middle 025                                                                                │"
+"│                        ││• middle 026                                                                                │"
+"│                        ││• middle 027                                                                                │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" ↑/↓ scroll/select · Alt+↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit                       "
+
+cursor: hidden
+focus: Conversation
+status: none

@@ -126,12 +126,12 @@ impl App {
 
         let selected = self
             .view
-            .message_starts
+            .message_spans
             .borrow()
             .iter()
-            .filter(|(_, start)| *start <= line)
-            .max_by_key(|(_, start)| *start)
-            .map(|(id, _)| *id);
+            .filter(|span| span.start <= line)
+            .max_by_key(|span| span.start)
+            .map(|span| span.id);
         if let Some(id) = selected {
             self.view.selected_message = Some(id);
         }
