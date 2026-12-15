@@ -47,8 +47,10 @@ pub(super) fn arrow_move(
         }
     } else {
         let bottom = offset.saturating_add(visible_rows);
-        if span.1 > bottom {
-            let step = (span.1 - bottom).min(ARROW_SCROLL_LINES);
+        // `span.1` is exclusive; the last display line is `span.1 - 1`.
+        let last_line = span.1.saturating_sub(1);
+        if last_line >= bottom {
+            let step = (last_line - bottom + 1).min(ARROW_SCROLL_LINES);
             ArrowMove::Scroll(offset.saturating_add(step))
         } else if has_neighbor {
             ArrowMove::Step

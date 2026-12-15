@@ -51,6 +51,11 @@ fn arrows_scroll_through_a_tall_message_then_step_past_it() {
     let span = (10, 50);
     assert_eq!(arrow_move(false, span, 10, 20, true), ArrowMove::Scroll(13));
     assert_eq!(
+        arrow_move(false, span, 29, 20, true),
+        ArrowMove::Scroll(30),
+        "one row short of the last line"
+    );
+    assert_eq!(
         arrow_move(false, span, 28, 20, true),
         ArrowMove::Scroll(30),
         "the last line lands on the bottom row"

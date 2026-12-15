@@ -239,7 +239,7 @@ impl ChatList {
 
 /// Where one message's display lines start and end in the conversation.
 #[derive(Debug, Clone, Copy)]
-pub(in crate::tui) struct MessageSpan {
+pub(crate) struct MessageSpan {
     pub(super) id: MessageId,
     pub(super) start: usize,
     pub(super) end: usize,
@@ -687,7 +687,7 @@ impl App {
     }
 
     /// Record each message's display lines and each reply's thinking summary.
-    pub(in crate::tui) fn set_message_spans(
+    pub(crate) fn set_message_spans(
         &self,
         spans: Vec<MessageSpan>,
         thinking_starts: Vec<(MessageId, usize)>,
