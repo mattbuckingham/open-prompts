@@ -11,7 +11,52 @@ use crate::storage::{ChatId, Message, MessageId, Role};
 use super::super::effects::Effect;
 use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::exchange_log::ExchangeLog;
-use super::{App, Focus, Screen};
+use super::{App, Focus, MessageSpan, Screen};
+
+/// Lines an arrow moves the conversation inside a tall selected message.
+const ARROW_SCROLL_LINES: usize = 3;
+
+/// Whether an arrow scrolls inside the selected message or steps past it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ArrowMove {
+    Scroll(usize),
+    Step,
+    Stay,
+}
+
+/// Decide what an arrow does for a selected message spanning `span`.
+///
+/// `offset` is the first visible line and `visible_rows` is the pane height.
+/// An arrow scrolls through a tall message until its relevant edge is visible,
+/// then steps to the neighbouring message when there is one.
+pub(super) fn arrow_move(
+    up: bool,
+    span: (usize, usize),
+    offset: usize,
+    visible_rows: usize,
+    has_neighbor: bool,
+) -> ArrowMove {
+    if up {
+        if span.0 < offset {
+            let step = (offset - span.0).min(ARROW_SCROLL_LINES);
+            ArrowMove::Scroll(offset - step)
+        } else if has_neighbor {
+            ArrowMove::Step
+        } else {
+            ArrowMove::Stay
+        }
+    } else {
+        let bottom = offset.saturating_add(visible_rows);
+        if span.1 > bottom {
+            let step = (span.1 - bottom).min(ARROW_SCROLL_LINES);
+            ArrowMove::Scroll(offset.saturating_add(step))
+        } else if has_neighbor {
+            ArrowMove::Step
+        } else {
+            ArrowMove::Stay
+        }
+    }
+}
 
 /// A message loaded into the prompt for editing.
 #[derive(Debug, Clone, Copy)]
@@ -40,6 +85,9 @@ impl App {
     }
 
     /// Move the message selection by `delta`, starting at the nearest end.
+    ///
+    /// With a tall message selected, repeated arrows first scroll through it
+    /// before moving the selection to its neighbour.
     fn move_message_selection(&mut self, delta: isize) {
         let Some(conversation) = &self.view.conversation else {
             self.set_status("No chat open".to_string());
@@ -49,28 +97,83 @@ impl App {
             self.set_status("This chat has no messages".to_string());
             return;
         }
-        self.view.move_message_selection(delta);
-        self.scroll_selected_into_view();
+        let Some(span) = self.selected_span() else {
+            self.view.move_message_selection(delta);
+            self.scroll_selected_into_view();
+            self.needs_redraw = true;
+            return;
+        };
+        let max_back = usize::from(self.view.max_scroll_back.get());
+        let visible = usize::from(self.view.visible_rows.get()).max(1);
+        let mut offset = max_back.saturating_sub(usize::from(self.view.scroll_back));
+        if span.end <= offset || span.start >= offset.saturating_add(visible) {
+            self.scroll_selected_into_view();
+            offset = max_back.saturating_sub(usize::from(self.view.scroll_back));
+        }
+        let has_neighbor = self.selected_has_neighbor(delta);
+        match arrow_move(
+            delta < 0,
+            (span.start, span.end),
+            offset,
+            visible,
+            has_neighbor,
+        ) {
+            ArrowMove::Scroll(new_offset) => {
+                let new_offset = new_offset.min(max_back);
+                let scroll_back = u16::try_from(max_back - new_offset).unwrap_or(u16::MAX);
+                self.view.scroll_back = scroll_back;
+            }
+            ArrowMove::Step => {
+                self.view.move_message_selection(delta);
+                self.scroll_selected_into_view();
+            }
+            ArrowMove::Stay => {}
+        }
         self.needs_redraw = true;
+    }
+
+    /// The selected message's display lines, once the view has drawn it.
+    fn selected_span(&self) -> Option<MessageSpan> {
+        let selected = self.view.selected_message?;
+        self.view
+            .message_spans
+            .borrow()
+            .iter()
+            .find(|span| span.id == selected)
+            .copied()
+    }
+
+    /// Whether the selected message has a neighbour in the arrow's direction.
+    fn selected_has_neighbor(&self, delta: isize) -> bool {
+        let Some(conversation) = &self.view.conversation else {
+            return false;
+        };
+        let Some(index) = self.view.selected_message.and_then(|id| {
+            conversation
+                .messages
+                .iter()
+                .position(|message| message.id == id)
+        }) else {
+            return false;
+        };
+        if delta < 0 {
+            index > 0
+        } else {
+            index + 1 < conversation.messages.len()
+        }
     }
 
     /// Scroll the conversation so the selected message's header line is visible.
     ///
-    /// The view reports the first line of each message and the pane height on
+    /// The view reports each message's display lines and the pane height on
     /// every draw; a selection made while the message is off-screen moves the
     /// scroll window to it instead of leaving the marker hidden. Until the view
     /// has drawn the open chat once, there is nothing to scroll against.
     fn scroll_selected_into_view(&mut self) {
-        let Some(selected) = self.view.selected_message else {
+        let Some(span) = self.selected_span() else {
             return;
         };
-        let start = {
-            let starts = self.view.message_starts.borrow();
-            let Some((_, start)) = starts.iter().find(|(id, _)| *id == selected) else {
-                return;
-            };
-            *start
-        };
+        let start = span.start;
         let height = usize::from(self.view.visible_rows.get()).max(1);
         let max_back = usize::from(self.view.max_scroll_back.get());
         let offset = max_back.saturating_sub(usize::from(self.view.scroll_back));

@@ -237,6 +237,14 @@ impl ChatList {
     }
 }
 
+/// Where one message's display lines start and end in the conversation.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::tui) struct MessageSpan {
+    pub(super) id: MessageId,
+    pub(super) start: usize,
+    pub(super) end: usize,
+}
+
 /// The open conversation and everything derived from where it is scrolled.
 pub(crate) struct ConversationView {
     /// The open conversation, or `None` before a chat is opened.
@@ -255,8 +263,8 @@ pub(crate) struct ConversationView {
     /// `update` clamps against this so Home and repeated paging cannot store a
     /// hidden overshoot.
     pub(super) max_scroll_back: Cell<u16>,
-    /// The first display line of each stored message, reported by the view.
-    pub(super) message_starts: RefCell<Vec<(MessageId, usize)>>,
+    /// Each stored message's display lines, reported by the view.
+    pub(super) message_spans: RefCell<Vec<MessageSpan>>,
     /// The display line of each reply's "Thinking" summary, reported by the view.
     pub(super) thinking_starts: RefCell<Vec<(MessageId, usize)>>,
     /// How many lines the conversation pane showed last, reported by the view.
@@ -279,7 +287,7 @@ impl ConversationView {
             expanded_thinking: HashSet::new(),
             scroll_back: 0,
             max_scroll_back: Cell::new(0),
-            message_starts: RefCell::new(Vec::new()),
+            message_spans: RefCell::new(Vec::new()),
             thinking_starts: RefCell::new(Vec::new()),
             visible_rows: Cell::new(0),
             render_cache: RefCell::new(HashMap::new()),
@@ -678,15 +686,14 @@ impl App {
         self.view.max_scroll_back.set(max);
     }
 
-    /// Record where the conversation view put each message's first line and
-    /// each reply's thinking summary.
-    pub(crate) fn set_message_starts(
+    /// Record each message's display lines and each reply's thinking summary.
+    pub(in crate::tui) fn set_message_spans(
         &self,
-        starts: Vec<(MessageId, usize)>,
+        spans: Vec<MessageSpan>,
         thinking_starts: Vec<(MessageId, usize)>,
         visible_rows: u16,
     ) {
-        *self.view.message_starts.borrow_mut() = starts;
+        *self.view.message_spans.borrow_mut() = spans;
         *self.view.thinking_starts.borrow_mut() = thinking_starts;
         self.view.visible_rows.set(visible_rows);
     }

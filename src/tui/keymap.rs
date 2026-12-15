@@ -58,10 +58,18 @@ fn global_action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('b' | 'B') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             Some(Action::ToggleSidebar)
         }
-        KeyCode::Up if key.modifiers.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Up
+            if key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
             Some(Action::SelectPreviousMessage)
         }
-        KeyCode::Down if key.modifiers.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Down
+            if key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
             Some(Action::SelectNextMessage)
         }
         KeyCode::Tab | KeyCode::BackTab => Some(Action::FocusNext),
@@ -109,6 +117,16 @@ fn prompt_action(key: KeyEvent) -> Option<Action> {
     if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('j' | 'J'))
     {
         return Some(Action::InsertNewline);
+    }
+    if !key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+    {
+        match key.code {
+            KeyCode::PageUp => return Some(Action::ScrollPageUp),
+            KeyCode::PageDown => return Some(Action::ScrollPageDown),
+            _ => {}
+        }
     }
     None
 }
@@ -246,16 +264,18 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_up_and_down_select_from_any_focus() {
+    fn ctrl_and_alt_up_and_down_select_from_any_focus() {
         for focus in [Focus::Sidebar, Focus::Conversation, Focus::Prompt] {
-            assert_eq!(
-                mapped(KeyCode::Up, KeyModifiers::CONTROL, focus),
-                Some(Action::SelectPreviousMessage)
-            );
-            assert_eq!(
-                mapped(KeyCode::Down, KeyModifiers::CONTROL, focus),
-                Some(Action::SelectNextMessage)
-            );
+            for modifiers in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+                assert_eq!(
+                    mapped(KeyCode::Up, modifiers, focus),
+                    Some(Action::SelectPreviousMessage)
+                );
+                assert_eq!(
+                    mapped(KeyCode::Down, modifiers, focus),
+                    Some(Action::SelectNextMessage)
+                );
+            }
         }
     }
 
@@ -295,9 +315,24 @@ mod tests {
                 mapped(code, KeyModifiers::NONE, Focus::Conversation),
                 Some(action)
             );
-            // The prompt needs Home/End for the cursor.
-            assert_eq!(mapped(code, KeyModifiers::NONE, Focus::Prompt), None);
         }
+        // The prompt pages the conversation but keeps Home/End for the cursor.
+        assert_eq!(
+            mapped(KeyCode::PageUp, KeyModifiers::NONE, Focus::Prompt),
+            Some(Action::ScrollPageUp)
+        );
+        assert_eq!(
+            mapped(KeyCode::PageDown, KeyModifiers::NONE, Focus::Prompt),
+            Some(Action::ScrollPageDown)
+        );
+        assert_eq!(
+            mapped(KeyCode::Home, KeyModifiers::NONE, Focus::Prompt),
+            None
+        );
+        assert_eq!(
+            mapped(KeyCode::End, KeyModifiers::NONE, Focus::Prompt),
+            None
+        );
     }
 
     #[test]

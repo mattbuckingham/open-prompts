@@ -54,9 +54,11 @@ fn hints(app: &App) -> &'static str {
             " Enter open · r rename · p pin · c dup · d delete · x export · Ctrl+P palette · F1 help"
         }
         Focus::Conversation => {
-            " ↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit"
+            " ↑/↓ scroll/select · Alt+↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit"
         }
-        Focus::Prompt => " Enter send · Shift+Enter newline · Tab focus · Ctrl+P palette · F1 help",
+        Focus::Prompt => {
+            " Enter send · Shift+Enter newline · PgUp/PgDn scroll · ↑ select · Tab focus · Ctrl+P palette · F1 help"
+        }
         Focus::Attachments => " ←/→ select · Delete remove · Ctrl+A attach · Tab focus · F1 help",
     }
 }

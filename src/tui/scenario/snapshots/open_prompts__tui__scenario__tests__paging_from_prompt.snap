@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: bottom
+---
+" Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
+"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││• reply 089                                                                                 │"
+"│   Test chat            ││• reply 090                                                                                 │"
+"│   claude-opus-5-5      ││• reply 091                                                                                 │"
+"│                        ││• reply 092                                                                                 │"
+"│                        ││• reply 093                                                                                 │"
+"│                        ││• reply 094                                                                                 │"
+"│                        ││• reply 095                                                                                 │"
+"│                        ││• reply 096                                                                                 │"
+"│                        ││• reply 097                                                                                 │"
+"│                        ││• reply 098                                                                                 │"
+"│                        ││• reply 099                                                                                 │"
+"│                        ││• reply 100                                                                                 │"
+"│                        ││• reply 101                                                                                 │"
+"│                        ││• reply 102                                                                                 │"
+"│                        ││• reply 103                                                                                 │"
+"│                        ││• reply 104                                                                                 │"
+"│                        ││• reply 105                                                                                 │"
+"│                        ││• reply 106                                                                                 │"
+"│                        ││• reply 107                                                                                 │"
+"│                        ││• reply 108                                                                                 │"
+"│                        ││• reply 109                                                                                 │"
+"│                        ││• reply 110                                                                                 │"
+"│                        ││• reply 111                                                                                 │"
+"│                        ││• reply 112                                                                                 │"
+"│                        ││• reply 113                                                                                 │"
+"│                        ││• reply 114                                                                                 │"
+"│                        ││• reply 115                                                                                 │"
+"│                        ││• reply 116                                                                                 │"
+"│                        ││• reply 117                                                                                 │"
+"│                        ││• reply 118                                                                                 │"
+"│                        ││• reply 119                                                                                 │"
+"│                        ││• last reply line                                                                           │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" Enter send · Shift+Enter newline · PgUp/PgDn scroll · ↑ select · Tab focus · Ctrl+P palette · F1 help                  "
+
+cursor: hidden
+focus: Prompt
+status: none

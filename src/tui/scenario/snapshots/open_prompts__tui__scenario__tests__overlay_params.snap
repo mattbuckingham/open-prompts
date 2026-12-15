@@ -41,7 +41,7 @@ expression: scenario.screen()
 "┌ Pro│                                                                                                            │────┐"
 "│prev│ Ctrl+S save · Esc cancel · Ctrl+P preview: global (off)                                                    │    │"
 "└────└────────────────────────────────────────────────────────────────────────────────────────────────────────────┘────┘"
-" Enter send · Shift+Enter newline · Tab focus · Ctrl+P palette · F1 help                                                "
+" Enter send · Shift+Enter newline · PgUp/PgDn scroll · ↑ select · Tab focus · Ctrl+P palette · F1 help                  "
 
 cursor: hidden
 focus: Prompt
