@@ -317,6 +317,8 @@ open-prompts log [CHAT_ID] [--exchange ID] [--raw]
 - F11.1 `ask --dry-run` prints the same request the TUI preview would show.
 - F11.2 `ask --save` creates a chat visible in the TUI, with its exchange.
 - F11.3 `providers` output never contains a key value.
+- F11.4 `providers` prints a labelled, aligned table (provider, API, status) and, when a key
+  is missing, says which variable to set and where the config file is.
 
 ## 4. Non-functional requirements
 
