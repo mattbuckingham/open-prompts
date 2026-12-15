@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen.clone()
+---
+" Theme chat · anthropic:claude-opus-5-5 · prompt: none                                                                  "
+"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││You                                                                                         │"
+"│*  Theme chat           ││show the theme                                                                              │"
+"│   claude-opus-5-5      ││                                                                                            │"
+"│   Second chat          ││Assistant · anthropic:claude-opus-5-5                                                       │"
+"│   claude-opus-5-5      ││Title                                                                                       │"
+"│                        ││                                                                                            │"
+"│                        ││Section                                                                                     │"
+"│                        ││                                                                                            │"
+"│                        ││Small                                                                                       │"
+"│                        ││                                                                                            │"
+"│                        ││Use inline and link (https://example.com).                                                  │"
+"│                        ││                                                                                            │"
+"│                        ││> quoted                                                                                    │"
+"│                        ││                                                                                            │"
+"│                        ││fn main() {                                                                                 │"
+"│                        ││    let value = 1;                                                                          │"
+"│                        ││}                                                                                           │"
+"│                        ││                                                                                            │"
+"│                        ││▌ Assistant · anthropic:claude-opus-5-5                                                     │"
+"│                        ││HTTP 400: provider says no                                                                  │"
+"│                        ││error                                                                                       │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" ↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit                                               "
+
+cursor: hidden
+focus: Conversation
+status: none

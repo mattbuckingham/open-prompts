@@ -106,6 +106,28 @@ pub(crate) fn focus_block(block: Block<'static>, theme: Theme) -> Block<'static>
         .title_style(theme.accent().add_modifier(Modifier::BOLD))
 }
 
+/// A compact dump of every distinct cell colour on screen.
+#[cfg(test)]
+pub(crate) fn style_summary(buffer: &ratatui::buffer::Buffer) -> String {
+    use std::collections::BTreeMap;
+
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for cell in buffer.content() {
+        let key = format!("fg={:?} bg={:?}", cell.fg, cell.bg);
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    let mut lines: Vec<(usize, String)> = counts
+        .into_iter()
+        .map(|(style, count)| (count, style))
+        .collect();
+    lines.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+    lines
+        .into_iter()
+        .map(|(count, style)| format!("{count:>4}  {style}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use ratatui::Terminal;
@@ -292,41 +314,23 @@ mod tests {
         App::test_app_with(config, store, std::path::PathBuf::from("/nonexistent"))
     }
 
-    /// A compact dump of every distinct cell colour on screen.
-    fn style_summary(app: &App) -> String {
-        use std::collections::BTreeMap;
-
+    fn themed_summary(app: &App) -> String {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend)
             .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
         terminal
             .draw(|frame| draw(frame, app))
             .unwrap_or_else(|error| panic!("failed to draw the themed layout: {error}"));
-
-        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for cell in terminal.backend().buffer().content() {
-            let key = format!("fg={:?} bg={:?}", cell.fg, cell.bg);
-            *counts.entry(key).or_insert(0) += 1;
-        }
-        let mut lines: Vec<(usize, String)> = counts
-            .into_iter()
-            .map(|(style, count)| (count, style))
-            .collect();
-        lines.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
-        lines
-            .into_iter()
-            .map(|(count, style)| format!("{count:>4}  {style}"))
-            .collect::<Vec<_>>()
-            .join("\n")
+        style_summary(terminal.backend().buffer())
     }
 
     #[test]
     fn dark_theme_snapshot() {
-        insta::assert_snapshot!("theme_dark_80x24", style_summary(&themed_app("dark")));
+        insta::assert_snapshot!("theme_dark_80x24", themed_summary(&themed_app("dark")));
     }
 
     #[test]
     fn light_theme_snapshot() {
-        insta::assert_snapshot!("theme_light_80x24", style_summary(&themed_app("light")));
+        insta::assert_snapshot!("theme_light_80x24", themed_summary(&themed_app("light")));
     }
 }

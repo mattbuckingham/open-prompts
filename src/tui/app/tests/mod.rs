@@ -103,6 +103,20 @@ impl App {
         self.open_chat(chat_id);
     }
 
+    /// Store prepared messages in `chat_id`, then open the chat.
+    pub(crate) fn seed_conversation_for_test(
+        &mut self,
+        chat_id: crate::storage::ChatId,
+        messages: &[crate::storage::NewMessage],
+    ) {
+        for message in messages {
+            self.store
+                .append_message(chat_id, message, &[])
+                .unwrap_or_else(|error| panic!("failed to seed a message: {error}"));
+        }
+        self.open_chat(chat_id);
+    }
+
     /// Point every provider of `provider_type` at `base_url`.
     ///
     /// The scenario harness needs a stream that pauses mid-reply, which wiremock

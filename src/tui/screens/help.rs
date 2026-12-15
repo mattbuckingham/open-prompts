@@ -1,5 +1,5 @@
 //! The full help screen: every command, grouped in two columns, plus the mouse
-//! note.
+//! and theme notes.
 //!
 //! The content is built from [`Action::all`], so a command cannot be added
 //! without appearing here. This module only renders; F1 in `App` toggles it and
@@ -24,8 +24,8 @@ const SECTIONS: [HelpSection; 6] = [
     HelpSection::Request,
 ];
 
-/// Rows the mouse note keeps at the bottom of the box.
-const MOUSE_ROWS: u16 = 4;
+/// Rows the mouse and theme notes keep at the bottom of the box.
+const NOTE_ROWS: u16 = 5;
 
 /// The mouse note under the command columns.
 const MOUSE_LINES: [&str; 3] = [
@@ -47,8 +47,8 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> 
         return 0;
     }
 
-    let mouse_rows = MOUSE_ROWS.min(inner.height);
-    let rows = Layout::vertical([Constraint::Min(0), Constraint::Length(mouse_rows)]).split(inner);
+    let note_rows = NOTE_ROWS.min(inner.height);
+    let rows = Layout::vertical([Constraint::Min(0), Constraint::Length(note_rows)]).split(inner);
     let columns = split_sections(theme);
     let longest = columns[0].len().max(columns[1].len());
     let max =
@@ -65,12 +65,12 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> 
             *pane,
         );
     }
-    draw_mouse_note(frame, rows[1], theme);
+    draw_notes(frame, rows[1], theme);
     max
 }
 
-/// The fixed mouse note at the bottom of the box.
-fn draw_mouse_note(frame: &mut Frame, area: Rect, theme: Theme) {
+/// The fixed mouse and theme notes at the bottom of the box.
+fn draw_notes(frame: &mut Frame, area: Rect, theme: Theme) {
     let mut lines = vec![Line::styled(
         "MOUSE",
         theme.accent().add_modifier(Modifier::BOLD),
@@ -78,6 +78,16 @@ fn draw_mouse_note(frame: &mut Frame, area: Rect, theme: Theme) {
     for line in MOUSE_LINES {
         lines.push(Line::from(Span::styled(line, theme.muted())));
     }
+    lines.push(Line::from(vec![
+        Span::styled("THEME ", theme.accent().add_modifier(Modifier::BOLD)),
+        Span::styled(
+            format!(
+                "{} · change with theme in [settings] in the config file",
+                theme.name()
+            ),
+            theme.muted(),
+        ),
+    ]));
     frame.render_widget(Paragraph::new(lines).style(theme.base()), area);
 }
 
@@ -167,6 +177,24 @@ mod tests {
                 "{action:?} is missing from the help screen:\n{screen}"
             );
         }
+    }
+
+    #[test]
+    fn help_names_the_current_theme_and_its_setting() {
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend)
+            .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
+        terminal
+            .draw(|frame| {
+                draw(frame, frame.area(), Theme::GruvboxDark, 0);
+            })
+            .unwrap_or_else(|error| panic!("failed to draw the help screen: {error}"));
+        let screen = terminal.backend().to_string();
+        assert!(screen.contains("gruvbox-dark"), "screen:\n{screen}");
+        assert!(
+            screen.contains("change with theme in [settings]"),
+            "screen:\n{screen}"
+        );
     }
 
     #[test]

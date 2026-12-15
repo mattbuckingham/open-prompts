@@ -685,7 +685,7 @@ reachable only by mouse. Check file names against `main` first: T26 and T28–T3
 
 ## Themes
 
-### [ ] T33. More colour themes: Gruvbox Dark, Catppuccin Mocha, Solarized Light (F1, F10)
+### [x] T33. More colour themes: Gruvbox Dark, Catppuccin Mocha, Solarized Light (F1, F10)
 Today `tui/theme.rs` has two themes, `dark` and `light`, each colour a `match` arm, and an
 unknown `theme` value silently falls back to dark. Code blocks use one syntect theme
 (`tui/highlight.rs`; T28 makes it follow dark/light), and the Markdown renderer
@@ -1102,3 +1102,4 @@ code, so recount before writing the PR's before/after numbers.
 - T30 — 2026-12-14 — PR #51 — `ask` starts from provider defaults, plain log values, scheme-aware masking, `curl -N`.
 - T31 — 2026-12-14 — PR #53 — Auto-title from the first message, `t` toggles thinking, first-run notice ignores local-only setup, OSC 52 copy text, provider-switch params warning.
 - T32 — 2026-12-14 — PR #54 — `mouse` setting and capture modes, shared pane layout, click to focus/open/select, prompt click-to-cursor, wheel scrolling, pop-up row clicks, help Mouse note and scrolling.
+- T33 — 2026-12-15 — PR #57 — Gruvbox Dark, Catppuccin Mocha and Solarized Light themes: palette per theme, Markdown and syntect colours, vendored theme files, unknown-theme status and help theme note.

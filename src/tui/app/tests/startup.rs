@@ -66,3 +66,48 @@ fn the_first_run_notice_ignores_a_local_provider_and_names_ollama() {
         "status:\n{status}"
     );
 }
+
+#[test]
+fn an_unknown_theme_falls_back_to_dark_and_names_every_theme() {
+    let mut config = crate::test_support::test_config("anthropic");
+    config.settings.theme = "sunset".to_string();
+    let store = Store::open_in_memory()
+        .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
+
+    let app = App::new(PathBuf::from("/nonexistent"), config, store);
+
+    assert_eq!(app.theme(), crate::tui::theme::Theme::Dark);
+    let status = app
+        .status()
+        .unwrap_or_else(|| panic!("no notice was shown"));
+    assert!(
+        status.contains("Unknown theme \"sunset\"; using dark."),
+        "status:\n{status}"
+    );
+    for theme in crate::tui::theme::Theme::ALL {
+        assert!(status.contains(theme.name()), "status:\n{status}");
+    }
+}
+
+#[test]
+fn the_first_run_notice_and_unknown_theme_notice_are_both_shown() {
+    let mut config = crate::config::Config::with_defaults(std::path::Path::new("/nonexistent"));
+    for provider in config.providers.values_mut() {
+        provider.api_key = None;
+        provider.api_key_env = None;
+    }
+    config.settings.theme = "sunset".to_string();
+    let store = Store::open_in_memory()
+        .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
+
+    let app = App::new(PathBuf::from("/nonexistent"), config, store);
+
+    let status = app
+        .status()
+        .unwrap_or_else(|| panic!("no notice was shown"));
+    assert!(status.contains("ollama"), "status:\n{status}");
+    assert!(
+        status.contains("Unknown theme \"sunset\"; using dark."),
+        "status:\n{status}"
+    );
+}

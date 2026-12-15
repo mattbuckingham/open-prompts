@@ -181,6 +181,18 @@ impl Session {
         }
     }
 
+    fn capture_colours(&self) -> String {
+        match Command::new("tmux")
+            .args(["capture-pane", "-p", "-e", "-t", &self.name])
+            .output()
+        {
+            Ok(output) if output.status.success() => {
+                String::from_utf8_lossy(&output.stdout).into_owned()
+            }
+            _ => String::new(),
+        }
+    }
+
     fn wait_for(&self, needle: &str) -> String {
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -545,4 +557,31 @@ async fn mouse_capture_is_off_while_the_editor_runs() {
     }
     session.wait_for("edited by the editor");
     session.wait_for_format("#{mouse_sgr_flag}", "1");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn gruvbox_dark_paints_the_themed_background() {
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the theme smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.write_config(&server, "theme = \"gruvbox-dark\"");
+    seed_chat(&env.database());
+
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let screen = session.capture_colours();
+        if screen.contains("48;2;40;40;40") {
+            break;
+        }
+        if Instant::now() >= deadline {
+            panic!("the gruvbox background escape is missing; screen:\n{screen}");
+        }
+        std::thread::sleep(POLL);
+    }
 }
