@@ -77,6 +77,14 @@ impl App {
         self.view.selected_message = id;
     }
 
+    /// Put an image chip in the composer without importing a file.
+    pub(crate) fn add_pending_image_for_test(
+        &mut self,
+        image: crate::tui::app::images::PendingImage,
+    ) {
+        self.composer.pending_images.push(image);
+    }
+
     /// Store `contents` as user messages in `chat_id`, then open the chat.
     pub(crate) fn seed_messages_for_test(
         &mut self,

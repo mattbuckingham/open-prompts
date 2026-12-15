@@ -577,7 +577,7 @@ work today, so later fixes can't break them.
 
 ## Mouse support
 
-### [ ] T32. Mouse: click to focus and select, wheel to scroll (F10.4–F10.7)
+### [x] T32. Mouse: click to focus and select, wheel to scroll (F10.4–F10.7)
 Today `App::update` (`tui/app/input.rs`) ignores every `Event::Mouse` and `tui/mod.rs` never
 enables mouse capture. Add the mouse actions in PRODUCT_SPEC F10 ("Mouse"). Every mouse action
 does something the keyboard can already do, through the same code path; no new behaviour is
@@ -1101,3 +1101,4 @@ code, so recount before writing the PR's before/after numbers.
 - T29 — 2026-12-13 — PR #50 — Focused borders, status clearing, Esc to the prompt, picker Enter, selection scrolling.
 - T30 — 2026-12-14 — PR #51 — `ask` starts from provider defaults, plain log values, scheme-aware masking, `curl -N`.
 - T31 — 2026-12-14 — PR #53 — Auto-title from the first message, `t` toggles thinking, first-run notice ignores local-only setup, OSC 52 copy text, provider-switch params warning.
+- T32 — 2026-12-14 — PR #54 — `mouse` setting and capture modes, shared pane layout, click to focus/open/select, prompt click-to-cursor, wheel scrolling, pop-up row clicks, help Mouse note and scrolling.

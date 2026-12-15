@@ -202,6 +202,11 @@ pub struct Settings {
     pub image_warn_bytes: u64,
     /// `dark` or `light`.
     pub theme: String,
+    /// Capture the mouse so clicks and the wheel act in the app.
+    ///
+    /// Capture hides the terminal's own text selection; hold Shift (Option on
+    /// macOS terminals) to select text, or turn this off.
+    pub mouse: bool,
 }
 
 impl Settings {
@@ -216,6 +221,7 @@ impl Settings {
             log_bodies: true,
             image_warn_bytes: 5_000_000,
             theme: "dark".to_string(),
+            mouse: true,
         }
     }
 }

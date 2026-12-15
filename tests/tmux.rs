@@ -14,7 +14,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use open_prompts::storage::{NewChat, Store};
+use open_prompts::storage::{ChatId, NewChat, NewMessage, Store};
 use tempfile::TempDir;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -73,8 +73,13 @@ impl TestEnv {
     }
 
     fn point_at(&self, server: &MockServer) {
+        self.write_config(server, "");
+    }
+
+    /// Point the anthropic provider at `server` and add `settings` lines.
+    fn write_config(&self, server: &MockServer, settings: &str) {
         let config = format!(
-            "[providers.anthropic]\nbase_url = \"{}\"\napi_key = \"test-key-0123456789\"\n",
+            "[settings]\n{settings}\n[providers.anthropic]\nbase_url = \"{}\"\napi_key = \"test-key-0123456789\"\n",
             server.uri()
         );
         if let Err(error) = std::fs::write(&self.config_file, config) {
@@ -189,6 +194,44 @@ impl Session {
             std::thread::sleep(POLL);
         }
     }
+
+    /// One tmux format value for this session's pane.
+    fn format(&self, format: &str) -> String {
+        match Command::new("tmux")
+            .args(["display-message", "-p", "-t", &self.name, format])
+            .output()
+        {
+            Ok(output) if output.status.success() => {
+                String::from_utf8_lossy(&output.stdout).trim().to_string()
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// Wait until a tmux format reads `expected`.
+    fn wait_for_format(&self, format: &str, expected: &str) {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let value = self.format(format);
+            if value == expected {
+                return;
+            }
+            if Instant::now() >= deadline {
+                panic!("timed out waiting for {format} = `{expected}`; got `{value}`");
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
+    /// Send one SGR mouse report for `button` at a 0-based screen cell.
+    fn send_mouse(&self, button: u8, column: u16, row: u16, press: bool) {
+        let suffix = if press { 'M' } else { 'm' };
+        self.send_text(&format!(
+            "\u{1b}[<{button};{};{}{suffix}",
+            column.saturating_add(1),
+            row.saturating_add(1)
+        ));
+    }
 }
 
 impl Drop for Session {
@@ -201,18 +244,65 @@ impl Drop for Session {
 
 /// Seed one chat so the app opens straight into it.
 fn seed_chat(database: &Path) {
+    seed_chats(database, &["Smoke chat"]);
+}
+
+/// Seed one chat per title and return the first chat's id.
+fn seed_chats(database: &Path, titles: &[&str]) -> ChatId {
     let mut store = match Store::open(database) {
         Ok(store) => store,
         Err(error) => panic!("failed to open the seed database: {error}"),
     };
-    store
-        .create_chat(&NewChat {
-            title: "Smoke chat".to_string(),
-            provider: "anthropic".to_string(),
-            model: "claude-opus-5-5".to_string(),
-            ..NewChat::default()
-        })
-        .unwrap_or_else(|error| panic!("failed to create the seed chat: {error}"));
+    let mut first = 0;
+    for title in titles {
+        first = store
+            .create_chat(&NewChat {
+                title: (*title).to_string(),
+                provider: "anthropic".to_string(),
+                model: "claude-opus-5-5".to_string(),
+                ..NewChat::default()
+            })
+            .unwrap_or_else(|error| panic!("failed to create the seed chat: {error}"));
+    }
+    first
+}
+
+/// Store `contents` as user messages in `chat_id`.
+fn seed_messages(database: &Path, chat_id: ChatId, contents: &[&str]) {
+    let mut store = match Store::open(database) {
+        Ok(store) => store,
+        Err(error) => panic!("failed to open the seed database: {error}"),
+    };
+    for content in contents {
+        store
+            .append_message(chat_id, &NewMessage::user((*content).to_string()), &[])
+            .unwrap_or_else(|error| panic!("failed to seed a message: {error}"));
+    }
+}
+
+/// The 0-based cell where `text` first appears on a captured screen.
+fn find_cell(screen: &str, text: &str) -> (u16, u16) {
+    for (row, line) in screen.lines().enumerate() {
+        if let Some(byte) = line.find(text) {
+            let column = line[..byte].chars().count();
+            return (
+                u16::try_from(column).unwrap_or(0),
+                u16::try_from(row).unwrap_or(0),
+            );
+        }
+    }
+    panic!("`{text}` is not on the screen:\n{screen}");
+}
+
+/// Wait for `path` to appear, which a test script creates.
+fn wait_for_path(path: &Path) {
+    let deadline = Instant::now() + TIMEOUT;
+    while !path.exists() {
+        if Instant::now() >= deadline {
+            panic!("timed out waiting for {}", path.display());
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -307,4 +397,152 @@ async fn a_send_streams_into_the_conversation() {
             .unwrap_or(0),
         1
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn mouse_capture_is_on_until_the_app_exits() {
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the mouse capture smoke test");
+        return;
+    }
+    let env = TestEnv::new();
+    seed_chat(&env.database());
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    session.wait_for_format("#{mouse_sgr_flag}", "1");
+
+    session.send(&["C-q"]);
+    session.wait_for("EXITED 0");
+    session.wait_for_format("#{mouse_sgr_flag}", "0");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn mouse_false_never_captures_the_mouse() {
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the disabled-mouse smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.write_config(&server, "mouse = false");
+    seed_chat(&env.database());
+
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    // Give a capture that must not happen a chance to show up.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        session.format("#{mouse_sgr_flag}"),
+        "0",
+        "mouse = false must never capture the mouse"
+    );
+
+    session.send(&["C-q"]);
+    session.wait_for("EXITED 0");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn a_click_opens_the_chat_under_the_pointer() {
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the click smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+    seed_chats(&env.database(), &["First chat", "Second chat"]);
+
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    let screen = session.wait_for("Second chat");
+    let (column, row) = find_cell(&screen, "Second chat");
+    session.send_mouse(0, column, row, true);
+    session.send_mouse(0, column, row, false);
+
+    // The header names the open chat; the sidebar lists only its title.
+    let screen = session.wait_for("Second chat · anthropic");
+    let header = screen.lines().next().unwrap_or_default();
+    assert!(
+        header.contains("Second chat"),
+        "the header should show the opened chat:\n{header}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn the_wheel_scrolls_the_conversation() {
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the wheel smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+    let chat_id = seed_chats(&env.database(), &["Long chat"]);
+    let contents: Vec<String> = (0..40).map(|index| format!("message {index}")).collect();
+    let messages: Vec<&str> = contents.iter().map(String::as_str).collect();
+    seed_messages(&env.database(), chat_id, &messages);
+
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    session.send(&["Enter"]);
+    let screen = session.wait_for("message 39");
+    assert!(
+        !screen.contains("message 0"),
+        "the newest messages should fill the pane:\n{screen}"
+    );
+
+    // The conversation lies right of the sidebar; scroll to its top.
+    for _ in 0..40 {
+        session.send_mouse(64, 60, 10, true);
+    }
+    session.wait_for("message 0");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn mouse_capture_is_off_while_the_editor_runs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the editor mouse smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let mut env = TestEnv::new();
+    env.point_at(&server);
+
+    let marker = env.directory.path().join("editor-started");
+    let gate = env.directory.path().join("editor-gate");
+    let script = env.directory.path().join("editor.sh");
+    let text = format!(
+        "#!/bin/sh\ntouch '{}'\nwhile [ ! -f '{}' ]; do sleep 0.1; done\nprintf 'edited by the editor\\n' > \"$1\"\n",
+        marker.display(),
+        gate.display()
+    );
+    if let Err(error) = std::fs::write(&script, text) {
+        panic!("failed to write the editor script: {error}");
+    }
+    if let Err(error) = std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)) {
+        panic!("failed to make the editor script executable: {error}");
+    }
+    env.use_editor(&script);
+    seed_chat(&env.database());
+
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    session.wait_for_format("#{mouse_sgr_flag}", "1");
+
+    session.send(&["F4"]);
+    wait_for_path(&marker);
+    session.wait_for_format("#{mouse_sgr_flag}", "0");
+
+    if let Err(error) = std::fs::write(&gate, "go") {
+        panic!("failed to open the editor gate: {error}");
+    }
+    session.wait_for("edited by the editor");
+    session.wait_for_format("#{mouse_sgr_flag}", "1");
 }

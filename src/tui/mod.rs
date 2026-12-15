@@ -15,8 +15,9 @@ use futures_util::StreamExt;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::crossterm::event::{
-    DisableBracketedPaste, EnableBracketedPaste, Event, EventStream, KeyboardEnhancementFlags,
-    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
+    EventStream, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{
@@ -61,6 +62,13 @@ static RAW_MODE: AtomicBool = AtomicBool::new(false);
 static ALTERNATE_SCREEN: AtomicBool = AtomicBool::new(false);
 /// Whether this process enabled bracketed paste.
 static BRACKETED_PASTE: AtomicBool = AtomicBool::new(false);
+/// Whether this process captures the mouse.
+static MOUSE_CAPTURE: AtomicBool = AtomicBool::new(false);
+/// Whether the loaded settings ask for mouse capture.
+///
+/// The flag outlives a temporary restore (the external editor), so
+/// `enable_terminal_modes` can turn capture back on without the config.
+static MOUSE_WANTED: AtomicBool = AtomicBool::new(true);
 /// Whether this process pushed the kitty keyboard flags and must pop them.
 ///
 /// The panic hook reads this flag too, so a panic restores only what was
@@ -89,6 +97,7 @@ pub(crate) async fn run(
     started_at: std::time::Instant,
 ) -> io::Result<()> {
     require_interactive(io::stdin().is_terminal(), io::stdout().is_terminal())?;
+    MOUSE_WANTED.store(config.settings.mouse, Ordering::SeqCst);
 
     let database = paths.data_dir.join("chats.db");
     let store_name = database.display().to_string();
@@ -150,7 +159,8 @@ fn new_app(
     store: Store,
 ) -> io::Result<App> {
     let mut app = App::new(data_dir, config, store);
-    app.set_screen_height(terminal.size()?.height);
+    let size = terminal.size()?;
+    app.set_screen_size(size.width, size.height);
     draw_pending(terminal, &mut app)?;
     Ok(app)
 }
@@ -309,7 +319,8 @@ fn setup_terminal() -> io::Result<TuiTerminal> {
     }
 }
 
-/// Enter raw mode, the alternate screen and bracketed paste.
+/// Enter raw mode, the alternate screen, bracketed paste and, when the setting
+/// asks for it, mouse capture.
 ///
 /// Each mode gets its own flag only after it is enabled, so a failure part-way
 /// through leaves the restore path with an accurate list of what to undo. The
@@ -323,6 +334,11 @@ fn enable_terminal_modes() -> io::Result<()> {
 
     execute!(io::stdout(), EnableBracketedPaste)?;
     BRACKETED_PASTE.store(true, Ordering::SeqCst);
+
+    if MOUSE_WANTED.load(Ordering::SeqCst) {
+        execute!(io::stdout(), EnableMouseCapture)?;
+        MOUSE_CAPTURE.store(true, Ordering::SeqCst);
+    }
 
     Ok(())
 }
@@ -405,6 +421,9 @@ fn restore_writer(path: &Path) -> RestoreWriter {
 fn restore_modes<W: Write>(writer: &mut W) {
     if KEYBOARD_FLAGS_PUSHED.swap(false, Ordering::SeqCst) {
         let _ = execute!(writer, PopKeyboardEnhancementFlags);
+    }
+    if MOUSE_CAPTURE.swap(false, Ordering::SeqCst) {
+        let _ = execute!(writer, DisableMouseCapture);
     }
     if BRACKETED_PASTE.swap(false, Ordering::SeqCst) {
         let _ = execute!(writer, DisableBracketedPaste);

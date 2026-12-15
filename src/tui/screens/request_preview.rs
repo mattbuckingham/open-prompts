@@ -6,10 +6,10 @@
 //! so copying as curl is refused while one is present.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::widgets::{Block, Paragraph};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui_textarea::{Input, TextArea};
 use serde_json::{Map, Value};
 
@@ -17,6 +17,7 @@ use crate::engine::UserDraft;
 use crate::wire::WireRequest;
 
 use super::super::theme::{self, Theme};
+use super::WHEEL_LINES;
 use super::text_input::centred_popup;
 
 /// What the user did in the preview.
@@ -108,6 +109,19 @@ impl RequestPreview {
         self.body.input(Input::from(key));
         self.error = None;
         None
+    }
+
+    /// Scroll the editable body with the wheel; the preview takes no clicks.
+    pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) {
+        let popup = centred_popup(area, 110, area.height);
+        if !popup.contains(Position::new(mouse.column, mouse.row)) {
+            return;
+        }
+        match mouse.kind {
+            MouseEventKind::ScrollUp => self.body.scroll((-WHEEL_LINES, 0)),
+            MouseEventKind::ScrollDown => self.body.scroll((WHEEL_LINES, 0)),
+            _ => {}
+        }
     }
 
     /// Draw the preview over `area`.

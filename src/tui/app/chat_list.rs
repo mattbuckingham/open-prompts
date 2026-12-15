@@ -12,7 +12,7 @@ use super::prompt_file::prompt_state;
 use super::{App, Conversation, Focus, Screen, non_conversation_rows};
 
 /// Two rows per chat: title and model.
-const CHAT_ROW_LINES: u16 = 2;
+pub(super) const CHAT_ROW_LINES: u16 = 2;
 
 /// Rows the sidebar spends on the search line. The block borders are already
 /// counted in `non_conversation_rows`.

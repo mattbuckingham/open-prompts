@@ -210,6 +210,7 @@ fn settings_with(defaults: &Settings, table: &toml::Table) -> Result<Settings, C
             "log_bodies" => settings.log_bodies = bool_field(context, field, value)?,
             "image_warn_bytes" => settings.image_warn_bytes = u64_field(context, field, value)?,
             "theme" => settings.theme = string_field(context, field, value)?,
+            "mouse" => settings.mouse = bool_field(context, field, value)?,
             other => return Err(unknown_field(context, other)),
         }
     }
@@ -726,6 +727,7 @@ preview_before_send = true
 log_bodies = false
 image_warn_bytes = 1024
 theme = "light"
+mouse = false
 prompts_dir = "/prompts"
 "#;
         let config = Config::from_toml(text, Path::new("/cfg"))?;
@@ -735,11 +737,19 @@ prompts_dir = "/prompts"
         assert!(!config.settings.log_bodies);
         assert_eq!(config.settings.image_warn_bytes, 1024);
         assert_eq!(config.settings.theme, "light");
+        assert!(!config.settings.mouse);
         assert_eq!(config.settings.prompts_dir, PathBuf::from("/prompts"));
         assert_eq!(
             config.settings.default_prompt_file,
             PathBuf::from("/prompts/default.md")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn mouse_capture_is_on_by_default() -> Result<(), Box<dyn Error>> {
+        let config = Config::from_toml("[settings]\n", Path::new("/cfg"))?;
+        assert!(config.settings.mouse);
         Ok(())
     }
 

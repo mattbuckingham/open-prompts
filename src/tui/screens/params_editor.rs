@@ -8,17 +8,18 @@
 use std::collections::BTreeMap;
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::widgets::{Block, Paragraph};
 use ratatui_textarea::{Input, TextArea};
 use serde_json::{Map, Value};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
 use crate::storage::Chat;
 use crate::wire::is_secret_header;
 
 use super::super::theme::{self, Theme};
+use super::WHEEL_LINES;
 use super::text_input::centred_popup;
 
 /// What the editor returns to the app after Ctrl+S.
@@ -100,6 +101,19 @@ impl ParamsEditor {
                 self.error = None;
                 None
             }
+        }
+    }
+
+    /// Scroll the document with the wheel; the editor takes no clicks.
+    pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) {
+        let popup = centred_popup(area, 110, area.height);
+        if !popup.contains(Position::new(mouse.column, mouse.row)) {
+            return;
+        }
+        match mouse.kind {
+            MouseEventKind::ScrollUp => self.textarea.scroll((-WHEEL_LINES, 0)),
+            MouseEventKind::ScrollDown => self.textarea.scroll((WHEEL_LINES, 0)),
+            _ => {}
         }
     }
 

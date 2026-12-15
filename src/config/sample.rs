@@ -23,6 +23,9 @@ default_target = "anthropic:claude-opus-5-5"
 # log_bodies = true
 # image_warn_bytes = 5000000
 # theme = "dark"
+# mouse = true
+# Set mouse = false to keep the terminal's own text selection and copy without
+# holding Shift.
 
 [providers.anthropic]
 api_key_env = "ANTHROPIC_API_KEY"

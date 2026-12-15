@@ -1,5 +1,5 @@
 //! Scenario harness for TUI tests: the real app on a `TestBackend`, driven by
-//! key events, with wiremock as every provider.
+//! key and mouse events, with wiremock as every provider.
 //!
 //! A scenario feeds keys through `App::update`, runs the effects and draws a
 //! frame, the same way `tui::run` does. It never touches a terminal or the
@@ -19,13 +19,15 @@ use std::time::Duration;
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::style::Style;
 use tempfile::TempDir;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use wiremock::MockServer;
 
-use crate::config::Config;
+use crate::config::{Config, Settings};
 use crate::engine::{self, AppEvent};
 use crate::storage::{ChatId, NewChat, Store};
 
@@ -55,15 +57,37 @@ pub(crate) struct Scenario {
 impl Scenario {
     /// A 120×40 scenario with these `(title, provider, model)` chats created.
     pub(crate) async fn with_chats(chats: &[(&str, &str, &str)]) -> Scenario {
-        Scenario::new(120, 40, chats).await
+        Scenario::new(120, 40, chats, |_| {}).await
+    }
+
+    /// A 120×40 scenario whose settings `adjust` changes before the app starts.
+    pub(crate) async fn with_settings(
+        chats: &[(&str, &str, &str)],
+        adjust: impl FnOnce(&mut Settings),
+    ) -> Scenario {
+        Scenario::new(120, 40, chats, adjust).await
     }
 
     /// An empty scenario for another terminal size.
     pub(crate) async fn with_size(width: u16, height: u16) -> Scenario {
-        Scenario::new(width, height, &[]).await
+        Scenario::new(width, height, &[], |_| {}).await
     }
 
-    async fn new(width: u16, height: u16, chats: &[(&str, &str, &str)]) -> Scenario {
+    /// A scenario of another size with these `(title, provider, model)` chats.
+    pub(crate) async fn with_size_and_chats(
+        width: u16,
+        height: u16,
+        chats: &[(&str, &str, &str)],
+    ) -> Scenario {
+        Scenario::new(width, height, chats, |_| {}).await
+    }
+
+    async fn new(
+        width: u16,
+        height: u16,
+        chats: &[(&str, &str, &str)],
+        adjust: impl FnOnce(&mut Settings),
+    ) -> Scenario {
         let server = MockServer::start().await;
         let directory = match tempfile::tempdir() {
             Ok(directory) => directory,
@@ -71,6 +95,7 @@ impl Scenario {
         };
 
         let mut config = Config::with_defaults(&directory.path().join("config"));
+        adjust(&mut config.settings);
         for provider in config.providers.values_mut() {
             provider.base_url = server.uri();
             provider.api_key = Some("test-key-0123456789".to_string());
@@ -100,7 +125,7 @@ impl Scenario {
         }
 
         let mut app = App::test_app_with(config, store, directory.path().to_path_buf());
-        app.set_screen_height(height);
+        app.set_screen_size(width, height);
 
         let client = match engine::new_client() {
             Ok(client) => client,
@@ -178,10 +203,62 @@ impl Scenario {
         }
     }
 
+    /// Click at a screen cell, as a press and a release do.
+    pub(crate) fn click(&mut self, column: u16, row: u16) {
+        self.feed_mouse(MouseEventKind::Down(MouseButton::Left), column, row);
+        self.run_effects();
+        self.feed_mouse(MouseEventKind::Up(MouseButton::Left), column, row);
+        self.run_effects();
+    }
+
+    /// Turn the wheel up one step over a screen cell.
+    pub(crate) fn wheel_up(&mut self, column: u16, row: u16) {
+        self.feed_mouse(MouseEventKind::ScrollUp, column, row);
+        self.run_effects();
+    }
+
+    /// Turn the wheel down one step over a screen cell.
+    pub(crate) fn wheel_down(&mut self, column: u16, row: u16) {
+        self.feed_mouse(MouseEventKind::ScrollDown, column, row);
+        self.run_effects();
+    }
+
+    /// Click the first cell of `text` on the current screen and return that
+    /// cell.
+    ///
+    /// Tests name what they click instead of hard-coding cells that move with
+    /// the layout; a missing text panics with the screen.
+    pub(crate) fn click_text(&mut self, text: &str) -> (u16, u16) {
+        let height = self.terminal.backend().buffer().area.height;
+        for row in 0..height {
+            let line = self.row(row);
+            if let Some(byte) = line.find(text) {
+                let column = u16::try_from(line[..byte].chars().count()).unwrap_or(u16::MAX);
+                self.click(column, row);
+                return (column, row);
+            }
+        }
+        panic!("`{text}` is not on the screen:\n{}", self.screen());
+    }
+
+    fn feed_mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
+        self.feed(Event::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }));
+    }
+
     /// Run every effect the last `update` returned, then draw a frame.
     pub(crate) fn run_effects(&mut self) {
         let effects = std::mem::take(&mut self.pending);
         effects::perform_recording(effects, &mut self.app, &self.context, &mut self.recorded);
+        self.draw();
+    }
+
+    /// Draw the current state, for a test that changed the app directly.
+    pub(crate) fn redraw(&mut self) {
         self.draw();
     }
 
