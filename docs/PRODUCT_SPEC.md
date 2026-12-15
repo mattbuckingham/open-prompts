@@ -187,7 +187,16 @@ marked *(manual)*.
 
 ### F8. Rewind and edit history
 
-- Navigate messages: **Ctrl+Up/Down** (or focus the conversation and use ↑/↓) selects a message.
+- Navigate messages: **↑** in an empty prompt selects the last message and moves focus to the
+  conversation; there **↑/↓** select the previous / next message and **Esc** returns to the
+  prompt. **Alt+Up/Down** and **Ctrl+Up/Down** select from anywhere, in terminals and desktops
+  that pass them through (macOS uses Ctrl+Up/Down for Mission Control; Windows Terminal uses
+  Alt+arrows to move between split panes).
+- Scrolling: **PgUp/PgDn** scroll the conversation by a page from the prompt or the
+  conversation; **Home/End** jump to the start / end with the conversation focused. When the
+  selected message is taller than the pane, **↑/↓** first scroll through it (a few lines at a
+  time) and only move to the neighbouring message once its edge is in view, so every line of
+  a long reply can be read with the arrows alone, the last reply included.
 - On a **user** message: **e** edit. The text (and its attachments) load into the prompt
   box in edit mode. Sending replaces that message, **deletes every later message**, and
   requests a new reply. A confirm dialog states how many messages will be deleted.
@@ -247,14 +256,16 @@ marked *(manual)*.
 | F5 | Preview (and optionally edit) the request, then send |
 | Ctrl+A | Attach image |
 | Esc | Stop streaming (or leave edit mode / focus prompt) |
-| Ctrl+Up / Ctrl+Down | Select previous / next message |
+| ↑ (empty prompt), then ↑ / ↓ | Select the last message, then previous / next (F8) |
+| Alt+Up / Alt+Down (or Ctrl+Up / Ctrl+Down) | Select previous / next message from anywhere |
+| PgUp / PgDn · Home / End | Scroll the conversation by a page · to the start / end |
 | e · r · d · y · l · o · t | Edit · regenerate · delete · copy · open log · open image · expand thinking (on the selected message) |
 | Ctrl+L | Exchange log |
 | Ctrl+R | Toggle raw text view |
 | Ctrl+B | Toggle sidebar |
 | Ctrl+F | Search chats |
 | F4 | Edit prompt in `$EDITOR` |
-| F1 | Help |
+| F1 (or **?** outside the prompt and search box) | Help |
 | Ctrl+P | Command palette (every action) |
 | Ctrl+Q | Quit |
 
@@ -265,7 +276,10 @@ marked *(manual)*.
   the conversation pane, the prompt placeholder and the "No chat open" status name Ctrl+N, and
   an empty chat list does too. F1 lists every key: each command with all its keys, and the
   keys each pane and pop-up handles itself (chat list, search, chips, palette, picker, request
-  preview, params editor, exchange log, dialogs). It scrolls, and Esc or F1 closes it. The
+  preview, params editor, exchange log, dialogs). It scrolls, and Esc or F1 closes it. It
+  notes the known clashes: inside tmux, Ctrl+B reaches the app only when pressed twice (Ctrl+A
+  in GNU screen); some terminals (GNOME Terminal, Xfce Terminal) keep F1 for their own help,
+  so **?** opens help too; macOS keyboards need Fn for F-keys. The
   footer, empty states and help take key names from the keymap that handles the keys, so they
   can't disagree with it.
 - First run with no usable provider shows a notice naming the env vars to set. For this notice,
@@ -316,6 +330,8 @@ marked *(manual)*.
   main footer always shows Ctrl+N, Ctrl+P and F1, at 80 columns too.
 - F10.13 Every key the app handles is listed in the F1 help, and every key the help lists does
   what it says.
+- F10.14 In a chat whose last reply is taller than the pane, ↓ (with the reply selected) and
+  PgDn both reach the reply's last line; ↑ in an empty prompt selects that reply.
 
 ### F11. Command-line interface
 

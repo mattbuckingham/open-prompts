@@ -48,12 +48,14 @@ can run in parallel; each still starts from the latest `main`.
   `storage/messages/` and `config/sample.rs`) needs nothing and can run alongside any task
   above, because no open task touches those files; if one in flight does, leave that file for
   T34b. T34b (the rest) goes **after every other open task has merged** (T26, T28–T32, T33,
-  T35, T36 and any later TUI task), since those all rewrite the same files.
+  T35, T36, T37 and any later TUI task), since those all rewrite the same files.
   The matching `.github/review/standards.md` change is already merged (PR #46).
 - **CLI output:** T35 needs nothing open and can run alongside T32 and T33. It touches
   `cli/report.rs`, `cli/mod.rs`, `config/mod.rs` and `tests/cli.rs`. `config/mod.rs` is also
   in T34a's scope: if both are in flight, whichever merges second rebases.
-- **Key discoverability:** T36 needs T32 (PR #54): T32 makes the help screen scroll, adds its
+- **Scrolling:** T37 needs T32 (PR #54), because both change `tui/app.rs` and the
+  conversation view. It goes **before T36**, which documents T37's keys in the footer and help.
+- **Key discoverability:** T36 needs T32 (PR #54) and T37: T32 makes the help screen scroll, adds its
   Mouse note and draws the "+ New chat" labels that T36's empty-state text sits beside. T36
   touches `tui/keymap.rs`, `tui/action.rs`, `tui/view/`, `tui/screens/` and `tui/app/`, so it
   runs after T32 but alongside T33 (theme files) and T35 (CLI files).
@@ -867,6 +869,56 @@ change to what counts as configured (`ProviderConfig::is_configured`).
 
 ---
 
+## Scrolling
+
+### [ ] T37. Reach the end of a long reply; arrows scroll through tall messages (F8, F10.14)
+**Bug (Bucky, 2026-12-15):** scrolling up works, but scrolling down stops at the top of the
+latest reply, so the end of a long reply can't be read. Cause: in the conversation, ↑/↓ don't
+scroll, they move the message selection (`keymap::scrolling_action` →
+`SelectPreviousMessage`/`SelectNextMessage`), and `App::scroll_selected_into_view`
+(`tui/app/history.rs`) only brings the selected message's **first line** into view (`desired =
+start + 1 - height` puts the header on the bottom row). Once the last message is selected, ↓
+has nowhere to go, so the window never moves past that reply's top. The mouse wheel hits the
+same path: with no mouse capture on `main`, most terminals turn the wheel into ↑/↓ key presses
+in the alternate screen. Only PgDn and End reach the bottom today, and only with the
+conversation focused. Fix the arrows, make paging work from the prompt, and move selection to
+the keys Bucky chose. Start from `main` after T32 (PR #54); with mouse capture on, the wheel
+sends real scroll events, so check that T32's wheel scrolling doesn't touch the selection.
+
+- **Arrows scroll through tall messages** (`tui/app/history.rs`, `App::move_message_selection`
+  or its caller). With a message selected, ↓: if the selected message's last line is below the
+  pane, scroll down 3 lines (not past that last line) and keep the selection; otherwise select
+  the next message as today. When the last message is selected and its end is visible, ↓
+  does nothing. ↑ mirrors it: scroll up within the selected message until its first line is
+  visible, then select the previous one. The view already records each message's first line
+  (`message_starts`); record each message's line count too (or the next start, with the
+  total for the last one) so this needs no guessed heights.
+- **New selection keys** (keymap, `tui/keymap.rs`):
+  - ↑ in the prompt when the prompt is **empty** selects the last message and moves focus to
+    the conversation (with text in the prompt, ↑ still moves the cursor);
+  - Alt+↑/↓ select previous/next from any pane (global), same as Ctrl+↑/↓, which stay;
+  - Esc in the conversation still returns to the prompt (T29).
+- **Paging from the prompt**: PgUp/PgDn in the prompt scroll the conversation by a page (the
+  prompt never pages; ratatui-textarea's own PgUp/PgDn handling is not used). Home/End keep
+  moving the cursor in the prompt and scroll to start/end only with the conversation focused.
+- **Keep scroll and selection independent**: PgUp/PgDn, Home/End and the wheel move the window
+  without changing the selection; the next ↑/↓ first scrolls the selected message back into
+  view (today's `scroll_selected_into_view`) before stepping.
+- **Tests** (scenario snapshots, failing first per AGENTS.md):
+  - a chat whose last reply is three panes tall: select it, press ↓ repeatedly, and the last
+    line of the reply appears (this test fails on today's `main`);
+  - the same with PgDn from the prompt, without moving focus;
+  - ↑ in an empty prompt selects the last message and focuses the conversation; ↑ with text
+    in the prompt moves the cursor instead;
+  - Alt+↓ from the prompt selects the next message;
+  - ↑ through a tall middle message scrolls it, then selects the message above.
+  Unit tests for the new step-or-scroll arithmetic (message shorter than the pane, taller,
+  last message, first message).
+- **Checks:** CI checks pass. No new crate. The keymap table T36 builds will pick these
+  bindings up; until then, update `Action::keys()` and the footer strings for the new keys.
+
+---
+
 ## Key discoverability
 
 ### [ ] T36. Show the essential keys: footer hints, empty states and a complete F1 help (F10.11–F10.13)
@@ -914,6 +966,7 @@ and the "+ New chat" labels; check file names against `main` first.
   - prompt, chat open: `Enter send · Shift+Enter newline · Ctrl+O model · Ctrl+A attach ·
     F5 preview · Ctrl+N new · Ctrl+P palette · F1 all keys`; while a reply streams, `Esc stop`
     comes first
+  - prompt, chat open and empty: also `↑ select message`, before `Ctrl+O model`
   - conversation, nothing selected: `↑/↓ select · PgUp/PgDn scroll · Ctrl+L log · Ctrl+N new ·
     Ctrl+P palette · F1 all keys`
   - conversation, a message selected: `e edit · r regen · d delete · y copy · l log · Esc
@@ -943,7 +996,15 @@ and the "+ New chat" labels; check file names against `main` first.
   - a first line: `The footer shows the keys for where you are. Ctrl+P runs any command by
     name.`, and T32's Mouse note kept;
   - help opens scrolled to the top each time; Esc closes it as well as F1 (add Esc if T32
-    didn't). The title says how to scroll and close.
+    didn't). The title says how to scroll and close;
+  - **?** also opens help whenever the prompt and the search box don't have focus (the chat
+    list, the conversation, the chips), because GNOME Terminal and Xfce Terminal keep F1 for
+    their own help and Mac keyboards need Fn for F-keys. Add it as a binding, so it shows in
+    the table and the help;
+  - a short "Key clashes" note: inside tmux press Ctrl+B twice (Ctrl+A twice in GNU screen);
+    some terminals keep F1, so use ?; on macOS Ctrl+↑/↓ belong to Mission Control and in
+    Windows Terminal Alt+arrows move between split panes, so use ↑ from an empty prompt; every
+    command is also in the palette (Ctrl+P).
 - **Spec:** PRODUCT_SPEC F10 "Key hints" and F10.11–F10.13 are already written (docs PR).
 - **Tests**:
   - keymap unit tests: every `Action::all()` entry has a binding or is in the palette-only
