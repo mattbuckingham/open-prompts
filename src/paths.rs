@@ -1,7 +1,5 @@
 //! Config and data directories (XDG on Unix, known folders on Windows).
-//!
-//! This module resolves and creates paths. It must not read configuration
-//! values or decide which files the app uses; `config.rs` and `storage/` do that.
+//! Resolves paths; must not read config values or choose app files.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -9,24 +7,17 @@ use std::path::{Path, PathBuf};
 use directories::BaseDirs;
 use thiserror::Error;
 
-/// The app's directories and the `OPEN_PROMPTS_CONFIG` override.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
-    /// Configuration directory; `config.toml` lives here unless overridden.
     pub config_dir: PathBuf,
-    /// Data directory holding `chats.db` and the attachment store.
     pub data_dir: PathBuf,
-    /// `OPEN_PROMPTS_CONFIG` when it is set and non-empty.
     config_file_override: Option<PathBuf>,
 }
 
-/// Why the directories could not be resolved.
 #[derive(Debug, Error)]
 pub enum PathsError {
-    /// The environment has no home directory to fall back on.
     #[error("cannot find the home directory; set HOME (or USERPROFILE on Windows)")]
     NoHomeDirectory,
-    /// `OPEN_PROMPTS_CONFIG` was set to a relative path.
     #[error("OPEN_PROMPTS_CONFIG must be an absolute path, got `{value}`")]
     ConfigOverrideNotAbsolute {
         /// The rejected value.
@@ -35,7 +26,6 @@ pub enum PathsError {
 }
 
 impl Paths {
-    /// Resolve the directories from the process environment.
     pub fn resolve() -> Result<Paths, PathsError> {
         let base = BaseDirs::new().ok_or(PathsError::NoHomeDirectory)?;
         resolve_from(
@@ -45,7 +35,6 @@ impl Paths {
         )
     }
 
-    /// The configuration file: `OPEN_PROMPTS_CONFIG` wins over `<config_dir>/config.toml`.
     pub fn config_file(&self) -> PathBuf {
         match &self.config_file_override {
             Some(path) => path.clone(),
@@ -54,8 +43,8 @@ impl Paths {
     }
 }
 
-/// Resolve directories from an injected environment. Tests pass a closure so
-/// they can cover the XDG rules without mutating the process environment.
+// Tests pass a closure so they can cover the XDG rules without changing the
+// process environment.
 fn resolve_from(
     env: &dyn Fn(&str) -> Option<OsString>,
     home: &Path,
@@ -72,11 +61,7 @@ fn resolve_from(
 }
 
 /// Windows keeps configuration under roaming app data and everything else
-/// under local app data.
-///
-/// The product targets `%APPDATA%\open-prompts`. Unset, empty or relative
-/// `%APPDATA%`/`%LOCALAPPDATA%` values fall back to `<home>/AppData/Roaming`
-/// and `<home>/AppData/Local`.
+/// under local app data; unset, empty or relative values fall back under `<home>`.
 fn resolve_windows(
     env: &dyn Fn(&str) -> Option<OsString>,
     home: &Path,
@@ -93,8 +78,7 @@ fn resolve_windows(
     })
 }
 
-/// An XDG base directory: the env var when it holds an absolute path, otherwise
-/// `<home>/<fallback>`. The XDG spec says empty and relative values are ignored.
+/// The XDG spec says empty and relative env values are ignored, falling back to `<home>`.
 fn xdg_dir(
     env: &dyn Fn(&str) -> Option<OsString>,
     name: &str,
@@ -104,14 +88,13 @@ fn xdg_dir(
     env_absolute(env, name).unwrap_or_else(|| home.join(fallback))
 }
 
-/// The value of an environment variable when it is an absolute path.
 fn env_absolute(env: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
     let path = PathBuf::from(env(name)?);
     path.is_absolute().then_some(path)
 }
 
-/// `OPEN_PROMPTS_CONFIG`, ignoring an unset or empty variable. A relative path
-/// would resolve against the launch directory, so it is rejected instead.
+/// A relative `OPEN_PROMPTS_CONFIG` would resolve against the launch directory,
+/// so it is rejected instead.
 fn config_override(env: &dyn Fn(&str) -> Option<OsString>) -> Result<Option<PathBuf>, PathsError> {
     let Some(value) = env("OPEN_PROMPTS_CONFIG") else {
         return Ok(None);
@@ -132,7 +115,6 @@ fn config_override(env: &dyn Fn(&str) -> Option<OsString>) -> Result<Option<Path
 mod tests {
     use super::*;
 
-    /// An environment lookup backed by a fixed list of variables.
     fn env(pairs: &[(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
         move |name| {
             pairs

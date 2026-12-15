@@ -1,10 +1,5 @@
-//! Real-terminal smoke tests: the built binary in a detached tmux session,
-//! against a mock provider.
-//!
-//! Ignored by default. Run them with:
-//!
-//!     cargo test --locked --test tmux -- --ignored
-//!
+//! Real-terminal smoke tests: the built binary in a detached tmux session against a mock provider.
+//! Ignored by default; run with `cargo test --locked --test tmux -- --ignored`.
 //! They skip with a printed message when `tmux` is not installed.
 
 #![cfg(target_os = "linux")]
@@ -31,12 +26,10 @@ fn tmux_available() -> bool {
         .unwrap_or(false)
 }
 
-/// Quote a value for `/bin/sh -c`.
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
-/// Isolated XDG directories and a config file.
 struct TestEnv {
     directory: TempDir,
     config_file: PathBuf,
@@ -67,7 +60,6 @@ impl TestEnv {
         }
     }
 
-    /// Run this script as `$EDITOR` instead of the user's editor.
     fn use_editor(&mut self, script: &Path) {
         self.editor = Some(script.to_path_buf());
     }
@@ -76,7 +68,6 @@ impl TestEnv {
         self.write_config(server, "");
     }
 
-    /// Point the anthropic provider at `server` and add `settings` lines.
     fn write_config(&self, server: &MockServer, settings: &str) {
         let config = format!(
             "[settings]\n{settings}\n[providers.anthropic]\nbase_url = \"{}\"\napi_key = \"test-key-0123456789\"\n",
@@ -91,8 +82,7 @@ impl TestEnv {
         self.data_home.join("open-prompts").join("chats.db")
     }
 
-    /// The shell command a tmux pane runs: the app, its exit status, then a
-    /// sleep so the pane survives the exit and the test can read its output.
+    /// The app, its exit status, then a sleep so the pane survives the exit.
     fn script(&self) -> String {
         let home = self.directory.path();
         let editor = match &self.editor {
@@ -116,7 +106,7 @@ impl TestEnv {
     }
 }
 
-/// One detached tmux session. Dropping it kills the session.
+/// Dropping it kills the session.
 struct Session {
     name: String,
 }
@@ -207,7 +197,6 @@ impl Session {
         }
     }
 
-    /// One tmux format value for this session's pane.
     fn format(&self, format: &str) -> String {
         match Command::new("tmux")
             .args(["display-message", "-p", "-t", &self.name, format])
@@ -220,7 +209,6 @@ impl Session {
         }
     }
 
-    /// Wait until a tmux format reads `expected`.
     fn wait_for_format(&self, format: &str, expected: &str) {
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -254,12 +242,10 @@ impl Drop for Session {
     }
 }
 
-/// Seed one chat so the app opens straight into it.
 fn seed_chat(database: &Path) {
     seed_chats(database, &["Smoke chat"]);
 }
 
-/// Seed one chat per title and return the first chat's id.
 fn seed_chats(database: &Path, titles: &[&str]) -> ChatId {
     let mut store = match Store::open(database) {
         Ok(store) => store,
@@ -279,7 +265,6 @@ fn seed_chats(database: &Path, titles: &[&str]) -> ChatId {
     first
 }
 
-/// Store `contents` as user messages in `chat_id`.
 fn seed_messages(database: &Path, chat_id: ChatId, contents: &[&str]) {
     let mut store = match Store::open(database) {
         Ok(store) => store,
@@ -306,7 +291,6 @@ fn find_cell(screen: &str, text: &str) -> (u16, u16) {
     panic!("`{text}` is not on the screen:\n{screen}");
 }
 
-/// Wait for `path` to appear, which a test script creates.
 fn wait_for_path(path: &Path) {
     let deadline = Instant::now() + TIMEOUT;
     while !path.exists() {

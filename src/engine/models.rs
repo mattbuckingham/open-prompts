@@ -1,8 +1,5 @@
 //! Live provider model lists.
-//!
-//! This module performs the models HTTP request, which is why it lives in the
-//! engine: it must not be duplicated by the CLI or the TUI. It never builds a
-//! chat request and never touches storage.
+//! Performs the models HTTP request, never builds a chat request or touches storage.
 
 use serde_json::Value;
 use thiserror::Error;
@@ -12,34 +9,26 @@ use crate::providers::{self, Adapter};
 
 use super::send::header_map;
 
-/// Why a provider's model list could not be fetched.
 #[derive(Debug, Error)]
 pub enum ModelListError {
-    /// The request failed before a response arrived.
     #[error("request to {url} failed: {message}")]
     Request {
         /// The models endpoint.
         url: String,
-        /// The network or HTTP-layer error.
         message: String,
     },
-    /// The provider answered with an error status.
     #[error("HTTP {status}: {body}")]
     Http {
         /// The status the provider returned.
         status: u16,
-        /// The provider's error body, verbatim.
         body: String,
     },
-    /// The response body was not JSON.
     #[error("the models response from {url} is not valid JSON: {message}")]
     Json {
         /// The models endpoint.
         url: String,
-        /// The JSON parser's message.
         message: String,
     },
-    /// A configured header would not convert to an HTTP header.
     #[error("cannot build the models request: {message}")]
     Headers {
         /// The invalid name or value, never the value itself for a secret.
@@ -47,11 +36,8 @@ pub enum ModelListError {
     },
 }
 
-/// Fetch one provider's models from its live list endpoint.
-///
-/// Provider headers and the auth header are sent exactly as configured; the
-/// adapter parses the response shape. The error body is shown verbatim, so a
-/// provider rejection is never hidden behind a generic message.
+/// Sends provider headers and auth exactly as configured; the error body is shown
+/// verbatim, so a provider rejection is never hidden behind a generic message.
 pub async fn list_models(
     client: &reqwest::Client,
     provider: &ProviderConfig,
@@ -87,7 +73,6 @@ pub async fn list_models(
     Ok(adapter.parse_models(&json))
 }
 
-/// The headers a models request carries: version, provider headers and auth.
 fn model_headers(
     adapter: &dyn Adapter,
     provider: &ProviderConfig,

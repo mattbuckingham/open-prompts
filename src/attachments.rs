@@ -1,7 +1,5 @@
 //! Image import and loading: signature sniffing, sha256, dimensions and copies.
-//!
-//! Images are stored exactly as received. This module must not resize or
-//! re-encode them.
+//! Images are stored exactly as received; never resized or re-encoded.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -13,23 +11,16 @@ use thiserror::Error;
 /// Bytes needed to recognise every supported signature (WebP needs 12).
 const HEADER_BYTES: usize = 12;
 
-/// The image formats the app accepts.
-///
-/// The format comes from the file signature, never from the file extension.
+/// Formats come from the file signature, never from the file extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageFormat {
-    /// PNG (`image/png`).
     Png,
-    /// JPEG (`image/jpeg`), including files named `.png`.
     Jpeg,
-    /// GIF (`image/gif`).
     Gif,
-    /// WebP (`image/webp`).
     WebP,
 }
 
 impl ImageFormat {
-    /// The MIME type used when the image is sent to a provider.
     pub const fn mime(self) -> &'static str {
         match self {
             ImageFormat::Png => "image/png",
@@ -39,7 +30,6 @@ impl ImageFormat {
         }
     }
 
-    /// The stored-file extension, without a dot.
     pub const fn ext(self) -> &'static str {
         match self {
             ImageFormat::Png => "png",
@@ -49,7 +39,6 @@ impl ImageFormat {
         }
     }
 
-    /// Parse an extension previously stored by [`Self::ext`].
     pub fn from_extension(extension: &str) -> Option<ImageFormat> {
         match extension {
             "png" => Some(ImageFormat::Png),
@@ -61,58 +50,44 @@ impl ImageFormat {
     }
 }
 
-/// The metadata of an image copied into the attachment store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedImage {
     /// Lowercase hex SHA-256 of the file contents.
     pub sha256: String,
-    /// The format detected from the file signature.
     pub format: ImageFormat,
-    /// File size in bytes.
     pub bytes: u32,
-    /// Image width in pixels.
     pub width: u32,
-    /// Image height in pixels.
     pub height: u32,
 }
 
-/// Why an image could not be imported or loaded.
 #[derive(Debug, Error)]
 pub enum AttachmentError {
-    /// The source or stored file could not be read or written.
     #[error("cannot access attachment `{}`: {source}", path.display())]
     Io {
-        /// The file or directory that failed.
         path: PathBuf,
-        /// The operating-system error.
         #[source]
         source: io::Error,
     },
-    /// The signature is unsupported or the bytes cannot be decoded.
     #[error("`{}` is not a readable PNG, JPEG, GIF or WebP image", path.display())]
     NotImage {
         /// The rejected source file.
         path: PathBuf,
     },
-    /// The file or one of its dimensions does not fit the stored `u32` columns.
     #[error("image `{}` is too large to record", path.display())]
     TooLarge {
         /// The rejected source file.
         path: PathBuf,
     },
-    /// A file already occupies the content-addressed name with other bytes.
     #[error("the attachment `{}` already exists with different contents", path.display())]
     Conflict {
         /// The path that is already occupied.
         path: PathBuf,
     },
-    /// A stored file no longer matches the hash in its name.
     #[error("stored attachment `{}` does not match its hash", path.display())]
     Corrupt {
         /// The stored file that failed verification.
         path: PathBuf,
     },
-    /// A stored hash or extension is not one this module writes.
     #[error("invalid attachment reference `{value}`")]
     InvalidReference {
         /// The rejected value.
@@ -120,13 +95,10 @@ pub enum AttachmentError {
     },
 }
 
-/// Copy an image into `attachments_dir` and return its metadata.
+/// Stores the file as `<sha256>.<ext>`; re-importing the same bytes is a no-op,
+/// so the original can be deleted afterwards (F9.3).
 ///
-/// The file is stored as `<sha256>.<ext>`. Importing the same bytes again is a
-/// no-op, and the original file can be deleted afterwards (PRODUCT_SPEC F9.3).
-///
-/// This function performs blocking file I/O, so callers in an async task must
-/// run it through `spawn_blocking`.
+/// Blocking file I/O: async callers must run it through `spawn_blocking`.
 pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, AttachmentError> {
     let metadata = fs::metadata(source).map_err(|source_error| AttachmentError::Io {
         path: source.to_path_buf(),
@@ -178,11 +150,8 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     })
 }
 
-/// Write the bytes under their content address, accepting an identical copy.
-///
-/// `create_new` never replaces an existing entry, so a re-import or a race with
-/// another process cannot overwrite the stored file. An existing entry is
-/// trusted only when its bytes hash to the same name.
+/// `create_new` never replaces an existing entry, so a re-import or race cannot
+/// overwrite it; an occupied path is accepted only when its bytes match `sha256`.
 fn store_image(path: &Path, data: &[u8], sha256: &str) -> Result<(), AttachmentError> {
     match OpenOptions::new().write(true).create_new(true).open(path) {
         Ok(mut file) => {
@@ -204,7 +173,6 @@ fn store_image(path: &Path, data: &[u8], sha256: &str) -> Result<(), AttachmentE
     }
 }
 
-/// Accept an occupied path only when its contents still hash to `sha256`.
 fn verify_existing(path: &Path, sha256: &str) -> Result<(), AttachmentError> {
     let data = fs::read(path).map_err(|source| AttachmentError::Io {
         path: path.to_path_buf(),
@@ -219,11 +187,8 @@ fn verify_existing(path: &Path, sha256: &str) -> Result<(), AttachmentError> {
     }
 }
 
-/// Read a stored image by hash and extension.
-///
-/// The hash must be 64 lowercase hex characters and the extension must be one
-/// this module writes, so a stored reference cannot reach outside
-/// `attachments_dir`.
+/// The hash must be 64 lowercase hex and the extension must be one this module
+/// writes, so a stored reference cannot reach outside `attachments_dir`.
 pub fn load(attachments_dir: &Path, sha256: &str, ext: &str) -> Result<Vec<u8>, AttachmentError> {
     let format =
         ImageFormat::from_extension(ext).ok_or_else(|| AttachmentError::InvalidReference {
@@ -245,7 +210,6 @@ pub fn load(attachments_dir: &Path, sha256: &str, ext: &str) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
-/// Detect the image format from its leading bytes.
 pub fn sniff(data: &[u8]) -> Option<ImageFormat> {
     const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     if data.starts_with(PNG) {
@@ -261,7 +225,6 @@ pub fn sniff(data: &[u8]) -> Option<ImageFormat> {
     }
 }
 
-/// A SHA-256 in the lowercase hex form used for stored file names.
 fn is_sha256(value: &str) -> bool {
     value.len() == 64
         && value
@@ -269,12 +232,10 @@ fn is_sha256(value: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// The lowercase hex SHA-256 of `data`.
 fn sha256_hex(data: &[u8]) -> String {
     hex_digest(&Sha256::digest(data))
 }
 
-/// Format a digest as lowercase hex without an extra dependency.
 fn hex_digest(digest: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(digest.len() * 2);
@@ -293,7 +254,6 @@ mod tests {
 
     use super::*;
 
-    /// A fixture image from `tests/fixtures/images`.
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
@@ -302,7 +262,6 @@ mod tests {
             .join(name)
     }
 
-    /// A temporary directory to treat as the attachment store.
     fn store() -> Result<TempDir, Box<dyn Error>> {
         Ok(tempdir()?)
     }

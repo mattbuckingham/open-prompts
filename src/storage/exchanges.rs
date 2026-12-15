@@ -1,7 +1,5 @@
 //! Exchange log queries: masked request, raw response and outcome.
-//!
-//! Stored requests already have attachment placeholders and masked keys; this
-//! module must not unmask them.
+//! Stored requests already have attachment placeholders and masked keys; never unmask them.
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -10,23 +8,17 @@ use super::{
     ChatId, MessageId, Result, StorageError, Store, is_secret_header, mask_secret, now_millis,
 };
 
-/// The database ID of an exchange.
 pub type ExchangeId = i64;
 
-/// How a send finished.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
-    /// The provider completed the reply.
     Ok,
-    /// The provider or the network returned an error.
     Error,
-    /// The user stopped the reply.
     Stopped,
 }
 
 impl Outcome {
-    /// The value stored in the `outcome` column.
     pub fn as_str(self) -> &'static str {
         match self {
             Outcome::Ok => "ok",
@@ -35,7 +27,6 @@ impl Outcome {
         }
     }
 
-    /// Parse the `outcome` column.
     fn parse(value: &str) -> Result<Outcome> {
         match value {
             "ok" => Ok(Outcome::Ok),
@@ -49,82 +40,64 @@ impl Outcome {
     }
 }
 
-/// The request as it will be logged before the send starts.
 #[derive(Debug, Clone)]
 pub struct NewExchange {
-    /// The chat the request belongs to.
     pub chat_id: ChatId,
     /// The assistant message this exchange produced, once it exists.
     pub message_id: Option<MessageId>,
     /// JSON `{method, url, headers (masked), body (placeholders)}`.
     pub request: String,
-    /// Whether the user edited the preview before sending.
     pub edited: bool,
 }
 
-/// What a finished send recorded.
 #[derive(Debug, Clone)]
 pub struct ExchangeUpdate {
-    /// The HTTP status, or `None` for a network error.
+    /// `None` for a network error.
     pub status_code: Option<u16>,
-    /// Raw response headers, when the provider sent them.
     pub response_headers: Option<String>,
     /// Raw SSE text or error body.
     pub response_raw: Option<String>,
-    /// How the send finished.
     pub outcome: Outcome,
 }
 
-/// The fields the exchange log list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExchangeSummary {
-    /// The database ID.
     pub id: ExchangeId,
-    /// The chat the request belongs to.
     pub chat_id: ChatId,
-    /// The assistant message this exchange produced, once it exists.
     pub message_id: Option<MessageId>,
-    /// Start time in unix milliseconds.
+    /// Unix milliseconds.
     pub started_at: i64,
-    /// Finish time in unix milliseconds.
+    /// Unix milliseconds.
     pub finished_at: Option<i64>,
-    /// Whether the user edited the preview before sending.
     pub edited: bool,
-    /// The HTTP status, or `None` for a network error.
+    /// `None` for a network error.
     pub status_code: Option<u16>,
-    /// How the send finished, or `None` while it is running.
+    /// `None` while it is running.
     pub outcome: Option<Outcome>,
 }
 
-/// A full exchange log detail row.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Exchange {
-    /// The database ID.
     pub id: ExchangeId,
-    /// The chat the request belongs to.
     pub chat_id: ChatId,
-    /// The assistant message this exchange produced, once it exists.
     pub message_id: Option<MessageId>,
-    /// Start time in unix milliseconds.
+    /// Unix milliseconds.
     pub started_at: i64,
-    /// Finish time in unix milliseconds.
+    /// Unix milliseconds.
     pub finished_at: Option<i64>,
     /// JSON `{method, url, headers (masked), body (placeholders)}`.
     pub request: String,
-    /// Whether the user edited the preview before sending.
     pub edited: bool,
-    /// The HTTP status, or `None` for a network error.
+    /// `None` for a network error.
     pub status_code: Option<u16>,
-    /// Raw response headers, when the provider sent them.
     pub response_headers: Option<String>,
     /// Raw SSE text or error body.
     pub response_raw: Option<String>,
-    /// How the send finished, or `None` while it is running.
+    /// `None` while it is running.
     pub outcome: Option<Outcome>,
 }
 
 impl Store {
-    /// Insert a running exchange and return its ID.
     pub fn start_exchange(&mut self, new: &NewExchange) -> Result<ExchangeId> {
         self.conn.execute(
             "INSERT INTO exchanges (chat_id, message_id, started_at, request, edited)
@@ -140,12 +113,8 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// Record how a running exchange finished. Returns `false` when it is gone.
-    ///
-    /// `secrets` are the provider credential values (API keys and credential
-    /// header values). They are masked in the response body, and
-    /// credential-looking response headers are masked too. The engine must pass
-    /// every secret it knows; storage can only mask what it is given.
+    /// `secrets` are provider credential values masked in the response body, and
+    /// credential-looking response headers are masked too. Returns `false` when gone.
     pub fn finish_exchange(
         &mut self,
         id: ExchangeId,
@@ -155,15 +124,9 @@ impl Store {
         finish_exchange_row(&self.conn, id, update, secrets)
     }
 
-    /// Insert the assistant message and finish its exchange in one transaction.
-    ///
-    /// A generation's reply and the log entry that produced it either both
-    /// exist or neither does, so the log never points at a missing message.
-    /// Returns the new message's ID.
-    ///
-    /// `secrets` are redacted from the message text and the exchange response,
-    /// so a provider that echoes a key in an error body cannot leave it in the
-    /// database or replay it as history.
+    /// Inserts the message and finishes its exchange in one transaction, so the log
+    /// never points at a missing message. `secrets` are redacted from both, so a
+    /// provider that echoes a key in an error body cannot leave it in the database.
     pub fn record_generation(
         &mut self,
         chat_id: ChatId,
@@ -184,7 +147,6 @@ impl Store {
         Ok(message_id)
     }
 
-    /// Load one full exchange, or `None` when it does not exist.
     pub fn exchange(&self, id: ExchangeId) -> Result<Option<Exchange>> {
         let raw = self
             .conn
@@ -202,7 +164,7 @@ impl Store {
         }
     }
 
-    /// List a chat's exchanges oldest first, without their bodies.
+    /// Oldest first, without their bodies.
     pub fn list_exchanges(&self, chat_id: ChatId) -> Result<Vec<ExchangeSummary>> {
         let mut statement = self.conn.prepare(
             "SELECT id, chat_id, message_id, started_at, finished_at, edited,
@@ -229,8 +191,6 @@ impl Store {
     }
 }
 
-/// Write a finished exchange's metadata and bodies.
-///
 /// Takes a `Connection` so it can run inside the caller's transaction.
 fn finish_exchange_row(
     conn: &Connection,
@@ -263,7 +223,6 @@ fn finish_exchange_row(
     Ok(changed > 0)
 }
 
-/// The raw columns of an exchange without its bodies.
 struct RawExchangeSummary {
     id: ExchangeId,
     chat_id: ChatId,
@@ -276,7 +235,6 @@ struct RawExchangeSummary {
 }
 
 impl RawExchangeSummary {
-    /// Parse the outcome and status columns.
     fn into_summary(self) -> Result<ExchangeSummary> {
         let outcome = match self.outcome {
             Some(value) => Some(Outcome::parse(&value)?),
@@ -295,7 +253,6 @@ impl RawExchangeSummary {
     }
 }
 
-/// The raw columns of a full exchange row.
 struct RawExchange {
     id: ExchangeId,
     chat_id: ChatId,
@@ -310,7 +267,6 @@ struct RawExchange {
     outcome: Option<String>,
 }
 
-/// Read one full exchange row.
 fn raw_exchange(row: &Row<'_>) -> rusqlite::Result<RawExchange> {
     Ok(RawExchange {
         id: row.get(0)?,
@@ -328,7 +284,6 @@ fn raw_exchange(row: &Row<'_>) -> rusqlite::Result<RawExchange> {
 }
 
 impl RawExchange {
-    /// Parse the outcome column into an [`Exchange`].
     fn into_exchange(self) -> Result<Exchange> {
         let outcome = match self.outcome {
             Some(value) => Some(Outcome::parse(&value)?),
@@ -350,7 +305,6 @@ impl RawExchange {
     }
 }
 
-/// Convert a stored status column to `u16`, naming bad values.
 fn parse_status_code(value: Option<i64>) -> Result<Option<u16>> {
     match value {
         Some(code) => match u16::try_from(code) {
@@ -364,7 +318,6 @@ fn parse_status_code(value: Option<i64>) -> Result<Option<u16>> {
     }
 }
 
-/// Mask credential-looking values in raw response header lines.
 fn mask_response_headers(headers: &str) -> String {
     headers
         .lines()
@@ -378,10 +331,7 @@ fn mask_response_headers(headers: &str) -> String {
         .join("\n")
 }
 
-/// Copy a message with known secrets removed from its display text.
-///
-/// Provider errors can echo a key; the message is stored history and may be
-/// replayed on the next send, so it gets the same redaction as the exchange.
+/// Provider errors can echo a key, and history is replayed, so redact it too.
 fn redact_message(message: &NewMessage, secrets: &[String]) -> NewMessage {
     let mut redacted = message.clone();
     redacted.content = redact_secrets(&message.content, secrets);

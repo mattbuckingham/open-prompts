@@ -1,6 +1,5 @@
 //! Anthropic Messages API adapter.
-//!
-//! Builds request JSON and accumulates SSE events. No I/O.
+//! Builds request JSON and accumulates SSE events; no I/O.
 
 use std::collections::BTreeMap;
 
@@ -15,21 +14,15 @@ use super::{
     join_url,
 };
 
-/// Path appended to the provider's base URL.
 const MESSAGES_PATH: &str = "v1/messages";
-/// Models endpoint, including the page size from docs/PROVIDERS.md.
+/// Includes the page size from docs/PROVIDERS.md.
 const MODELS_PATH: &str = "v1/models?limit=1000";
-/// Body fields the adapter owns; chat params may not replace them, including
-/// fields this adapter may omit (such as `system` when there is no prompt).
-///
-/// `max_tokens` is deliberately absent: the API requires it, but its value is
-/// a chat param. New chats copy the provider's `default_params` (which include
-/// `max_tokens`), and the engine deep-merges the chat's params over this body
-/// (ARCHITECTURE §6). `temperature`, `tools`, `metadata` and every other
-/// optional field are chat params too, so they stay under the user's control.
+/// Body fields the adapter owns, including fields it may omit. `max_tokens` is
+/// deliberately absent: the API requires it, but the value is a chat param whose
+/// default comes from the provider's `default_params` (ARCHITECTURE §6). Other
+/// optional fields are chat params too, under the user's control.
 const RESERVED_BODY_KEYS: &[&str] = &["model", "messages", "system", "stream"];
 
-/// The Anthropic Messages API adapter.
 #[derive(Debug, Clone, Copy)]
 pub struct AnthropicAdapter;
 
@@ -55,9 +48,7 @@ impl Adapter for AnthropicAdapter {
 
         BuiltRequest {
             url: join_url(&provider.base_url, MESSAGES_PATH),
-            // content-type, accept, user-agent, the provider's configured
-            // headers and this auth header are added by the engine, in the
-            // order the request preview shows.
+            // The engine adds common, provider and auth headers in preview order.
             headers: Vec::new(),
             body: Value::Object(body),
         }
@@ -87,9 +78,9 @@ impl Adapter for AnthropicAdapter {
     }
 }
 
-/// One message object. Native content is replayed exactly as stored, and only
-/// for an assistant turn: a user turn is always built from its parts, so a
-/// `$attachment:` placeholder can never enter replayed history.
+/// Native content is replayed exactly as stored, and only for an assistant turn:
+/// a user turn is always built from its parts, so a `$attachment:` placeholder can
+/// never enter replayed history.
 fn message_for(turn: &Turn) -> Value {
     let content = match (&turn.native, turn.role) {
         (Some(native), Role::Assistant) => native.clone(),
@@ -104,7 +95,6 @@ fn message_for(turn: &Turn) -> Value {
     Value::Object(message)
 }
 
-/// The Anthropic role name for a neutral role.
 fn role_name(role: Role) -> &'static str {
     match role {
         Role::User => "user",
@@ -112,9 +102,8 @@ fn role_name(role: Role) -> &'static str {
     }
 }
 
-/// Image blocks first, then text blocks, whatever order the parts are in.
-///
-/// An empty text part adds no block, so an image-only message stays valid.
+/// Image blocks first, then text blocks, whatever order the parts are in; an empty
+/// text part adds no block, so an image-only message stays valid.
 fn content_blocks(parts: &[Part]) -> Vec<Value> {
     let mut blocks = Vec::with_capacity(parts.len());
     for part in parts {
@@ -132,7 +121,7 @@ fn content_blocks(parts: &[Part]) -> Vec<Value> {
     blocks
 }
 
-/// An image block; the placeholder is expanded by `WireRequest` on send.
+/// The placeholder is expanded by `WireRequest` on send.
 fn image_block(sha256: &str, mime: &str) -> Value {
     json!({
         "type": "image",
@@ -144,42 +133,29 @@ fn image_block(sha256: &str, mime: &str) -> Value {
     })
 }
 
-/// A text block.
 fn text_block(text: &str) -> Value {
     json!({"type": "text", "text": text})
 }
 
-/// Rebuilds Anthropic content blocks as their SSE events arrive.
-///
-/// The full block list is what the message stores as `native`, so it can be
-/// replayed verbatim: current Claude models tie thinking blocks to the
-/// conversation.
+/// The full block list is stored as `native` for replay verbatim: current Claude
+/// models tie thinking blocks to the conversation.
 #[derive(Debug, Default)]
 pub struct AnthropicAccumulator {
     /// Content blocks by their `index`, kept in index order for `native`.
     blocks: BTreeMap<usize, Value>,
-    /// Visible text received so far.
     text: String,
-    /// Thinking text received so far.
     thinking: String,
-    /// Input tokens from `message_start`.
     input_tokens: Option<u64>,
-    /// Output tokens from the last `message_delta`.
     output_tokens: Option<u64>,
-    /// The stop reason from `message_delta`.
     stop_reason: Option<String>,
-    /// The stop details sent with that reason, when there are any.
     stop_details: Option<Value>,
     /// Whether `Stop` has been reported, so a repeated delta cannot emit it twice.
     stop_reported: bool,
 }
 
 impl AnthropicAccumulator {
-    /// Feed one complete SSE frame and return what it produced.
-    ///
-    /// The JSON `type` field is authoritative, not the SSE `event:` name: the
-    /// name repeats the same value for Anthropic, and a frame with no JSON
-    /// type is ignored rather than guessed at.
+    /// The JSON `type` field is authoritative, not the SSE `event:` name; a frame
+    /// with no JSON type is ignored rather than guessed at.
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
         // A frame that is not JSON stays in the raw log; there is nothing to
         // accumulate.
@@ -206,7 +182,6 @@ impl AnthropicAccumulator {
         }
     }
 
-    /// Finish the stream and return everything accumulated.
     pub fn finish(self) -> Finished {
         let native = if self.blocks.is_empty() {
             None
@@ -225,15 +200,14 @@ impl AnthropicAccumulator {
         }
     }
 
-    /// Read the input count. `message_start` also carries a placeholder output
-    /// count, which the real one in `message_delta` replaces.
+    /// `message_start` also carries a placeholder output count, which the real one
+    /// in `message_delta` replaces.
     fn start_message(&mut self, data: &Value) {
         self.input_tokens = data
             .pointer("/message/usage/input_tokens")
             .and_then(Value::as_u64);
     }
 
-    /// Keep the block exactly as the provider started it.
     fn start_block(&mut self, data: &Value) {
         let Some(index) = block_index(data) else {
             return;
@@ -247,7 +221,6 @@ impl AnthropicAccumulator {
         self.blocks.entry(index).or_insert_with(|| block.clone());
     }
 
-    /// Apply a text, thinking or signature delta to its block.
     fn apply_delta(&mut self, data: &Value) -> Vec<StreamEvent> {
         let Some(index) = block_index(data) else {
             return Vec::new();
@@ -294,7 +267,6 @@ impl AnthropicAccumulator {
         }
     }
 
-    /// Record usage and the stop reason, and report them.
     fn finish_message(&mut self, data: &Value) -> Vec<StreamEvent> {
         if let Some(reason) = data.pointer("/delta/stop_reason").and_then(Value::as_str) {
             self.stop_reason = Some(reason.to_string());
@@ -328,16 +300,12 @@ impl AnthropicAccumulator {
     }
 }
 
-/// The `index` of the content block an event refers to.
 fn block_index(data: &Value) -> Option<usize> {
     usize::try_from(data.get("index")?.as_u64()?).ok()
 }
 
-/// Append text to a string field of the block at `index`.
-///
-/// Returns false when there is no block at that index or the field is not a
-/// string, so the caller can drop the delta instead of letting visible text
-/// drift away from the replayed native blocks.
+/// Returns false when there is no block (or the field is not a string), so the
+/// caller drops the delta instead of letting visible text drift from native blocks.
 fn append_to_block(
     blocks: &mut BTreeMap<usize, Value>,
     index: usize,

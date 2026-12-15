@@ -1,40 +1,29 @@
 //! The `provider:model` target, split on the first colon.
-//!
-//! Parsing is purely syntactic. It must not check that the provider is
-//! configured or that the model exists.
+//! Parsing is purely syntactic; it never checks config or model existence.
 
 use std::fmt;
 
 use thiserror::Error;
 
-/// A provider and the model used on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    /// The provider name, e.g. `anthropic` or `ollama`.
     pub provider: String,
-    /// The model ID, which may itself contain colons (e.g. `qwen3:8b`).
     pub model: String,
 }
 
-/// Why a string is not a valid target.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TargetError {
-    /// There is no colon separating the provider from the model.
     #[error("a target needs a colon, as in `provider:model`")]
     MissingColon,
-    /// Nothing appears before the colon.
     #[error("the provider name before the colon is empty")]
     EmptyProvider,
-    /// Nothing appears after the colon.
     #[error("the model name after the colon is empty")]
     EmptyModel,
 }
 
 impl Target {
-    /// Split on the **first** colon so `ollama:qwen3:8b` keeps `qwen3:8b` whole.
-    ///
-    /// Whitespace around either half is trimmed, so `Display` may not reproduce
-    /// the exact input string.
+    /// Splits on the **first** colon so `ollama:qwen3:8b` keeps `qwen3:8b` whole,
+    /// and trims whitespace so `Display` may not reproduce the input verbatim.
     pub fn parse(text: &str) -> Result<Target, TargetError> {
         let Some((provider, model)) = text.split_once(':') else {
             return Err(TargetError::MissingColon);

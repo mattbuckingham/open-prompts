@@ -1,24 +1,8 @@
 //! Live provider tests, run by the user against the real APIs.
-//!
-//! These are the only tests in the project that may make network calls. They
-//! are `#[ignore]` and return immediately unless `OPEN_PROMPTS_LIVE=1`, so
-//! `cargo test` and `cargo test -- --ignored` stay offline.
-//!
-//! Run them with:
-//!
-//! ```text
-//! OPEN_PROMPTS_LIVE=1 cargo test --locked --test live -- --ignored --nocapture
-//! ```
-//!
-//! Each provider gets one text request and one image request. A provider that
-//! is not configured is skipped, not failed, so a machine with only one key can
-//! still run the others. Ollama is not covered: its built-in default model has
-//! no vision support, so an image request there would fail for a reason the
-//! test cannot control.
-//!
-//! The output includes the masked request and the raw response, which is what
-//! the user compares against `tests/fixtures/sse/` when a provider changes its
-//! stream format.
+//! `#[ignore]` and gated by `OPEN_PROMPTS_LIVE=1`; unconfigured providers skip, so one
+//! key is enough. They print the masked request and raw response to compare with the fixtures.
+// Run with: OPEN_PROMPTS_LIVE=1 cargo test --locked --test live -- --ignored --nocapture
+// Ollama is not covered: its default model has no vision support.
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -32,7 +16,6 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-/// The small PNG used for the image requests.
 const TINY_PNG: &[u8] = include_bytes!("fixtures/images/tiny.png");
 
 #[tokio::test]
@@ -83,7 +66,6 @@ async fn deepseek_image() -> Result<(), Box<dyn Error>> {
     run_live("deepseek", true).await
 }
 
-/// Send one text or image request through the real engine.
 async fn run_live(name: &str, image: bool) -> Result<(), Box<dyn Error>> {
     if !live_requested() {
         eprintln!("skipping live test: set OPEN_PROMPTS_LIVE=1 to run it");
@@ -182,24 +164,22 @@ async fn run_live(name: &str, image: bool) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Whether the user asked for live tests.
 fn live_requested() -> bool {
     matches!(std::env::var("OPEN_PROMPTS_LIVE"), Ok(value) if value == "1")
 }
 
-/// Load the same configuration the TUI uses, honouring `OPEN_PROMPTS_CONFIG`.
+/// Honours `OPEN_PROMPTS_CONFIG` like the TUI.
 fn load_config() -> Result<Config, Box<dyn Error>> {
     let paths = Paths::resolve()?;
     Ok(Config::load(&paths.config_file(), &paths.config_dir)?)
 }
 
-/// The named provider, but only when it can make requests.
 fn configured_provider<'a>(config: &'a Config, name: &str) -> Option<&'a ProviderConfig> {
     let provider = config.providers.get(name)?;
     provider.is_configured().then_some(provider)
 }
 
-/// The prompt text, expanded image bytes and draft images for one request.
+/// Prompt text, expanded image bytes and draft images for one request.
 fn draft(image: bool) -> (String, HashMap<String, Vec<u8>>, Vec<DraftImage>) {
     if !image {
         return (
@@ -231,7 +211,7 @@ fn hex_sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Replace a known credential so a provider that echoes it cannot print it.
+/// A provider that echoes the credential cannot print it.
 fn redact(text: &str, secret: Option<&str>) -> String {
     match secret {
         Some(secret) if !secret.is_empty() => text.replace(secret, "$API_KEY"),
@@ -239,7 +219,6 @@ fn redact(text: &str, secret: Option<&str>) -> String {
     }
 }
 
-/// `text` or `image`, for output labels.
 fn kind(image: bool) -> &'static str {
     if image { "image" } else { "text" }
 }
