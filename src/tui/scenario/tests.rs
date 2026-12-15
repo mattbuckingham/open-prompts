@@ -985,25 +985,3 @@ async fn every_theme_colours_the_panes_markdown_and_code() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn zz_debug_theme_focus() {
-    use crate::storage::NewMessage;
-    let mut scenario = Scenario::with_settings(
-        &[
-            ("Theme chat", "anthropic", "claude-opus-5-5"),
-            ("Second chat", "anthropic", "claude-opus-5-5"),
-        ],
-        |settings| settings.theme = "dark".to_string(),
-    )
-    .await;
-    let chat_id = scenario.chat_id(0);
-    scenario.app_mut().seed_conversation_for_test(
-        chat_id,
-        &[NewMessage::user("show the theme".to_string())],
-    );
-    eprintln!("after seed focus={:?} selected={} top={}", scenario.app().focus(), scenario.app().selected(), scenario.app().list_top());
-    for key in ["tab", "tab", "p", "tab"] {
-        scenario.keys(key);
-        eprintln!("after {key} focus={:?} pinned={:?} selected={}", scenario.app().focus(), scenario.app().chats().iter().map(|c| (c.title.clone(), c.pinned)).collect::<Vec<_>>(), scenario.app().selected());
-    }
-}
