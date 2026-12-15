@@ -906,22 +906,23 @@ and the "+ New chat" labels; check file names against `main` first.
   checks it is handled, so a list entry can't outlive its key.
 - **Footer** (`tui/view/footer.rs`). Build the hints from the table and the `KEYS` consts,
   never from string literals. Per state, in this order:
-  - chat list, no chats: `Ctrl+N new chat · Ctrl+F search · Ctrl+P palette · F1 all keys`
+  - chat list, no chats: `Ctrl+F search · Ctrl+N new chat · Ctrl+P palette · F1 all keys`
   - chat list: `Enter open · Ctrl+N new · r rename · p pin · c dup · d delete · x export ·
     Ctrl+P palette · F1 all keys`
-  - search box: as today, ending in `F1 all keys`
-  - prompt, no chat open: `Ctrl+N new chat · Tab focus · Ctrl+P palette · F1 all keys`
+  - search box: as today, ending in `Ctrl+N new · Ctrl+P palette · F1 all keys`
+  - prompt, no chat open: `Tab focus · Ctrl+N new chat · Ctrl+P palette · F1 all keys`
   - prompt, chat open: `Enter send · Shift+Enter newline · Ctrl+O model · Ctrl+A attach ·
     F5 preview · Ctrl+N new · Ctrl+P palette · F1 all keys`; while a reply streams, `Esc stop`
     comes first
   - conversation, nothing selected: `↑/↓ select · PgUp/PgDn scroll · Ctrl+L log · Ctrl+N new ·
     Ctrl+P palette · F1 all keys`
   - conversation, a message selected: `e edit · r regen · d delete · y copy · l log · Esc
-    prompt · Ctrl+P palette · F1 all keys`, plus `t thinking` on a reply with thinking and
+    prompt · Ctrl+N new · Ctrl+P palette · F1 all keys`, plus `t thinking` on a reply with thinking and
     `o image` on a message with an image
-  - chips: as today, ending in `F1 all keys`
+  - chips: as today, ending in `Ctrl+N new · Ctrl+P palette · F1 all keys`
 
-  When the line is wider than the terminal, drop hints from the right of the list, but keep
+  Every line ends with the same three hints, `Ctrl+N new` (or `new chat`), `Ctrl+P palette`
+  and `F1 all keys`. When the line is wider than the terminal, drop hints from the right of the list, but keep
   `Ctrl+N`, `Ctrl+P palette` and `F1 all keys` (in that order, at the end). Never cut a hint
   in half. A status message still replaces the hints, as today.
 - **Empty states**, key names from `keymap::first_label`, not literals:
@@ -949,8 +950,8 @@ and the "+ New chat" labels; check file names against `main` first.
     list; every binding, turned back into a `KeyEvent` and passed to `action_for_key` with its
     scope, gives its own action (no label without a key); no two bindings in one scope, or a
     scope and `Global`, share a key;
-  - footer unit tests: for every state above, at 120 and 80 columns, the line contains
-    `Ctrl+N`, `Ctrl+P` and `F1`, fits the width, and doesn't end in a cut hint;
+  - footer unit tests: for every state above, at 120 and 80 columns, the line ends with
+    the `Ctrl+N`, `Ctrl+P`, `F1` hints in that order, fits the width, and doesn't end in a cut hint;
   - help unit test: at 80×24, scrolling from top to bottom shows every binding label, every
     `KEYS` entry and every action title;
   - scenario snapshots: a fresh start with no chats (Bucky's case) shows Ctrl+N in the
