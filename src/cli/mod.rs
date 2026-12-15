@@ -123,17 +123,8 @@ pub(super) fn require_configured(provider: &ProviderConfig) -> anyhow::Result<()
     anyhow::bail!(
         "provider `{}` is not configured; {}",
         provider.name,
-        key_hint(provider)
+        report::provider_status_now(provider)
     )
-}
-
-/// Where the user can set a missing key, without revealing a key value.
-pub(super) fn key_hint(provider: &ProviderConfig) -> String {
-    match (&provider.api_key_env, &provider.api_key) {
-        (Some(name), _) => format!("set {name}"),
-        (None, Some(_)) => "set api_key in the provider config".to_string(),
-        (None, None) => "set an API key in the provider config".to_string(),
-    }
 }
 
 /// Write the starter configuration and prompts directory.
@@ -163,7 +154,7 @@ pub async fn run(command: Command, config: &Config, paths: &Paths) -> anyhow::Re
             // `main` handles init before loading the configuration.
             Ok(())
         }
-        Command::Providers => report::providers(config),
+        Command::Providers => report::providers(config, paths),
         Command::Models { provider } => report::models(config, provider.as_deref()).await,
         Command::Ask(args) => ask::run(config, paths, args).await,
         Command::Chats { query } => report::chats(paths, query.as_deref()).await,

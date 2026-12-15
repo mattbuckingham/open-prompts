@@ -1,0 +1,15 @@
+---
+source: src/cli/report.rs
+expression: table
+---
+PROVIDER   API                 STATUS
+anthropic  Anthropic Messages  no key: set ANTHROPIC_API_KEY
+deepseek   OpenAI-compatible   ready (key from DEEPSEEK_API_KEY)
+gemini     Gemini              no key: set GEMINI_API_KEY or GOOGLE_API_KEY
+ollama     OpenAI-compatible   no key needed (local server at http://localhost:11434/v1, not checked)
+openai     OpenAI-compatible   no key: set OPENAI_API_KEY
+
+To use a provider, set its key in your shell, for example:
+  export ANTHROPIC_API_KEY=...
+or set api_key_env (or api_key) under [providers.<name>] in /home/you/.config/open-prompts/config.toml.
+Run open-prompts init to create it.

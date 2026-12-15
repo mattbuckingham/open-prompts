@@ -393,6 +393,10 @@ async fn providers_never_prints_a_key_value() {
     env.write_config(&format!("[providers.anthropic]\napi_key = \"{SECRET}\"\n"));
 
     let stdout = stdout_of(env.command().args(["providers"]));
+    assert!(
+        stdout.starts_with("PROVIDER"),
+        "unexpected output: {stdout}"
+    );
     assert!(stdout.contains("anthropic"));
     assert!(stdout.contains("ready"));
     assert!(!stdout.contains(SECRET), "the key leaked: {stdout}");

@@ -12,24 +12,91 @@ use anyhow::{Context, bail};
 use serde_json::Value;
 use time::{OffsetDateTime, UtcOffset};
 
-use super::{ExportArgs, LogArgs, key_hint, require_configured};
-use crate::config::{Config, ProviderConfig, ProviderType};
+use super::{ExportArgs, LogArgs, require_configured};
+use crate::config::{Config, KeySource, ProviderConfig, ProviderType, masked_base_url};
 use crate::engine;
 use crate::paths::Paths;
 use crate::prompts;
 use crate::storage::{self, ChatId, ExchangeId, MessageId, Outcome, Store};
 
 /// Print each configured provider and whether it has what it needs.
-pub fn providers(config: &Config) -> anyhow::Result<()> {
-    for provider in config.providers.values() {
-        println!(
-            "{}\t{}\t{}",
-            provider.name,
-            provider_type_name(provider.provider_type),
-            provider_status(provider)
-        );
-    }
+pub fn providers(config: &Config, paths: &Paths) -> anyhow::Result<()> {
+    let env = |name: &str| std::env::var(name).ok();
+    print!("{}", providers_table(config, &env, &paths.config_file()));
     Ok(())
+}
+
+/// The `providers` report as plain aligned text, with a key hint when needed.
+pub(super) fn providers_table(
+    config: &Config,
+    env: &dyn Fn(&str) -> Option<String>,
+    config_file: &Path,
+) -> String {
+    let header = ("PROVIDER", "API", "STATUS");
+    let rows: Vec<(String, String, String)> = config
+        .providers
+        .values()
+        .map(|provider| {
+            (
+                provider.name.clone(),
+                provider_api_label(provider.provider_type).to_string(),
+                provider_status_text(provider, env),
+            )
+        })
+        .collect();
+    let provider_width = rows
+        .iter()
+        .map(|row| row.0.len())
+        .chain(std::iter::once(header.0.len()))
+        .max()
+        .unwrap_or(header.0.len());
+    let api_width = rows
+        .iter()
+        .map(|row| row.1.len())
+        .chain(std::iter::once(header.1.len()))
+        .max()
+        .unwrap_or(header.1.len());
+    let mut lines = vec![format!(
+        "{:<provider_width$}  {:<api_width$}  {}",
+        header.0, header.1, header.2
+    )];
+    for (name, api, status) in rows {
+        lines.push(format!(
+            "{name:<provider_width$}  {api:<api_width$}  {status}"
+        ));
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+
+    let missing: Vec<&ProviderConfig> = config
+        .providers
+        .values()
+        .filter(|provider| {
+            provider.enabled
+                && !provider.local
+                && provider.api_key_source_from(env) == KeySource::None
+        })
+        .collect();
+    if !missing.is_empty() {
+        out.push('\n');
+        if let Some(var) = missing[0]
+            .api_key_env
+            .as_deref()
+            .filter(|name| !name.is_empty())
+        {
+            out.push_str("To use a provider, set its key in your shell, for example:\n");
+            let _ = writeln!(out, "  export {var}=...");
+        }
+        let _ = writeln!(
+            out,
+            "or set api_key_env (or api_key) under [providers.<name>] in {}.",
+            config_file.display()
+        );
+        if !config_file.exists() {
+            out.push_str("Run open-prompts init to create it.\n");
+        }
+    }
+    out
 }
 
 /// Ask provider list endpoints for models.
@@ -46,7 +113,7 @@ pub async fn models(config: &Config, selected: Option<&str>) -> anyhow::Result<(
             .filter(|provider| provider.enabled)
         {
             if !provider.is_configured() {
-                eprintln!("{}: not configured; {}", provider.name, key_hint(provider));
+                eprintln!("{}: {}", provider.name, provider_status_now(provider));
                 continue;
             }
             println!("{}:", provider.name);
@@ -85,30 +152,49 @@ fn provider_named<'a>(config: &'a Config, name: &str) -> anyhow::Result<&'a Prov
     Ok(provider)
 }
 
-/// The provider's type as the config names it.
-fn provider_type_name(provider_type: ProviderType) -> &'static str {
+/// The wire protocol the adapter speaks, not the company behind it.
+fn provider_api_label(provider_type: ProviderType) -> &'static str {
     match provider_type {
-        ProviderType::Anthropic => "anthropic",
-        ProviderType::OpenAi => "openai",
-        ProviderType::Gemini => "gemini",
+        ProviderType::Anthropic => "Anthropic Messages",
+        ProviderType::OpenAi => "OpenAI-compatible",
+        ProviderType::Gemini => "Gemini",
     }
 }
 
-/// A key status that never contains the key itself.
-fn provider_status(provider: &ProviderConfig) -> String {
+/// A readable status that never contains the key itself.
+pub(super) fn provider_status_text(
+    provider: &ProviderConfig,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> String {
     if !provider.enabled {
-        return "disabled".to_string();
+        return "disabled (enabled = false in config)".to_string();
     }
     if provider.local {
-        return "local".to_string();
+        return format!(
+            "no key needed (local server at {}, not checked)",
+            masked_base_url(&provider.base_url)
+        );
     }
-    if provider.is_configured() {
-        return "ready".to_string();
+    match provider.api_key_source_from(env) {
+        KeySource::EnvVar(name) => format!("ready (key from {name})"),
+        KeySource::GoogleApiKey => "ready (key from GOOGLE_API_KEY)".to_string(),
+        KeySource::ConfigFile => "ready (key in config file)".to_string(),
+        KeySource::None => missing_key_status(provider),
     }
-    match &provider.api_key_env {
-        Some(name) => format!("missing key ({name})"),
-        None if provider.api_key.is_some() => "missing key (api_key)".to_string(),
-        None => "missing key".to_string(),
+}
+
+/// The status text used outside the table, reading the process environment.
+pub(super) fn provider_status_now(provider: &ProviderConfig) -> String {
+    provider_status_text(provider, &|name| std::env::var(name).ok())
+}
+
+fn missing_key_status(provider: &ProviderConfig) -> String {
+    if provider.has_google_api_key_fallback() {
+        return "no key: set GEMINI_API_KEY or GOOGLE_API_KEY".to_string();
+    }
+    match provider.api_key_env.as_deref() {
+        Some(name) => format!("no key: set {name}"),
+        None => format!("no key: add api_key_env to [providers.{}]", provider.name),
     }
 }
 
@@ -364,13 +450,158 @@ fn database_path(paths: &Paths) -> std::path::PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use time::UtcOffset;
 
-    use super::format_time;
+    use super::{format_time, provider_status_text, providers_table};
+    use crate::config::Config;
+    use crate::config::test_support::{config_dir, fake_env, provider};
 
     fn offset(hours: i8) -> UtcOffset {
         UtcOffset::from_hms(hours, 0, 0)
             .unwrap_or_else(|error| panic!("the test offset is invalid: {error}"))
+    }
+
+    #[test]
+    fn providers_table_snapshot() {
+        let config = Config::with_defaults(Path::new("/home/you/.config/open-prompts"));
+        let env = fake_env(&[("DEEPSEEK_API_KEY", "test-key")]);
+        let table = providers_table(
+            &config,
+            &env,
+            Path::new("/home/you/.config/open-prompts/config.toml"),
+        );
+        insta::assert_snapshot!(table);
+    }
+
+    #[test]
+    fn every_status_situation_has_plain_wording() {
+        let config = Config::from_toml(
+            r#"
+[providers.anthropic]
+enabled = false
+[providers.openai]
+api_key = "test-file-key"
+api_key_env = "MY_OPENAI_KEY"
+[providers.work]
+type = "openai"
+base_url = "https://work.example/v1"
+"#,
+            &config_dir(),
+        )
+        .unwrap_or_else(|error| panic!("failed to parse the test config: {error}"));
+
+        let empty = fake_env(&[]);
+        assert_eq!(
+            provider_status_text(provider(&config, "anthropic"), &empty),
+            "disabled (enabled = false in config)"
+        );
+        assert_eq!(
+            provider_status_text(provider(&config, "ollama"), &empty),
+            "no key needed (local server at http://localhost:11434/v1, not checked)"
+        );
+        assert_eq!(
+            provider_status_text(
+                provider(&config, "deepseek"),
+                &fake_env(&[("DEEPSEEK_API_KEY", "test-key")])
+            ),
+            "ready (key from DEEPSEEK_API_KEY)"
+        );
+        assert_eq!(
+            provider_status_text(
+                provider(&config, "gemini"),
+                &fake_env(&[("GOOGLE_API_KEY", "test-key")])
+            ),
+            "ready (key from GOOGLE_API_KEY)"
+        );
+        assert_eq!(
+            provider_status_text(
+                provider(&config, "openai"),
+                &fake_env(&[("MY_OPENAI_KEY", "")])
+            ),
+            "ready (key in config file)"
+        );
+        assert_eq!(
+            provider_status_text(provider(&config, "gemini"), &empty),
+            "no key: set GEMINI_API_KEY or GOOGLE_API_KEY"
+        );
+        assert_eq!(
+            provider_status_text(provider(&config, "deepseek"), &empty),
+            "no key: set DEEPSEEK_API_KEY"
+        );
+        assert_eq!(
+            provider_status_text(provider(&config, "work"), &empty),
+            "no key: add api_key_env to [providers.work]"
+        );
+    }
+
+    #[test]
+    fn no_hint_when_every_provider_is_ready_local_or_disabled() {
+        let config = Config::from_toml(
+            r#"
+[providers.anthropic]
+enabled = false
+[providers.gemini]
+enabled = false
+[providers.openai]
+enabled = false
+"#,
+            &config_dir(),
+        )
+        .unwrap_or_else(|error| panic!("failed to parse the test config: {error}"));
+        let env = fake_env(&[("DEEPSEEK_API_KEY", "test-key")]);
+        let table = providers_table(&config, &env, Path::new("/does/not/matter/config.toml"));
+        assert!(
+            !table.contains("To use a provider"),
+            "unexpected hint: {table}"
+        );
+        assert!(
+            !table.contains("Run open-prompts init"),
+            "unexpected hint: {table}"
+        );
+    }
+
+    #[test]
+    fn the_init_line_appears_only_when_the_config_file_is_missing() {
+        let directory = tempfile::tempdir()
+            .unwrap_or_else(|error| panic!("failed to create a temp dir: {error}"));
+        let config_file = directory.path().join("config.toml");
+        let config = Config::with_defaults(directory.path());
+        let env = fake_env(&[]);
+
+        let missing = providers_table(&config, &env, &config_file);
+        assert!(missing.contains("Run open-prompts init to create it."));
+
+        std::fs::write(&config_file, "")
+            .unwrap_or_else(|error| panic!("failed to write the config: {error}"));
+        let existing = providers_table(&config, &env, &config_file);
+        assert!(!existing.contains("Run open-prompts init to create it."));
+    }
+
+    #[test]
+    fn columns_align_and_have_no_tabs_or_trailing_spaces() {
+        let config = Config::with_defaults(Path::new("/home/you/.config/open-prompts"));
+        let env = fake_env(&[("DEEPSEEK_API_KEY", "test-key")]);
+        let table = providers_table(
+            &config,
+            &env,
+            Path::new("/home/you/.config/open-prompts/config.toml"),
+        );
+        let table_part = table.split("\n\n").next().unwrap_or_default();
+        let header = table_part.lines().next().unwrap_or_default();
+        let api_start = header.find("API").unwrap_or_default();
+        let status_start = header.find("STATUS").unwrap_or_default();
+        assert!(api_start > 0 && status_start > api_start);
+        for line in table_part.lines() {
+            assert!(!line.contains('\t'), "tab in line: {line:?}");
+            assert!(!line.ends_with(' '), "trailing space in line: {line:?}");
+            for column in [api_start, status_start] {
+                let before = line.chars().nth(column - 1).unwrap_or(' ');
+                let first = line.chars().nth(column).unwrap_or(' ');
+                assert!(before.is_whitespace(), "column not separated: {line:?}");
+                assert!(!first.is_whitespace(), "column starts too early: {line:?}");
+            }
+        }
     }
 
     #[test]

@@ -98,8 +98,8 @@ impl fmt::Debug for ProviderConfig {
     }
 }
 
-/// A `Debug` view of a base URL with any embedded credentials removed.
-fn masked_base_url(base_url: &str) -> String {
+/// A base URL with any embedded credentials removed.
+pub(crate) fn masked_base_url(base_url: &str) -> String {
     match Url::parse(base_url) {
         Ok(mut url) => {
             if !url.username().is_empty() || url.password().is_some() {
@@ -151,37 +151,57 @@ impl ProviderConfig {
     }
 
     fn resolved_api_key_from(&self, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-        let from_env = self.api_key_env.as_deref().and_then(env);
-        // An empty variable counts as unset, so the file key (if any) is used.
-        if let Some(key) = non_empty(from_env) {
-            return Some(key);
+        match self.api_key_source_from(env) {
+            KeySource::EnvVar(name) => non_empty(env(&name)),
+            KeySource::ConfigFile => non_empty(self.api_key.clone()),
+            KeySource::GoogleApiKey => non_empty(env("GOOGLE_API_KEY")),
+            KeySource::None => None,
         }
-        if let Some(key) = non_empty(self.api_key.clone()) {
-            return Some(key);
-        }
-        // docs/PROVIDERS.md gives the built-in `gemini` provider two key env
-        // vars: GEMINI_API_KEY and, as a fallback, GOOGLE_API_KEY. The fallback
-        // belongs to that built-in only: a user-created Gemini-typed provider,
-        // or one that names another variable, uses only that variable (and
-        // `api_key`). Other provider types never get a second source.
-        let builtin_gemini_env = self.name == "gemini"
-            && self
-                .api_key_env
-                .as_deref()
-                .map(|name| name == "GEMINI_API_KEY")
-                .unwrap_or(true);
-        if self.provider_type == ProviderType::Gemini
-            && builtin_gemini_env
-            && let Some(key) = non_empty(env("GOOGLE_API_KEY"))
+    }
+
+    /// Where the key comes from, using the same order as [`Self::resolved_api_key_from`].
+    pub(crate) fn api_key_source_from(&self, env: &dyn Fn(&str) -> Option<String>) -> KeySource {
+        if let Some(name) = self.api_key_env.as_deref()
+            && non_empty(env(name)).is_some()
         {
-            return Some(key);
+            return KeySource::EnvVar(name.to_string());
         }
-        None
+        // An empty variable counts as unset, so the file key (if any) is used.
+        if non_empty(self.api_key.clone()).is_some() {
+            return KeySource::ConfigFile;
+        }
+        if self.has_google_api_key_fallback() && non_empty(env("GOOGLE_API_KEY")).is_some() {
+            return KeySource::GoogleApiKey;
+        }
+        KeySource::None
     }
 
     fn is_configured_from(&self, env: &dyn Fn(&str) -> Option<String>) -> bool {
         self.enabled && (self.local || self.resolved_api_key_from(env).is_some())
     }
+
+    /// docs/PROVIDERS.md gives the built-in `gemini` provider two key env vars:
+    /// GEMINI_API_KEY and, as a fallback, GOOGLE_API_KEY. The fallback belongs
+    /// to that built-in only: a user-created Gemini-typed provider, or one that
+    /// names another variable, uses only that variable (and `api_key`).
+    pub(crate) fn has_google_api_key_fallback(&self) -> bool {
+        self.provider_type == ProviderType::Gemini
+            && self.name == "gemini"
+            && self
+                .api_key_env
+                .as_deref()
+                .map(|name| name == "GEMINI_API_KEY")
+                .unwrap_or(true)
+    }
+}
+
+/// Which source supplied a provider's API key. Never contains the key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum KeySource {
+    EnvVar(String),
+    ConfigFile,
+    GoogleApiKey,
+    None,
 }
 
 /// Global settings, with path defaults derived from the config directory.
@@ -432,5 +452,61 @@ x-mode = "fast"
             "leaked URL credentials: {url}"
         );
         assert!(url.contains("example.test"), "unexpected URL: {url}");
+    }
+
+    #[test]
+    fn the_key_source_agrees_with_configured_and_finds_the_key() -> Result<(), Box<dyn Error>> {
+        use crate::config::test_support::fake_env;
+
+        let config = Config::from_toml(
+            r#"
+[providers.anthropic]
+api_key = "test-file-key"
+api_key_env = "MY_ANTHROPIC_KEY"
+"#,
+            &config_dir(),
+        )?;
+        let anthropic = provider(&config, "anthropic");
+        let env = fake_env(&[("MY_ANTHROPIC_KEY", "test-env-key")]);
+        assert_eq!(
+            anthropic.api_key_source_from(&env),
+            KeySource::EnvVar("MY_ANTHROPIC_KEY".to_string())
+        );
+        assert!(anthropic.is_configured_from(&env));
+        let empty = fake_env(&[("MY_ANTHROPIC_KEY", "")]);
+        assert_eq!(anthropic.api_key_source_from(&empty), KeySource::ConfigFile);
+        assert_eq!(
+            anthropic.resolved_api_key_from(&empty).as_deref(),
+            Some("test-file-key")
+        );
+        assert!(anthropic.is_configured_from(&empty));
+
+        let defaults = Config::with_defaults(&config_dir());
+        let gemini = provider(&defaults, "gemini");
+        let google = fake_env(&[("GOOGLE_API_KEY", "test-google-key")]);
+        assert_eq!(gemini.api_key_source_from(&google), KeySource::GoogleApiKey);
+        assert_eq!(
+            gemini.resolved_api_key_from(&google).as_deref(),
+            Some("test-google-key")
+        );
+        assert!(gemini.is_configured_from(&google));
+        let none = fake_env(&[]);
+        assert_eq!(gemini.api_key_source_from(&none), KeySource::None);
+        assert!(!gemini.is_configured_from(&none));
+
+        let openai = provider(&defaults, "openai");
+        assert_eq!(openai.api_key_source_from(&none), KeySource::None);
+        assert!(!openai.is_configured_from(&none));
+        let openai_env = fake_env(&[("OPENAI_API_KEY", "test-key")]);
+        assert_eq!(
+            openai.api_key_source_from(&openai_env),
+            KeySource::EnvVar("OPENAI_API_KEY".to_string())
+        );
+        assert!(openai.is_configured_from(&openai_env));
+
+        let ollama = provider(&defaults, "ollama");
+        assert_eq!(ollama.api_key_source_from(&none), KeySource::None);
+        assert!(ollama.is_configured_from(&none));
+        Ok(())
     }
 }
