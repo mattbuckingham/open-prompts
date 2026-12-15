@@ -1,10 +1,7 @@
 //! SQL text and migrations keyed on `PRAGMA user_version`.
-//!
-//! This module only describes the schema. Queries belong in the sibling
-//! modules.
+//! Only describes the schema; queries belong in the sibling modules.
 
-/// Schema migrations, applied in order. Entry `n` upgrades `user_version`
-/// from `n` to `n + 1`.
+/// Migrations are applied in order; entry `n` upgrades `user_version` from `n` to `n + 1`.
 pub const MIGRATIONS: &[&str] = &[
     // 1: the initial schema from ARCHITECTURE §4.
     r#"

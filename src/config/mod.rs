@@ -1,8 +1,5 @@
 //! Configuration types, global settings and the config entry points.
-//!
-//! Loading and merging live in `load`, built-in defaults in `providers` and the
-//! starter file in `sample`. This module must not perform HTTP, touch SQLite or
-//! render anything.
+//! Loading, defaults and the starter live in sibling modules; no HTTP, SQLite or rendering.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -25,19 +22,15 @@ pub use sample::write_sample_config;
 
 use providers::builtin_providers;
 
-/// Provider wire dialects the app knows how to speak.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderType {
-    /// Anthropic Messages API.
     Anthropic,
-    /// OpenAI Chat Completions and every compatible server.
     OpenAi,
-    /// Google Gemini API.
     Gemini,
 }
 
 impl ProviderType {
-    /// Parse the TOML `type` value. `None` means no adapter exists for it.
+    /// Returns `None` when no adapter exists for the TOML `type` value.
     pub fn parse(name: &str) -> Option<ProviderType> {
         match name {
             "anthropic" => Some(ProviderType::Anthropic),
@@ -48,30 +41,22 @@ impl ProviderType {
     }
 }
 
-/// One configured provider endpoint.
 #[derive(Clone, PartialEq)]
 pub struct ProviderConfig {
-    /// Name used in targets and in the `[providers.<name>]` table.
     pub name: String,
-    /// Which adapter speaks to this endpoint.
     pub provider_type: ProviderType,
-    /// Key written in the config file; prefer [`Self::api_key_env`].
     pub api_key: Option<String>,
-    /// Environment variable holding the key; wins over `api_key`.
     pub api_key_env: Option<String>,
     /// Endpoint base; each adapter appends its API path.
     pub base_url: String,
-    /// Model used for new chats on this provider.
     pub default_model: Option<String>,
-    /// Model suggestions for the picker; live lists are added to them.
+    /// Suggestions for the picker; live lists are added to them.
     pub models: Vec<String>,
-    /// Params copied into a new chat on this provider.
     pub default_params: Map<String, Value>,
-    /// Headers sent on every request to this provider.
     pub headers: BTreeMap<String, String>,
     /// Role of the system message for OpenAI-compatible providers.
     pub system_role: String,
-    /// A local endpoint counts as configured without a key.
+    /// Local endpoints count as configured without a key (F1.7).
     pub local: bool,
     /// Disabled providers are hidden from the picker and never ready.
     pub enabled: bool,
@@ -98,7 +83,7 @@ impl fmt::Debug for ProviderConfig {
     }
 }
 
-/// A base URL with any embedded credentials removed.
+/// Removes any embedded credentials from a base URL.
 pub(crate) fn masked_base_url(base_url: &str) -> String {
     match Url::parse(base_url) {
         Ok(mut url) => {
@@ -112,10 +97,7 @@ pub(crate) fn masked_base_url(base_url: &str) -> String {
     }
 }
 
-/// A `Debug` view of provider headers with every value redacted.
-///
-/// A provider may authenticate with any header name, so no value is safe to
-/// print in a diagnostic dump.
+// A provider may authenticate with any header name, so no value is safe to print.
 fn masked_headers(headers: &BTreeMap<String, String>) -> BTreeMap<String, &'static str> {
     headers
         .keys()
@@ -123,10 +105,7 @@ fn masked_headers(headers: &BTreeMap<String, String>) -> BTreeMap<String, &'stat
         .collect()
 }
 
-/// A `Debug` view of default params with every value redacted.
-///
-/// Params are user-supplied body fields, and a compatible server may accept a
-/// token there, so no value is safe to print either.
+// Params are user-supplied fields and may hold a token, so no value is safe to print.
 fn masked_params(params: &Map<String, Value>) -> BTreeMap<String, &'static str> {
     params
         .keys()
@@ -135,12 +114,10 @@ fn masked_params(params: &Map<String, Value>) -> BTreeMap<String, &'static str> 
 }
 
 impl ProviderConfig {
-    /// The API key: the env var named in `api_key_env` wins over `api_key`;
+    /// The env var named in `api_key_env` wins over `api_key`; the built-in
     /// Gemini also accepts `GOOGLE_API_KEY` when neither is set.
     ///
-    /// The process environment cannot change while the app runs (the app never
-    /// calls `set_var`), and a wire request is assembled once per send, so the
-    /// preview and the request always see the same key.
+    /// The app never calls `set_var`, so the preview and the request see the same key.
     pub fn resolved_api_key(&self) -> Option<String> {
         self.resolved_api_key_from(&|name| std::env::var(name).ok())
     }
@@ -159,7 +136,7 @@ impl ProviderConfig {
         }
     }
 
-    /// Where the key comes from, using the same order as [`Self::resolved_api_key_from`].
+    /// Uses the same order as [`Self::resolved_api_key_from`] so the two cannot drift.
     pub(crate) fn api_key_source_from(&self, env: &dyn Fn(&str) -> Option<String>) -> KeySource {
         if let Some(name) = self.api_key_env.as_deref()
             && non_empty(env(name)).is_some()
@@ -180,10 +157,8 @@ impl ProviderConfig {
         self.enabled && (self.local || self.resolved_api_key_from(env).is_some())
     }
 
-    /// docs/PROVIDERS.md gives the built-in `gemini` provider two key env vars:
-    /// GEMINI_API_KEY and, as a fallback, GOOGLE_API_KEY. The fallback belongs
-    /// to that built-in only: a user-created Gemini-typed provider, or one that
-    /// names another variable, uses only that variable (and `api_key`).
+    /// Only the built-in `gemini` gets the `GOOGLE_API_KEY` fallback (PROVIDERS.md):
+    /// a user-created provider or another variable name uses only that variable.
     pub(crate) fn has_google_api_key_fallback(&self) -> bool {
         self.provider_type == ProviderType::Gemini
             && self.name == "gemini"
@@ -195,7 +170,7 @@ impl ProviderConfig {
     }
 }
 
-/// Which source supplied a provider's API key. Never contains the key.
+/// Which source supplied the key; never holds the key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum KeySource {
     EnvVar(String),
@@ -204,33 +179,22 @@ pub(crate) enum KeySource {
     None,
 }
 
-/// Global settings, with path defaults derived from the config directory.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// Target given to new chats when the model picker opens.
     pub default_target: String,
-    /// Directory holding system prompt files.
     pub prompts_dir: PathBuf,
-    /// File copied when a chat gets a new prompt file. It may live outside
-    /// `prompts_dir` when the user points it elsewhere.
+    /// May live outside `prompts_dir` when the user points it elsewhere.
     pub default_prompt_file: PathBuf,
-    /// Show the request preview before sending.
     pub preview_before_send: bool,
-    /// Keep raw response text in the exchange log.
     pub log_bodies: bool,
-    /// Warn before attaching an image larger than this.
     pub image_warn_bytes: u64,
-    /// `dark` or `light`.
     pub theme: String,
-    /// Capture the mouse so clicks and the wheel act in the app.
-    ///
-    /// Capture hides the terminal's own text selection; hold Shift (Option on
-    /// macOS terminals) to select text, or turn this off.
+    /// Capture hides the terminal's text selection; hold Shift (Option on macOS
+    /// terminals) to select text, or turn this off.
     pub mouse: bool,
 }
 
 impl Settings {
-    /// Defaults for a configuration living in `config_dir`.
     pub fn with_defaults(config_dir: &Path) -> Settings {
         let prompts_dir = config_dir.join("prompts");
         Settings {
@@ -246,17 +210,13 @@ impl Settings {
     }
 }
 
-/// The whole loaded configuration: providers by name plus global settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
-    /// Providers keyed by the name used in targets.
     pub providers: BTreeMap<String, ProviderConfig>,
-    /// Global settings.
     pub settings: Settings,
 }
 
 impl Config {
-    /// Built-in defaults: the five providers from PRODUCT_SPEC §F1 and no user file.
     pub fn with_defaults(config_dir: &Path) -> Config {
         Config {
             providers: builtin_providers(),
@@ -264,11 +224,10 @@ impl Config {
         }
     }
 
-    /// Read `config_file`. A missing file means built-in defaults, never an error.
+    /// Reads `config_file`; a missing file means built-in defaults, never an error.
     ///
-    /// Prompt-file defaults come from `config_dir`, not from the file's
-    /// directory, so `OPEN_PROMPTS_CONFIG` can point at a shared file without
-    /// moving the prompts the user edits.
+    /// Prompt-file defaults come from `config_dir` so `OPEN_PROMPTS_CONFIG` can
+    /// point at a shared file without moving the prompts the user edits.
     pub fn load(config_file: &Path, config_dir: &Path) -> Result<Config, ConfigError> {
         match fs::read_to_string(config_file) {
             Ok(text) => Config::from_toml(&text, config_dir),
@@ -283,81 +242,63 @@ impl Config {
     }
 }
 
-/// Why a configuration file could not be loaded or written.
 #[derive(Debug, Error)]
 pub enum ConfigError {
-    /// A provider names a `type` the app has no adapter for.
     #[error("provider `{provider}` has unknown type `{type_name}`")]
     UnknownType {
         /// The provider being configured.
         provider: String,
-        /// The unsupported type value.
         type_name: String,
     },
-    /// A provider the document adds does not say which adapter to use.
     #[error("provider `{provider}` has no `type`")]
     MissingType {
         /// The provider being configured.
         provider: String,
     },
-    /// A provider the document adds has no endpoint.
     #[error("provider `{provider}` has no `base_url`")]
     MissingBaseUrl {
         /// The provider being configured.
         provider: String,
     },
-    /// A field holds a value of the wrong TOML type.
     #[error("{context}: {problem}")]
     InvalidField {
         /// Where the field lives, e.g. ``provider `anthropic`, field `models` ``.
         context: String,
-        /// What the value should have been.
         problem: String,
     },
-    /// The `settings` key is not a table.
     #[error("`settings` must be a table")]
     SettingsNotTable,
-    /// The `providers` key is not a table.
     #[error("`providers` must be a table")]
     ProvidersNotTable,
-    /// One entry under `providers` is not a table.
     #[error("provider `{provider}` must be a table")]
     ProviderNotTable {
         /// The provider whose entry is malformed.
         provider: String,
     },
-    /// `settings.default_target` is not `provider:model`.
     #[error("`default_target` is not a valid target: {0}")]
     InvalidDefaultTarget(TargetError),
-    /// `settings.default_target` names a provider that is not configured.
     #[error("`default_target` names unknown provider `{provider}`")]
     UnknownDefaultProvider {
         /// The provider name from `default_target`.
         provider: String,
     },
-    /// The document is not valid TOML.
     #[error("invalid TOML: {0}")]
     Toml(toml::de::Error),
-    /// The file could not be read.
     #[error("failed to read {path}: {source}")]
     Read {
         /// The file being read.
         path: PathBuf,
-        /// The underlying I/O error.
         source: io::Error,
     },
-    /// `init` found an existing config file and was not forced to replace it.
     #[error("{path} already exists (use --force to overwrite)")]
     Exists {
         /// The config file that was left alone.
         path: PathBuf,
     },
-    /// A file could not be written.
     #[error("failed to write {path}: {source}")]
     Write {
         /// The file being written.
         path: PathBuf,
-        /// The underlying I/O error.
         source: io::Error,
     },
 }
@@ -383,7 +324,6 @@ pub(crate) mod test_support {
             .unwrap_or_else(|| panic!("missing provider `{name}`"))
     }
 
-    /// Parse a document that must fail, returning its error.
     pub(crate) fn from_toml_error(text: &str) -> ConfigError {
         match Config::from_toml(text, &config_dir()) {
             Ok(_) => panic!("expected `{text}` to fail"),

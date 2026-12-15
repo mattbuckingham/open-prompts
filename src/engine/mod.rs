@@ -1,9 +1,6 @@
 //! Request assembly, HTTP sending and live model lists.
-//!
-//! `assemble_request` is the only code that produces a `WireRequest`.
-//! `send` and `list_models` are the only code that performs HTTP. This module
-//! must not render anything or persist exchanges; the caller owns the store and
-//! records the outcome.
+//! `assemble_request` is the only code that produces a `WireRequest`; `send` and
+//! `list_models` are the only code that performs HTTP. Never renders or persists.
 
 mod assemble;
 mod models;

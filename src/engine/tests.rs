@@ -21,7 +21,6 @@ use crate::providers::StreamEvent;
 use crate::storage::{Chat, ChatId, MessageStatus, NewMessage, Store};
 use crate::test_support::{accumulator_for, chat_for, config_for, test_config};
 
-/// Append an assistant message with optional native content.
 fn append_assistant(
     store: &mut Store,
     chat_id: ChatId,
@@ -39,7 +38,6 @@ fn append_assistant(
     Ok(())
 }
 
-/// Assemble, render and send one request against the mock server.
 async fn send_chat(
     config: &Config,
     store: &Store,
@@ -60,7 +58,6 @@ async fn send_chat(
     .await)
 }
 
-/// A mock server that answers every POST with one SSE fixture.
 async fn sse_server(fixture: &'static str) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

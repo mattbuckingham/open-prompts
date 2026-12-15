@@ -1,13 +1,6 @@
 //! SQLite storage: opening, migrations and transactions.
-//!
-//! Only the UI loop (or the CLI) calls into this module. It must not perform
-//! HTTP or render anything. Generation tasks never hold a [`Store`]; they send
-//! results back to the caller, which persists them.
-//!
-//! Every [`Store`] call does synchronous SQLite work (and, for
-//! [`Store::vacuum_attachments`], file I/O), so it must run on the thread that
-//! owns the store, never inside an async task. Consumers that are already in a
-//! tokio task must move the call behind `spawn_blocking`.
+//! Only the UI loop (or CLI) calls in; never HTTP or rendering. Every [`Store`] call is
+//! synchronous and must run on the thread that owns the store, never in an async task.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -33,81 +26,62 @@ pub use messages::{
     Attachment, Message, MessageAttachment, MessageId, MessageStatus, NewMessage, Role,
 };
 
-/// Errors returned by storage operations.
 #[derive(Debug, Error)]
 pub enum StorageError {
-    /// SQLite reported an error.
     #[error("database error: {0}")]
     Database(#[from] rusqlite::Error),
-    /// Stored JSON could not be parsed, or an export could not be encoded.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
-    /// An attachment file could not be removed.
     #[error("attachment file error: {0}")]
     Io(#[from] std::io::Error),
-    /// A text column holds a value this build does not know.
     #[error("stored {column} value `{value}` is not recognised")]
     InvalidValue {
         /// The column that held the unexpected value.
         column: &'static str,
-        /// The value as stored.
         value: String,
     },
-    /// The database was written by a newer build.
     #[error("database schema version {found} is newer than this build supports ({supported})")]
     SchemaTooNew {
         /// The version recorded in the database.
         found: i64,
-        /// The number of migrations in this build.
         supported: i64,
     },
-    /// A path cannot be stored because SQLite columns are text.
     #[error("path `{}` is not valid UTF-8", path.display())]
     InvalidPath {
         /// The rejected path.
         path: PathBuf,
     },
-    /// A message references a chat that does not exist.
     #[error("chat {id} does not exist")]
     UnknownChat {
         /// The missing chat ID.
         id: chats::ChatId,
     },
-    /// An attachment was linked to a message that does not exist.
     #[error("message {id} does not exist")]
     UnknownMessage {
         /// The missing message ID.
         id: messages::MessageId,
     },
-    /// An attachment was linked before its metadata was recorded.
     #[error("attachment {sha256} is not recorded")]
     UnknownAttachment {
         /// The missing SHA-256.
         sha256: String,
     },
-    /// The attachment metadata exists but its file is gone.
     #[error("attachment file `{}` is missing", path.display())]
     MissingAttachmentFile {
         /// The SHA-256 the metadata refers to.
         sha256: String,
-        /// The path that should hold the file.
         path: PathBuf,
     },
-    /// A message already has an attachment at that ordinal.
     #[error("message {message_id} already has an image at ordinal {ordinal}")]
     DuplicateOrdinal {
-        /// The message being linked.
         message_id: messages::MessageId,
-        /// The conflicting ordinal.
         ordinal: u32,
     },
-    /// Stored message positions are not the expected 0, 1, 2, … sequence.
     #[error("chat {chat_id} has non-contiguous message positions")]
     NonContiguousPositions {
         /// The chat that failed the check.
         chat_id: chats::ChatId,
     },
-    /// A chat header looks like it carries a credential.
     #[error("chat header `{name}` looks like a credential; put keys in the provider config")]
     SecretHeader {
         /// The rejected header name.
@@ -115,21 +89,16 @@ pub enum StorageError {
     },
 }
 
-/// Result type used throughout storage.
 pub type Result<T> = std::result::Result<T, StorageError>;
 
-/// What [`Store::vacuum_attachments`] removed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct VacuumReport {
-    /// Attachment rows deleted because no message references them.
     pub removed_rows: usize,
-    /// Attachment files deleted from the attachments directory.
     pub removed_files: usize,
-    /// Orphan files that could not be deleted after their rows were removed.
     pub failed_files: usize,
 }
 
-/// Make a database path absolute so attachment paths never depend on CWD.
+// Keep the database path absolute so attachment paths never depend on CWD.
 fn absolute_database_path(database: &Path) -> Result<PathBuf> {
     if database.is_absolute() {
         Ok(database.to_path_buf())
@@ -138,24 +107,16 @@ fn absolute_database_path(database: &Path) -> Result<PathBuf> {
     }
 }
 
-/// An open SQLite database and the location of its attachment files.
-///
-/// Every method here is synchronous. Call it from the thread that owns the
-/// store, never from inside a tokio task; if a caller is in an async task, move
-/// the call to `spawn_blocking`. Methods that touch attachment files
-/// ([`Store::vacuum_attachments`], [`Store::link_attachment`]) do file I/O on
-/// top of SQLite work.
+/// Methods touching attachment files ([`Store::vacuum_attachments`],
+/// [`Store::link_attachment`]) do file I/O on top of SQLite work.
 pub struct Store {
     conn: Connection,
     attachments_dir: Option<PathBuf>,
 }
 
 impl Store {
-    /// Open the database at `database`, creating it and applying migrations.
-    ///
-    /// A relative path is resolved against the current directory. Attachment
-    /// files live in an `attachments` directory next to the database file; both
-    /// directories are created here if missing.
+    /// A relative path resolves against the current directory; attachment files live
+    /// in an `attachments` directory next to the database, and both dirs are created.
     pub fn open(database: &Path) -> Result<Store> {
         let database = absolute_database_path(database)?;
         if let Some(parent) = database.parent() {
@@ -169,14 +130,11 @@ impl Store {
         Store::prepare(conn, attachments_dir)
     }
 
-    /// Open a private in-memory database, used by tests.
-    ///
     /// In-memory stores have no attachment directory; vacuum only removes rows.
     pub fn open_in_memory() -> Result<Store> {
         Store::prepare(Connection::open_in_memory()?, None)
     }
 
-    /// Apply connection pragmas and run any pending migrations.
     fn prepare(conn: Connection, attachments_dir: Option<PathBuf>) -> Result<Store> {
         // WAL is a no-op for in-memory databases; `execute_batch` ignores the
         // row that PRAGMA journal_mode returns.
@@ -193,7 +151,6 @@ impl Store {
         Ok(store)
     }
 
-    /// Bring `PRAGMA user_version` up to [`schema::MIGRATIONS`].
     fn migrate(&mut self) -> Result<()> {
         let found: i64 = self
             .conn
@@ -220,34 +177,24 @@ impl Store {
         Ok(())
     }
 
-    /// The directory holding attachment files, if this store has one.
     pub fn attachments_dir(&self) -> Option<&Path> {
         self.attachments_dir.as_deref()
     }
 
-    /// The path an attachment file is stored at: `<attachments>/<sha256>.<ext>`.
+    /// `<attachments>/<sha256>.<ext>`, or `None` for an in-memory store.
     pub fn attachment_path(&self, sha256: &str, ext: &str) -> Option<PathBuf> {
         self.attachments_dir
             .as_ref()
             .map(|dir| dir.join(format!("{sha256}.{ext}")))
     }
 
-    /// Delete attachment rows and files that no message references.
+    /// Deletes unreferenced rows, then removes any `<64 hex>.<ext>` file no remaining
+    /// row names; reconcile-by-scan means a crash still leaves findable garbage on the
+    /// next vacuum, not unrecoverable data. A missing file is not an error.
     ///
-    /// Unreferenced rows are deleted first, then the attachments directory is
-    /// reconciled: any `<64 hex>.<ext>` file that no remaining row names is
-    /// removed. Reconcile-by-scan means a crash between the two steps leaves
-    /// files that the next vacuum still finds, not unrecoverable garbage.
-    /// Files that another message uses are kept. A file that cannot be removed
-    /// is counted in [`VacuumReport::failed_files`]; a file that is already
-    /// missing is not an error.
-    ///
-    /// This method does blocking file I/O on top of SQLite work, so callers must
-    /// run it outside the async runtime (or behind `spawn_blocking`). The store
-    /// is single-writer: finish recording and linking a new attachment before
-    /// vacuuming, or its unlinked row and file are treated as garbage. Only
-    /// regular files are reconciled; a directory with an attachment-like name
-    /// is left untouched.
+    /// Blocking file I/O: run outside the async runtime. The store is single-writer:
+    /// finish recording and linking a new attachment before vacuuming, or its
+    /// unlinked row and file are treated as garbage. Only regular files are removed.
     pub fn vacuum_attachments(&mut self) -> Result<VacuumReport> {
         let orphans = self.unreferenced_attachments()?;
         let mut report = VacuumReport::default();
@@ -289,7 +236,6 @@ impl Store {
         Ok(report)
     }
 
-    /// The `<sha256>.<ext>` names that attachment rows still reference.
     fn attachment_file_names(&self) -> Result<HashSet<String>> {
         let mut statement = self.conn.prepare("SELECT sha256, ext FROM attachments")?;
         let rows = statement.query_map([], |row| {
@@ -306,7 +252,6 @@ impl Store {
         Ok(names)
     }
 
-    /// Attachment `(sha256, ext)` pairs that no message references.
     fn unreferenced_attachments(&self) -> Result<Vec<(String, String)>> {
         let mut statement = self.conn.prepare(
             "SELECT sha256, ext FROM attachments
@@ -472,7 +417,6 @@ mod tests {
         Ok(())
     }
 
-    /// The column names of a table, in declaration order.
     fn columns(store: &Store, table: &str) -> Result<Vec<String>> {
         let mut statement = store
             .conn

@@ -1,7 +1,5 @@
 //! System prompt files: creation, on-demand reads and file info.
-//!
-//! Prompt contents are never cached; `engine::assemble_request` reads the file
-//! on every send.
+//! Prompt contents are never cached; `engine::assemble_request` reads the file on every send.
 
 use std::fs;
 use std::io::{self, Write};
@@ -10,92 +8,64 @@ use std::time::SystemTime;
 
 use thiserror::Error;
 
-/// The longest title fragment used in a new prompt file name.
 const MAX_SLUG_LENGTH: usize = 48;
 
-/// What the chat header reports about a prompt file (PRODUCT_SPEC F4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptFileInfo {
-    /// The file the chat points at.
     pub path: PathBuf,
-    /// File size in bytes.
     pub bytes: u64,
-    /// Last modification time, when the platform reports one.
+    /// `None` when the platform does not report a modification time.
     pub modified: Option<SystemTime>,
 }
 
-/// Why a prompt file could not be created, read or inspected.
 #[derive(Debug, Error)]
 pub enum PromptError {
-    /// A chat ID cannot be part of a prompt file name.
     #[error("chat id {chat_id} cannot be used in a prompt file name")]
     InvalidChatId {
         /// The rejected ID.
         chat_id: i64,
     },
-    /// The prompt file no longer exists.
     #[error("prompt file `{}` is missing", path.display())]
     Missing {
         /// The file that no longer exists.
         path: PathBuf,
     },
-    /// The file exists but could not be read.
     #[error("cannot read prompt file `{}`: {source}", path.display())]
     Read {
-        /// The file that failed.
         path: PathBuf,
-        /// The operating-system error.
         #[source]
         source: io::Error,
     },
-    /// The bytes are not valid UTF-8, so they cannot be sent as a prompt.
     #[error("prompt file `{}` is not valid UTF-8", path.display())]
     NotUtf8 {
         /// The rejected file.
         path: PathBuf,
     },
-    /// The prompts directory could not be created.
     #[error("cannot create the prompts directory `{}`: {source}", path.display())]
     CreateDir {
-        /// The directory that failed.
         path: PathBuf,
-        /// The operating-system error.
         #[source]
         source: io::Error,
     },
-    /// A new chat prompt file could not be written.
     #[error("cannot write prompt file `{}`: {source}", path.display())]
     Write {
-        /// The file that failed.
         path: PathBuf,
-        /// The operating-system error.
         #[source]
         source: io::Error,
     },
 }
 
-/// The prompt file a new chat starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedPrompt {
-    /// The file path to store on the chat.
     pub path: PathBuf,
-    /// True when this call created the file; false when it already existed.
+    /// Whether this call created the file (false when it already existed).
     pub created: bool,
 }
 
-/// Create the prompt file a new chat starts with.
-///
-/// The file is `<prompts_dir>/<chat_id>-<slug>.md` and holds a copy of
-/// `default_file`. The chat ID is the uniqueness key; the slug is only there for
-/// readability and may fall back to `chat`. A missing default creates a blank
-/// file; an existing chat file is never overwritten, so the user's edits are
-/// safe. The result says whether this call actually created the file.
-///
-/// This only supplies the file a new chat starts with. Sharing is still allowed:
-/// the chat's stored `prompt_path` may point at any existing file, including
-/// another chat's prompt file (PRODUCT_SPEC F4.4).
-///
-/// An invalid chat ID is rejected before anything touches the filesystem.
+/// Creates `<prompts_dir>/<chat_id>-<slug>.md` as a copy of `default_file`, or
+/// blank when that file is missing. Never overwrites an existing chat file, so
+/// the user's edits are safe (F4.4); an invalid chat ID touches nothing. The
+/// result's `created` flag says whether this call actually created the file.
 pub fn create_for_chat(
     prompts_dir: &Path,
     default_file: &Path,
@@ -157,10 +127,7 @@ pub fn create_for_chat(
     })
 }
 
-/// Read the default prompt, treating a missing file as an empty prompt.
-///
-/// PRODUCT_SPEC F4: "If `default_prompt_file` is missing, the new file is
-/// created empty." A blank prompt means no system field.
+/// A missing default file is an empty prompt (F4); blank means no system field.
 fn read_default(default_file: &Path) -> Result<Vec<u8>, PromptError> {
     match fs::read(default_file) {
         Ok(contents) => Ok(contents),
@@ -172,10 +139,8 @@ fn read_default(default_file: &Path) -> Result<Vec<u8>, PromptError> {
     }
 }
 
-/// Read a prompt file from disk. Nothing is cached (PRODUCT_SPEC F4.1).
-///
-/// A missing file is an error naming the path, so the engine can block the
-/// send instead of silently omitting the system prompt (F4.3).
+/// Reads from disk every time (F4.1); a missing file is an error naming the path,
+/// so the engine blocks the send instead of omitting the prompt (F4.3).
 pub fn read(path: &Path) -> Result<String, PromptError> {
     let bytes = fs::read(path).map_err(|source| read_error(path, source))?;
     String::from_utf8(bytes).map_err(|_| PromptError::NotUtf8 {
@@ -183,7 +148,6 @@ pub fn read(path: &Path) -> Result<String, PromptError> {
     })
 }
 
-/// Report the path, size and modification time shown in the chat header.
 pub fn info(path: &Path) -> Result<PromptFileInfo, PromptError> {
     let metadata = fs::metadata(path).map_err(|source| read_error(path, source))?;
     Ok(PromptFileInfo {
@@ -193,16 +157,13 @@ pub fn info(path: &Path) -> Result<PromptFileInfo, PromptError> {
     })
 }
 
-/// Whether an empty or whitespace-only file means "no system prompt" (F4.2).
 pub fn is_blank(contents: &str) -> bool {
     contents.trim().is_empty()
 }
 
-/// A safe file-name fragment from the chat title.
-///
-/// Only ASCII letters and digits survive, lowercased and joined by single
-/// hyphens. Anything else (including a title in another script) becomes a
-/// separator, so an all-punctuation title falls back to `chat`.
+/// Only ASCII letters and digits survive, lowercased and joined by single hyphens;
+/// anything else (including another script) is a separator, and an all-punctuation
+/// title falls back to `chat`.
 fn slug(title: &str) -> String {
     let mut slug = String::new();
     let mut separator = false;
@@ -231,7 +192,6 @@ fn slug(title: &str) -> String {
     }
 }
 
-/// Distinguish a file that has gone away from one that cannot be read.
 fn read_error(path: &Path, source: io::Error) -> PromptError {
     if source.kind() == io::ErrorKind::NotFound {
         PromptError::Missing {
@@ -253,7 +213,6 @@ mod tests {
 
     use super::*;
 
-    /// A temporary directory holding a default and chat prompt files.
     fn workspace() -> Result<TempDir, Box<dyn Error>> {
         Ok(tempdir()?)
     }

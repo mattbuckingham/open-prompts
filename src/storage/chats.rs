@@ -1,6 +1,5 @@
 //! Chat queries: create, rename, pin, duplicate, delete, list and search.
-//!
-//! This module must not perform HTTP or render anything.
+//! Never performs HTTP or renders anything.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,28 +9,20 @@ use serde_json::{Map, Value};
 
 use super::{Result, StorageError, Store, is_secret_header, now_millis};
 
-/// The database ID of a chat.
 pub type ChatId = i64;
 
-/// The settings a new chat starts with.
 #[derive(Debug, Clone)]
 pub struct NewChat {
-    /// The chat title shown in the sidebar.
     pub title: String,
-    /// The provider name from the config.
     pub provider: String,
-    /// The model ID sent to the provider.
     pub model: String,
-    /// The system prompt file, or `None` for no system prompt.
     pub prompt_path: Option<PathBuf>,
     /// Provider-native body fields copied into new requests.
     pub params: Map<String, Value>,
-    /// Extra headers sent with every request from this chat. Credentials
-    /// belong in the provider config, not here.
+    /// Extra headers sent with every request; credentials belong in the provider config.
     pub headers: BTreeMap<String, String>,
     /// A chat-level override for the global preview setting.
     pub preview_before_send: Option<bool>,
-    /// Pinned chats sort above unpinned ones.
     pub pinned: bool,
 }
 
@@ -50,63 +41,45 @@ impl Default for NewChat {
     }
 }
 
-/// A full chat record, loaded when the chat is opened.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chat {
-    /// The database ID.
     pub id: ChatId,
-    /// The chat title shown in the sidebar.
     pub title: String,
-    /// The provider name from the config.
     pub provider: String,
-    /// The model ID sent to the provider.
     pub model: String,
-    /// The system prompt file, or `None` for no system prompt.
     pub prompt_path: Option<PathBuf>,
-    /// Provider-native body fields copied into new requests.
     pub params: Map<String, Value>,
-    /// Extra headers sent with every request from this chat. Credentials
-    /// belong in the provider config, not here.
+    /// Extra headers sent with every request; credentials belong in the provider config.
     pub headers: BTreeMap<String, String>,
     /// A chat-level override for the global preview setting.
     pub preview_before_send: Option<bool>,
-    /// Pinned chats sort above unpinned ones.
     pub pinned: bool,
-    /// Creation time in unix milliseconds.
+    /// Unix milliseconds.
     pub created_at: i64,
-    /// Last change time in unix milliseconds.
     pub updated_at: i64,
 }
 
-/// The row the sidebar needs at startup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatSummary {
-    /// The database ID.
     pub id: ChatId,
-    /// The chat title shown in the sidebar.
     pub title: String,
-    /// The provider name from the config.
     pub provider: String,
-    /// The model ID sent to the provider.
     pub model: String,
-    /// Pinned chats sort above unpinned ones.
     pub pinned: bool,
-    /// Last change time in unix milliseconds.
+    /// Unix milliseconds.
     pub updated_at: i64,
 }
 
 impl Store {
-    /// Insert a chat and return its ID.
     pub fn create_chat(&mut self, new: &NewChat) -> Result<ChatId> {
         insert_chat(&self.conn, new, now_millis())
     }
 
-    /// Load one chat, or `None` when it does not exist.
     pub fn chat(&self, id: ChatId) -> Result<Option<Chat>> {
         load_chat(&self.conn, id)
     }
 
-    /// List chats for the sidebar: pinned first, then most recently updated.
+    /// Pinned first, then most recently updated.
     pub fn list_chats(&self) -> Result<Vec<ChatSummary>> {
         let mut statement = self.conn.prepare(
             "SELECT id, title, provider, model, pinned, updated_at
@@ -130,7 +103,7 @@ impl Store {
         Ok(chats)
     }
 
-    /// Rename a chat and mark it as updated. Returns `false` when it is gone.
+    /// Marks the chat updated; returns `false` when it is gone.
     pub fn rename_chat(&mut self, id: ChatId, title: &str) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE chats SET title = ?2, updated_at = ?3 WHERE id = ?1",
@@ -139,7 +112,7 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Pin or unpin a chat and mark it as updated. Returns `false` when it is gone.
+    /// Marks the chat updated; returns `false` when it is gone.
     pub fn set_chat_pinned(&mut self, id: ChatId, pinned: bool) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE chats SET pinned = ?2, updated_at = ?3 WHERE id = ?1",
@@ -148,10 +121,8 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Change the provider and model of a chat and mark it as updated.
-    ///
-    /// History is kept; request assembly sends earlier replies as text when the
-    /// target changes (PRODUCT_SPEC F5.3). Returns `false` when it is gone.
+    /// Keeps history; request assembly sends earlier replies as text when the target
+    /// changes (F5.3). Returns `false` when the chat is gone.
     pub fn set_chat_target(&mut self, id: ChatId, provider: &str, model: &str) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE chats SET provider = ?2, model = ?3, updated_at = ?4 WHERE id = ?1",
@@ -160,10 +131,7 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Point a chat at another system prompt file, or at none.
-    ///
-    /// The file itself is not created here. Returns `false` when the chat is
-    /// gone.
+    /// The file itself is not created here; returns `false` when the chat is gone.
     pub fn set_chat_prompt_path(&mut self, id: ChatId, prompt_path: Option<&Path>) -> Result<bool> {
         let path = match prompt_path {
             Some(path) => Some(path_to_string(path)?),
@@ -176,11 +144,8 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Replace the chat's params, extra headers and preview override at once.
-    ///
-    /// Params are stored verbatim, so unknown provider fields survive. A header
-    /// that looks like a credential is refused before anything is written; keys
-    /// belong in the provider config. Returns `false` when the chat is gone.
+    /// Params are stored verbatim so unknown provider fields survive; credential-looking
+    /// headers are refused before writing. Returns `false` when the chat is gone.
     pub fn set_chat_request_settings(
         &mut self,
         id: ChatId,
@@ -204,11 +169,8 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Copy a chat's settings, and optionally its messages, into a new chat.
-    ///
-    /// The copy shares the original prompt file and attachment files. The
-    /// exchange log is not copied. The original is read and the copy written in
-    /// one transaction. Returns `None` when the original is gone.
+    /// Shares the original prompt file and attachment files; the exchange log is not
+    /// copied. Reads and writes in one transaction; `None` when the original is gone.
     pub fn duplicate_chat(&mut self, id: ChatId, copy_history: bool) -> Result<Option<ChatId>> {
         let tx = self.conn.transaction()?;
         let Some(original) = load_chat(&tx, id)? else {
@@ -234,19 +196,14 @@ impl Store {
         Ok(Some(copy_id))
     }
 
-    /// Delete a chat. Messages, attachment links and exchanges are cascaded.
+    /// Messages, attachment links and exchanges cascade with it.
     pub fn delete_chat(&mut self, id: ChatId) -> Result<bool> {
         let changed = self.conn.execute("DELETE FROM chats WHERE id = ?1", [id])?;
         Ok(changed > 0)
     }
 
-    /// Find chats whose title or message text contains `query`.
-    ///
-    /// `%` and `_` in the query match themselves, not other text. Matching is
-    /// case-insensitive for ASCII only: SQLite's `LIKE` does not fold other
-    /// scripts. This may scan message bodies, so it is the one query here that
-    /// is not a small indexed lookup: callers must debounce it and keep it off
-    /// the async runtime, moving it behind `spawn_blocking` if histories grow.
+    /// `%` and `_` match themselves, and matching folds ASCII case only. Scans message
+    /// bodies, so callers must debounce it and keep it off the async runtime.
     pub fn search_chats(&self, query: &str) -> Result<Vec<ChatSummary>> {
         let pattern = format!("%{}%", escape_like(query));
         let mut statement = self.conn.prepare(
@@ -277,7 +234,6 @@ impl Store {
     }
 }
 
-/// Load one chat on `conn`, which may be a transaction.
 fn load_chat(conn: &Connection, id: ChatId) -> Result<Option<Chat>> {
     let raw = conn
         .query_row(
@@ -294,7 +250,6 @@ fn load_chat(conn: &Connection, id: ChatId) -> Result<Option<Chat>> {
     }
 }
 
-/// Insert a chat row on `conn`, which may be a transaction.
 fn insert_chat(conn: &Connection, new: &NewChat, now: i64) -> Result<ChatId> {
     for name in new.headers.keys() {
         if is_secret_header(name) {
@@ -327,7 +282,6 @@ fn insert_chat(conn: &Connection, new: &NewChat, now: i64) -> Result<ChatId> {
     Ok(conn.last_insert_rowid())
 }
 
-/// The raw columns of a chat row, before JSON fields are parsed.
 struct RawChat {
     id: ChatId,
     title: String,
@@ -342,7 +296,6 @@ struct RawChat {
     updated_at: i64,
 }
 
-/// Read one chat row.
 fn raw_chat(row: &Row<'_>) -> rusqlite::Result<RawChat> {
     Ok(RawChat {
         id: row.get(0)?,
@@ -360,7 +313,6 @@ fn raw_chat(row: &Row<'_>) -> rusqlite::Result<RawChat> {
 }
 
 impl RawChat {
-    /// Parse the JSON columns into a [`Chat`].
     fn into_chat(self) -> Result<Chat> {
         Ok(Chat {
             id: self.id,

@@ -1,7 +1,5 @@
 //! Built-in provider defaults from `docs/PROVIDERS.md`.
-//!
-//! This module only describes the providers the app ships with. It must not
-//! read the user's config file or perform I/O.
+//! Describes shipped providers only; never reads user config or performs I/O.
 
 use std::collections::BTreeMap;
 
@@ -9,7 +7,6 @@ use serde_json::{Map, Value};
 
 use super::{ProviderConfig, ProviderType};
 
-/// Built-in defaults live in `docs/PROVIDERS.md`; keep this module in step with it.
 pub(super) const SUGGESTED_ANTHROPIC_MODELS: &[&str] = &[
     "claude-opus-5-5",
     "claude-sonnet-5-5",
@@ -25,7 +22,6 @@ pub(super) const SUGGESTED_GEMINI_MODELS: &[&str] = &[
 ];
 pub(super) const SUGGESTED_DEEPSEEK_MODELS: &[&str] = &["deepseek-flash", "deepseek-v4-pro"];
 
-/// The built-in providers from `docs/PROVIDERS.md`.
 pub(super) fn builtin_providers() -> BTreeMap<String, ProviderConfig> {
     let mut providers = BTreeMap::new();
     providers.insert("anthropic".to_string(), anthropic_provider());
@@ -90,8 +86,7 @@ fn gemini_provider() -> ProviderConfig {
 fn deepseek_provider() -> ProviderConfig {
     ProviderConfig {
         name: "deepseek".to_string(),
-        // DeepSeek speaks the OpenAI Chat Completions API, so it uses the same
-        // adapter as `openai` (docs/PROVIDERS.md, "DeepSeek").
+        // DeepSeek speaks OpenAI Chat Completions, so it uses the `openai` adapter (PROVIDERS.md).
         provider_type: ProviderType::OpenAi,
         api_key: None,
         api_key_env: Some("DEEPSEEK_API_KEY".to_string()),
@@ -124,7 +119,6 @@ fn ollama_provider() -> ProviderConfig {
     }
 }
 
-/// A provider with no built-in defaults, before the document is merged in.
 pub(super) fn blank_provider(name: &str) -> ProviderConfig {
     ProviderConfig {
         name: name.to_string(),

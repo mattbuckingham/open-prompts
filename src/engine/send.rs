@@ -1,7 +1,5 @@
 //! HTTP sending: the only code that performs a provider request.
-//!
-//! This module streams a response and reports what arrived. It must not touch
-//! SQLite or render anything; the caller persists the outcome.
+//! Streams a response and reports what arrived; never touches SQLite or renders.
 
 use std::time::Duration;
 
@@ -15,61 +13,44 @@ use crate::sse::{SseEvent, SseParser};
 use crate::storage::{ChatId, ExchangeId};
 use crate::wire::WireRequest;
 
-/// A report from a running generation task.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppEvent {
-    /// A piece of the reply arrived.
     Stream {
-        /// The chat the generation belongs to.
         chat_id: ChatId,
-        /// What the provider sent.
         event: StreamEvent,
     },
-    /// The send ended; the UI loop persists the outcome.
     Finished {
-        /// The chat the generation belongs to.
         chat_id: ChatId,
-        /// The exchange row this send updated.
         exchange_id: ExchangeId,
-        /// Everything the send produced.
         outcome: SendOutcome,
     },
 }
 
-/// How a send finished.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SendOutcome {
-    /// The assistant content accumulated before the send ended.
     pub finished: Finished,
-    /// The HTTP status, or `None` for a network or pre-send error.
+    /// `None` for a network or pre-send error.
     pub status_code: Option<u16>,
     /// Raw response headers as `name: value` lines.
     pub response_headers: Option<String>,
     /// Raw SSE text, or the provider's error body.
     pub response_raw: String,
-    /// Which kind of ending this was.
     pub result: SendResult,
 }
 
-/// The ending of a send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendResult {
-    /// The provider finished the stream.
     Completed,
-    /// The send failed; the message is safe to show to the user.
+    /// The message is safe to show to the user.
     Error {
         /// The provider's error body or the network error.
         message: String,
     },
-    /// The user stopped the send.
     Stopped,
 }
 
-/// Build the shared HTTP client.
-///
-/// It has no default headers, follows no redirects and does not decompress, so
-/// the wire contains only what the preview shows. `HTTPS_PROXY` is the only
-/// proxy honoured; other proxy variables are ignored.
+/// No default headers, redirects or decompression, so the wire contains only what
+/// the preview shows. `HTTPS_PROXY` is the only proxy honoured.
 pub fn new_client() -> Result<reqwest::Client, reqwest::Error> {
     let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -82,10 +63,7 @@ pub fn new_client() -> Result<reqwest::Client, reqwest::Error> {
     builder.build()
 }
 
-/// Send one request and stream its response.
-///
-/// Every complete SSE frame is forwarded as [`AppEvent::Stream`]. The caller
-/// persists the reply and the exchange; this function only performs HTTP.
+/// Forwards every complete SSE frame as [`AppEvent::Stream`]; only performs HTTP.
 pub async fn send(
     client: &reqwest::Client,
     wire: &WireRequest,
@@ -134,9 +112,7 @@ pub async fn send(
     .await
 }
 
-/// Convert the wire headers, naming any value that would break the request.
-///
-/// The error never includes a header value: one of them is the API key.
+/// The error never includes a header value, because one of them is the API key.
 pub(super) fn header_map(headers: &[(String, String)]) -> Result<HeaderMap, String> {
     let mut map = HeaderMap::new();
     for (name, value) in headers {
@@ -149,7 +125,6 @@ pub(super) fn header_map(headers: &[(String, String)]) -> Result<HeaderMap, Stri
     Ok(map)
 }
 
-/// Read a status ≥ 400 body and turn it into the message the user sees.
 async fn read_error_body(
     response: reqwest::Response,
     accumulator: Accumulator,
@@ -176,10 +151,7 @@ async fn read_error_body(
     )
 }
 
-/// Read the SSE chunks, forwarding each frame and keeping the raw text.
-///
-/// The stream is a byte-vector stream rather than a `reqwest` response so the
-/// cancellation path can be tested with synthetic chunks.
+/// Takes a byte-vector stream so the cancellation path can be tested with synthetic chunks.
 pub(super) async fn read_chunks<S>(
     mut chunks: S,
     mut accumulator: Accumulator,
@@ -239,7 +211,6 @@ where
     }
 }
 
-/// Feed each frame to the accumulator and forward what it reports.
 fn forward_frames(
     frames: Vec<SseEvent>,
     accumulator: &mut Accumulator,
@@ -258,7 +229,6 @@ fn forward_frames(
     }
 }
 
-/// Format the response headers as the lines the exchange log stores.
 fn format_response_headers(response: &reqwest::Response) -> Option<String> {
     let headers = response.headers();
     if headers.is_empty() {
@@ -274,7 +244,6 @@ fn format_response_headers(response: &reqwest::Response) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// An error outcome, carrying whatever the accumulator had already seen.
 fn failed(
     accumulator: Accumulator,
     status_code: Option<u16>,
@@ -291,7 +260,6 @@ fn failed(
     }
 }
 
-/// A stopped outcome, carrying the partial reply.
 fn stopped(
     accumulator: Accumulator,
     status_code: Option<u16>,

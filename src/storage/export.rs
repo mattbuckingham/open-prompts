@@ -1,19 +1,14 @@
 //! Chat export to Markdown and JSON.
-//!
-//! Exports are read-only snapshots. This module must not modify stored data,
-//! read the prompt file or perform HTTP; the caller passes in the prompt file's
-//! current contents.
+//! Read-only snapshots: never modifies stored data, reads the prompt file or does HTTP;
+//! the caller passes the prompt file's current contents.
 
 use serde_json::Value;
 
 use super::{Chat, ChatId, Message, Result, is_secret_header};
 
-/// The chat fields an export may contain.
-///
-/// Headers are deliberately omitted: chat headers can carry credentials, and
-/// the key-masking rule wins over JSON "full fidelity". Params are included,
-/// but any credential-looking header value that appears in them is replaced so
-/// a duplicated secret cannot slip out through a param.
+/// Headers are deliberately omitted because they can carry credentials, and the
+/// key-masking rule wins over JSON "full fidelity". Params are included, but any
+/// credential value that appears in them is replaced so a secret cannot slip out.
 #[derive(serde::Serialize)]
 struct JsonChat<'a> {
     id: ChatId,
@@ -28,11 +23,8 @@ struct JsonChat<'a> {
     updated_at: i64,
 }
 
-/// A full JSON snapshot of a chat without its headers.
-///
-/// Messages include their visible text, thinking, status, usage and attachment
-/// metadata. Assistant native replay content is skipped by `Message`'s
-/// serializer because it can contain provider-signed reasoning.
+/// Assistant native replay content is skipped by `Message`'s serializer because it
+/// can contain provider-signed reasoning.
 #[derive(serde::Serialize)]
 struct JsonExport<'a> {
     chat: JsonChat<'a>,
@@ -40,13 +32,9 @@ struct JsonExport<'a> {
     messages: &'a [Message],
 }
 
-/// Render a chat as Markdown for reading and sharing.
-///
-/// `prompt_contents` is the system prompt file's current text, or `None` when
-/// the chat has no file or the caller could not read it.
-///
-/// Message bodies are written as raw Markdown on purpose: headings and code
-/// fences in a reply should look the same in the export as in the app.
+/// `prompt_contents` is the system prompt file's current text, or `None` when the
+/// chat has no file or the caller could not read it. Message bodies are written as
+/// raw Markdown on purpose, so headings and fences look the same as in the app.
 pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> String {
     let secrets = header_secrets(chat);
     let mut out = String::new();
@@ -87,7 +75,6 @@ pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&s
     out
 }
 
-/// Append the chat's system prompt section, with its stored path.
 fn push_system_prompt(
     out: &mut String,
     chat: &Chat,
@@ -116,11 +103,6 @@ fn push_system_prompt(
     }
 }
 
-/// Render a chat as pretty-printed JSON, including params and visible content.
-///
-/// Chat headers are left out because they may hold credentials; assistant
-/// native replay content is left out because it is provider-internal. See
-/// [`JsonChat`].
 pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> Result<String> {
     let params = redacted_params(chat);
     let secrets = header_secrets(chat);
@@ -144,7 +126,6 @@ pub fn to_json(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>)
     Ok(serde_json::to_string_pretty(&export)?)
 }
 
-/// Clone the params, redacting secret-named fields and credential values.
 fn redacted_params(chat: &Chat) -> Value {
     let mut params = Value::Object(chat.params.clone());
     redact_named_params(&mut params);
@@ -153,7 +134,6 @@ fn redacted_params(chat: &Chat) -> Value {
     params
 }
 
-/// Redact every param whose name looks like a credential.
 fn redact_named_params(value: &mut Value) {
     match value {
         Value::Array(items) => {
@@ -174,7 +154,6 @@ fn redact_named_params(value: &mut Value) {
     }
 }
 
-/// Credential values from chat headers, including tokens inside them.
 fn header_secrets(chat: &Chat) -> Vec<String> {
     let mut secrets = Vec::new();
     for (name, value) in &chat.headers {
@@ -207,7 +186,6 @@ fn secret_parts(value: &str) -> Vec<String> {
     parts
 }
 
-/// Walk a JSON value and replace every occurrence of a header value.
 fn redact_header_values(value: &mut Value, secrets: &[String]) {
     match value {
         Value::String(text) => {
@@ -227,7 +205,6 @@ fn redact_header_values(value: &mut Value, secrets: &[String]) {
     }
 }
 
-/// Replace every occurrence of a secret value in `text`.
 fn redact_text(text: &str, secrets: &[String]) -> String {
     let mut redacted = text.to_string();
     for secret in secrets {
@@ -243,7 +220,6 @@ fn heading_text(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Normalise text for a single-backtick code span.
 fn inline_code(text: &str) -> String {
     heading_text(text).replace('`', "'")
 }

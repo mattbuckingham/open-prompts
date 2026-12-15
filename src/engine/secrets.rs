@@ -1,8 +1,5 @@
 //! Credential values that must never be written to storage.
-//!
-//! The CLI and the TUI both hand a finished reply's text to storage; this
-//! module names every secret so both callers redact the same values. It must
-//! not log or print anything.
+//! Names every secret so CLI and TUI redact the same values; never logs or prints.
 
 use std::collections::BTreeMap;
 
@@ -10,11 +7,8 @@ use crate::config::Config;
 use crate::storage::Chat;
 use crate::wire;
 
-/// Every credential a stored reply must not contain.
-///
-/// The provider's resolved API key, any provider or chat header whose name
-/// looks secret, and nothing else. Empty header values are skipped because
-/// replacing an empty string would corrupt the text.
+/// The provider's resolved key plus any provider or chat header whose name looks
+/// secret. Empty values are skipped because replacing empty strings corrupts text.
 pub fn secrets_for(config: &Config, chat: &Chat) -> Vec<String> {
     let mut secrets = Vec::new();
     if let Some(provider) = config.providers.get(&chat.provider)
@@ -29,7 +23,6 @@ pub fn secrets_for(config: &Config, chat: &Chat) -> Vec<String> {
     secrets
 }
 
-/// Add credential-looking header values to the redaction list.
 fn collect_secret_headers(headers: &BTreeMap<String, String>, secrets: &mut Vec<String>) {
     for (name, value) in headers {
         if wire::is_secret_header(name) && !value.is_empty() {

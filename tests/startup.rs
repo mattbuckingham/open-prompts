@@ -1,12 +1,6 @@
 //! Startup budget: the release binary reaches its first drawn frame quickly with many chats.
-//!
-//! Ignored by default because it needs a release build and a pseudo-terminal and
-//! asserts a timing budget. Run it with:
-//!
-//!     cargo test --release -- --ignored startup
-//!
-//! `script` supplies the terminal the TUI requires; the app writes its timing
-//! line to the pseudo-terminal after restoring it.
+//! Ignored by default (needs a release build and a pseudo-terminal); run with
+//! `cargo test --release -- --ignored startup`. `script` supplies the terminal.
 
 #![cfg(target_os = "linux")]
 
@@ -15,14 +9,11 @@ use std::process::Command;
 
 use open_prompts::storage::{NewChat, NewMessage, Store};
 
-/// How many chats the budget uses.
 const CHAT_COUNT: usize = 1_000;
-/// Messages per chat, so loading any history at startup would blow the budget.
+/// So loading any history at startup would blow the budget.
 const MESSAGES_PER_CHAT: usize = 3;
-/// The first frame must arrive within this many milliseconds.
 const BUDGET_MS: f64 = 100.0;
 
-/// Seed the isolated database with `CHAT_COUNT` chats.
 fn seed_chats(database: &Path) {
     let mut store = Store::open(database)
         .unwrap_or_else(|error| panic!("failed to open the seed database: {error}"));
@@ -43,12 +34,10 @@ fn seed_chats(database: &Path) {
     }
 }
 
-/// Quote a value for `/bin/sh -c`.
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
-/// Find the milliseconds in the `--bench-startup` output.
 fn parse_first_frame_ms(output: &str) -> Option<f64> {
     let (_, rest) = output.split_once("first drawn frame: ")?;
     let (number, _) = rest.split_once(" ms")?;

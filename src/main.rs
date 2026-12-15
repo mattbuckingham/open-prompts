@@ -1,7 +1,5 @@
 //! Entry point: parse the command line, build the tokio runtime and dispatch.
-//!
-//! This file only wires the crate together. It must not contain app behaviour:
-//! request assembly lives in `engine`, rendering in `tui::view`, and so on.
+//! Wires the crate together only; app behaviour belongs in the modules.
 
 #![forbid(unsafe_code)]
 
@@ -50,19 +48,15 @@ async fn run(started_at: Instant) -> anyhow::Result<()> {
 
     match command {
         Some(command) => cli::run(command, &config, &paths).await,
-        // F11: launching with no subcommand opens the TUI. `run_tui` refuses a
-        // non-interactive stdin/stdout with a clear error.
+        // The TUI refuses a non-interactive stdin/stdout with a clear error (F11).
         None => run_tui(paths.clone(), config, bench_startup, started_at)
             .await
             .context("running the terminal interface"),
     }
 }
 
-/// Load the configuration and name the file when it fails.
-///
-/// An unknown provider `type` fails here with a message naming the provider
-/// (PRODUCT_SPEC F1.5). Loading once at startup makes a broken config fail
-/// before the first request instead of after the user has typed one.
+/// Loading once at startup makes a broken config fail before the first request,
+/// naming the provider for an unknown `type` (F1.5), instead of after typing.
 ///
 /// This must stay runtime-free: `main` runs it on a blocking pool thread.
 fn load_configuration(paths: &paths::Paths) -> anyhow::Result<config::Config> {
