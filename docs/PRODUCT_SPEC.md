@@ -160,7 +160,7 @@ marked *(manual)*.
   Image data is shown as placeholders `"$attachment:<sha256>"` that expand at send time.
   The body is editable; **Ctrl+S** sends the edited request once (chat params unchanged),
   **Ctrl+K** keeps the edited body fields as the chat params (non-reserved keys only), **Esc** cancels.
-  **Copy as curl** copies a runnable command that reads the key from its env var.
+  **Copy as curl** (**Ctrl+Y**) copies a runnable command that reads the key from its env var.
 - The app never alters the response or retries. Anything the API returns is logged raw.
 
 **AC**
@@ -187,7 +187,16 @@ marked *(manual)*.
 
 ### F8. Rewind and edit history
 
-- Navigate messages: **Ctrl+Up/Down** (or focus the conversation and use ↑/↓) selects a message.
+- Navigate messages: **↑** in an empty prompt selects the last message and moves focus to the
+  conversation; there **↑/↓** select the previous / next message and **Esc** returns to the
+  prompt. **Alt+Up/Down** and **Ctrl+Up/Down** select from anywhere, in terminals and desktops
+  that pass them through (macOS uses Ctrl+Up/Down for Mission Control; Windows Terminal uses
+  Alt+arrows to move between split panes).
+- Scrolling: **PgUp/PgDn** scroll the conversation by a page from the prompt or the
+  conversation; **Home/End** jump to the start / end with the conversation focused. When the
+  selected message is taller than the pane, **↑/↓** first scroll through it (a few lines at a
+  time) and only move to the neighbouring message once its edge is in view, so every line of
+  a long reply can be read with the arrows alone, the last reply included.
 - On a **user** message: **e** edit. The text (and its attachments) load into the prompt
   box in edit mode. Sending replaces that message, **deletes every later message**, and
   requests a new reply. A confirm dialog states how many messages will be deleted.
@@ -238,7 +247,8 @@ marked *(manual)*.
 
 | Key | Action |
 |---|---|
-| Enter / Shift+Enter | Send / newline |
+| Enter / Shift+Enter (or Alt+Enter, Ctrl+J) | Send / newline |
+| Tab / Shift+Tab | Next pane |
 | Ctrl+N | New chat |
 | Ctrl+O | Change model |
 | Ctrl+E | Edit system prompt file in `$EDITOR` |
@@ -246,18 +256,32 @@ marked *(manual)*.
 | F5 | Preview (and optionally edit) the request, then send |
 | Ctrl+A | Attach image |
 | Esc | Stop streaming (or leave edit mode / focus prompt) |
-| Ctrl+Up / Ctrl+Down | Select previous / next message |
+| ↑ (empty prompt), then ↑ / ↓ | Select the last message, then previous / next (F8) |
+| Alt+Up / Alt+Down (or Ctrl+Up / Ctrl+Down) | Select previous / next message from anywhere |
+| PgUp / PgDn · Home / End | Scroll the conversation by a page · to the start / end |
 | e · r · d · y · l · o · t | Edit · regenerate · delete · copy · open log · open image · expand thinking (on the selected message) |
 | Ctrl+L | Exchange log |
 | Ctrl+R | Toggle raw text view |
 | Ctrl+B | Toggle sidebar |
 | Ctrl+F | Search chats |
 | F4 | Edit prompt in `$EDITOR` |
-| F1 | Help |
+| F1 (or **?** outside the prompt and search box) | Help |
 | Ctrl+P | Command palette (every action) |
 | Ctrl+Q | Quit |
 
 - In the chat list: **r** rename, **p** pin, **c** duplicate, **d** delete, **x** export.
+- **Key hints.** The footer shows the essential keys for the focused pane and state, and
+  always ends with Ctrl+N (new chat), Ctrl+P (palette) and F1 (all keys); when the line is too
+  narrow, the less common hints drop first. Empty states say what to press: with no chat open,
+  the conversation pane, the prompt placeholder and the "No chat open" status name Ctrl+N, and
+  an empty chat list does too. F1 lists every key: each command with all its keys, and the
+  keys each pane and pop-up handles itself (chat list, search, chips, palette, picker, request
+  preview, params editor, exchange log, dialogs). It scrolls, and Esc or F1 closes it. It
+  notes the known clashes: inside tmux, Ctrl+B reaches the app only when pressed twice (Ctrl+A
+  in GNU screen); some terminals (GNOME Terminal, Xfce Terminal) keep F1 for their own help,
+  so **?** opens help too; macOS keyboards need Fn for F-keys. The
+  footer, empty states and help take key names from the keymap that handles the keys, so they
+  can't disagree with it.
 - First run with no usable provider shows a notice naming the env vars to set. For this notice,
   a local provider (`local = true`, such as the built-in Ollama) does not count as usable,
   because the app can't know a local server is running; the notice says Ollama is assumed at
@@ -265,6 +289,9 @@ marked *(manual)*.
 - **Mouse** (when the `mouse` setting is on, the default). Every mouse action is a shortcut for
   something the keyboard does; nothing needs the mouse.
   - Click a pane to focus it. Click a chat in the list to open it, or the search line to search.
+  - Click **+ New** to start a new chat (same as Ctrl+N). It sits in the Chats pane's top
+    border, at the right of the header while the sidebar is hidden, and in the conversation
+    pane while no chat is open.
   - Click a message to select it (then `e r d y l o t` act on it). Click a reply's thinking line
     to expand or collapse it.
   - Click in the prompt to put the cursor there. Click an attachment chip to select it.
@@ -286,7 +313,8 @@ marked *(manual)*.
 - F10.1 Every action in the table is reachable from the command palette.
 - F10.2 *(manual)* Usable at 100×30, and at 80×24 with the sidebar hidden.
 - F10.3 With no API keys set and only the built-in providers, the first-run notice is shown.
-- F10.4 Clicking a pane focuses it; clicking a chat opens it; clicking a message selects it.
+- F10.4 Clicking a pane focuses it; clicking a chat opens it; clicking a message selects it;
+  clicking **+ New** opens the new-chat picker, with the sidebar shown or hidden.
 - F10.5 Clicking in the prompt moves the cursor to that position (clamped to the text).
 - F10.6 The wheel scrolls the pane or pop-up under the pointer and does not change focus.
 - F10.7 On exit (normal or panic) and while `$EDITOR` runs, mouse capture is off; with
@@ -296,6 +324,14 @@ marked *(manual)*.
 - F10.9 Every theme's text has a contrast ratio of at least 4.5:1 against its background, and
   hints, statuses and Markdown colours at least 3:1.
 - F10.10 An unknown `theme` value starts the app in `dark` and the status names every theme.
+- F10.11 On a fresh start with no chats, Ctrl+N is shown in the footer, the chat list and the
+  conversation pane.
+- F10.12 In every pane and pop-up, the footer or hint line shows the keys that act there; the
+  main footer always shows Ctrl+N, Ctrl+P and F1, at 80 columns too.
+- F10.13 Every key the app handles is listed in the F1 help, and every key the help lists does
+  what it says.
+- F10.14 In a chat whose last reply is taller than the pane, ↓ (with the reply selected) and
+  PgDn both reach the reply's last line; ↑ in an empty prompt selects that reply.
 
 ### F11. Command-line interface
 
