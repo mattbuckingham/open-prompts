@@ -9,7 +9,6 @@ use ratatui::widgets::Paragraph;
 
 use super::super::app::{App, PromptState};
 
-/// Draw the open chat's title, target and prompt-file info.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let text = match app.conversation() {
         Some(conversation) => {
@@ -58,7 +57,6 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     app.record_new_chat_rect(label_area);
 }
 
-/// A short age for the prompt file's last modification time.
 fn changed_label(modified: Option<SystemTime>) -> String {
     let Some(modified) = modified else {
         return "changed: unknown".to_string();

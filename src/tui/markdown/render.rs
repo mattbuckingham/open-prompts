@@ -8,8 +8,6 @@ use super::super::highlight;
 use super::super::theme::Theme;
 use super::wrap::wrap_text;
 
-/// Render `markdown` as styled lines.
-///
 /// `width` is the width available to the conversation pane. It is used for
 /// rules and to wrap the finished document.
 pub(crate) fn render(markdown: &str, width: u16, theme: Theme) -> Text<'static> {
@@ -20,50 +18,38 @@ pub(crate) fn render(markdown: &str, width: u16, theme: Theme) -> Text<'static> 
     wrap_text(renderer.finish(), width)
 }
 
-/// A list being rendered: `Some(n)` for an ordered list's next number.
 struct ListState {
     /// The next number to print, or `None` for a bullet list.
     next: Option<u64>,
 }
 
-/// A fenced code block being collected before it is highlighted.
 struct CodeBlock {
     /// The language token from the fence, or an empty string.
     language: String,
-    /// The raw block text.
     text: String,
 }
 
-/// State for one Markdown document.
 struct Renderer {
-    /// Completed lines.
     lines: Vec<Line<'static>>,
-    /// The line currently being built.
     spans: Vec<Span<'static>>,
-    /// Whether the current line has visible text (prefixes alone do not count).
+    /// Prefixes alone do not count as visible text.
     line_has_text: bool,
-    /// The inline style to apply to new text.
     style: Style,
-    /// Styles to restore when an inline span ends.
     style_stack: Vec<Style>,
-    /// The nesting depth of block quotes.
     quote_depth: usize,
     /// The open lists, innermost last.
     lists: Vec<ListState>,
     /// The marker for the next list-item line, until that line starts.
     pending_marker: Option<String>,
-    /// The code block being collected, if any.
     code: Option<CodeBlock>,
     /// The destinations of open links and images, innermost last.
     link_destinations: Vec<String>,
     /// The width available for rules.
     width: usize,
-    /// The app theme, for the colours of inline code, links, quotes and rules.
     theme: Theme,
 }
 
 impl Renderer {
-    /// Start a renderer for a pane `width` columns wide.
     fn new(width: u16, theme: Theme) -> Renderer {
         Renderer {
             lines: Vec::new(),
@@ -81,7 +67,6 @@ impl Renderer {
         }
     }
 
-    /// Apply one parser event.
     fn event(&mut self, event: Event<'_>) {
         if let Event::End(TagEnd::CodeBlock) = event {
             if let Some(block) = self.code.take() {
@@ -117,7 +102,6 @@ impl Renderer {
         }
     }
 
-    /// Handle the start of a block or inline element.
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
             Tag::Paragraph => {}
@@ -163,7 +147,6 @@ impl Renderer {
         }
     }
 
-    /// Start collecting a fenced or indented code block.
     fn start_code_block(&mut self, kind: CodeBlockKind<'_>) {
         self.end_line();
         self.blank_line();
@@ -177,7 +160,6 @@ impl Renderer {
         });
     }
 
-    /// Handle the end of a block or inline element.
     fn end(&mut self, tag: TagEnd) {
         match tag {
             TagEnd::Paragraph => {
@@ -216,19 +198,16 @@ impl Renderer {
         }
     }
 
-    /// Append inline text with the current style.
     fn text(&mut self, text: &str) {
         self.start_line();
         self.spans.push(Span::styled(text.to_string(), self.style));
         self.line_has_text = true;
     }
 
-    /// Append inline code with its own style.
     fn inline_code(&mut self, code: &str) {
         self.styled_text(code, self.theme.inline_code());
     }
 
-    /// Append styled text.
     fn styled_text(&mut self, text: &str, style: Style) {
         if text.is_empty() {
             return;
@@ -238,14 +217,12 @@ impl Renderer {
         self.line_has_text = true;
     }
 
-    /// Append text to the code block being collected.
     fn code_text(&mut self, text: &str) {
         if let Some(block) = &mut self.code {
             block.text.push_str(text);
         }
     }
 
-    /// Finish the current code block, highlighting it when possible.
     fn code_block(&mut self, block: &CodeBlock) {
         let code = block.text.trim_end_matches('\n');
         if code.is_empty() {
@@ -261,7 +238,6 @@ impl Renderer {
         }
     }
 
-    /// Add a horizontal rule as wide as the pane.
     fn rule(&mut self) {
         self.end_line();
         self.blank_line();
@@ -270,7 +246,6 @@ impl Renderer {
         self.blank_line();
     }
 
-    /// Start the current line, adding quote and list prefixes.
     fn start_line(&mut self) {
         if !self.spans.is_empty() {
             return;
@@ -290,7 +265,6 @@ impl Renderer {
         }
     }
 
-    /// Push the current line if it has text, then reset it.
     fn end_line(&mut self) {
         if self.line_has_text {
             self.lines.push(Line::from(std::mem::take(&mut self.spans)));
@@ -300,7 +274,6 @@ impl Renderer {
         self.line_has_text = false;
     }
 
-    /// Add one blank separator line unless the previous line is already blank.
     fn blank_line(&mut self) {
         self.end_line();
         if self.lines.last().is_some_and(|line| line.width() > 0) {
@@ -308,20 +281,17 @@ impl Renderer {
         }
     }
 
-    /// Save the current style and switch to `style`.
     fn push_style(&mut self, style: Style) {
         self.style_stack.push(self.style);
         self.style = self.style.patch(style);
     }
 
-    /// Restore the style saved by the matching `push_style`.
     fn pop_style(&mut self) {
         if let Some(style) = self.style_stack.pop() {
             self.style = style;
         }
     }
 
-    /// Finish the document.
     fn finish(mut self) -> Text<'static> {
         self.end_line();
         while self.lines.last().is_some_and(|line| line.width() == 0) {
@@ -331,7 +301,6 @@ impl Renderer {
     }
 }
 
-/// The style for a heading level.
 fn heading_style(level: HeadingLevel, theme: Theme) -> Style {
     let style = match level {
         HeadingLevel::H1 => theme.accent(),

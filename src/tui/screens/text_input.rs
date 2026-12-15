@@ -9,21 +9,16 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::super::theme::{self, Theme};
 use super::keys_hint;
 
-/// What the dialog's text will be used for after `Enter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TextPurpose {
-    /// Rename the selected chat.
     RenameChat,
-    /// Point the open chat at this system prompt file; empty clears it.
+    /// Point the open chat at this file; empty clears the prompt.
     PromptFile,
 }
 
-/// What the user did in the dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TextEvent {
-    /// Esc: drop the edit.
     Cancel,
-    /// Enter: apply the value.
     Submit(String),
 }
 
@@ -46,7 +41,6 @@ pub(crate) struct TextInput {
 }
 
 impl TextInput {
-    /// Start with `value` and the cursor at its end.
     pub(crate) fn new(title: &str, value: &str, purpose: TextPurpose) -> TextInput {
         let value: Vec<char> = value.chars().collect();
         TextInput {
@@ -57,12 +51,10 @@ impl TextInput {
         }
     }
 
-    /// What a submitted value will be used for.
     pub(crate) fn purpose(&self) -> TextPurpose {
         self.purpose
     }
 
-    /// Apply one key press, or return what the user chose.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<TextEvent> {
         if key.modifiers.contains(KeyModifiers::CONTROL)
             || key.modifiers.contains(KeyModifiers::ALT)
@@ -110,7 +102,6 @@ impl TextInput {
         }
     }
 
-    /// Complete the value from the filesystem, as the attach-path dialog does.
     fn complete(&mut self) {
         let text: String = self.value.iter().collect();
         let completion = super::attach_path::complete_path(&text);
@@ -121,7 +112,6 @@ impl TextInput {
         self.cursor = self.value.len();
     }
 
-    /// Draw the dialog centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 80, 6);
         let text = self.value.iter().collect::<String>();

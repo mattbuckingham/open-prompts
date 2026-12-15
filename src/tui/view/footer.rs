@@ -15,7 +15,6 @@ use super::super::screens::key_label;
 
 type Hint = (&'static str, &'static str);
 
-/// Draw the latest status message, or the key hints when there is none.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = app.theme();
     match app.status() {
@@ -32,7 +31,6 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-/// Keep a status on its one line: cut it at the terminal width and mark the cut.
 fn fit_status(status: &str, width: u16) -> String {
     let line = format!(" {status}");
     let limit = usize::from(width);
@@ -57,8 +55,6 @@ fn fit_status(status: &str, width: u16) -> String {
     fitted
 }
 
-/// The hint line for the focused pane at `width` columns.
-///
 /// The three common hints stay at the end; the others drop from the right
 /// until the line fits, so a hint is never cut in half.
 fn hints(app: &App, width: u16) -> String {

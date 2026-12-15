@@ -1,15 +1,12 @@
 //! The colour themes: one palette per theme, chosen from `Settings::theme`.
-//!
-//! Views paint the base colours over their area first, then use the semantic
-//! colours for labels, Markdown and statuses. This module must not read the
-//! config or change state.
+//! Views paint the base colours first, then use the semantic colours.
+//! This module must not read the config or change state.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::widgets::Block;
 
-/// Every colour one theme uses.
 pub(crate) struct Palette {
     background: Color,
     foreground: Color,
@@ -96,7 +93,6 @@ const SOLARIZED_LIGHT: Palette = Palette {
     quote: Color::Rgb(101, 123, 131),
 };
 
-/// The built-in themes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Theme {
     Dark,
@@ -208,8 +204,6 @@ pub(crate) fn unknown_setting_status(value: &str) -> String {
     format!("Unknown theme \"{value}\"; using dark. Themes: {names}")
 }
 
-/// Paint `area` with the theme's background and default text colour.
-///
 /// Drawing over the whole area first keeps the themed background behind cells
 /// that widgets later render without a background of their own.
 pub(crate) fn fill(frame: &mut Frame, area: Rect, theme: Theme) {

@@ -1,8 +1,6 @@
-//! Mouse events: clicks focus, open, select and place the cursor; the wheel
-//! scrolls the pane or the pop-up under the pointer.
+//! Mouse events: clicks focus, open, select and place the cursor; the wheel scrolls.
 //!
-//! Every action here is one the keyboard can also do, through the same methods.
-//! This module runs on the UI loop and must not perform HTTP.
+//! Every action mirrors one the keyboard can do. Runs on the UI loop and must not perform HTTP.
 
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -24,7 +22,6 @@ const WHEEL_LINES: i32 = 3;
 const WHEEL_CHATS: isize = 3;
 
 impl App {
-    /// Apply one mouse event.
     pub(super) fn handle_mouse(&mut self, mouse: MouseEvent) -> Vec<Effect> {
         let point = Position::new(mouse.column, mouse.row);
         if self.help_visible {
@@ -43,8 +40,6 @@ impl App {
         }
     }
 
-    /// Focus and act on the pane under `point`.
-    ///
     /// A click never confirms a dialog or opens a chat from inside a pop-up;
     /// those paths only run from the screen handlers.
     fn click(&mut self, point: Position, panes: &PaneAreas) -> Vec<Effect> {
@@ -70,7 +65,6 @@ impl App {
         Vec::new()
     }
 
-    /// Click the search line to search, or a chat to open it.
     fn click_sidebar(&mut self, point: Position, area: Rect) {
         self.focus = Focus::Sidebar;
         self.list.search_focused = false;
@@ -90,7 +84,6 @@ impl App {
         }
     }
 
-    /// Click a chip to select it; an empty chip row takes nothing.
     fn click_chips(&mut self, point: Position) {
         let Some(index) = self.chip_at(point.x) else {
             return;
@@ -101,7 +94,6 @@ impl App {
         }
     }
 
-    /// Click a message to select it, or a reply's thinking line to toggle it.
     fn click_conversation(&mut self, point: Position, area: Rect) -> Vec<Effect> {
         self.focus = Focus::Conversation;
         let inner = Block::bordered().inner(area);
@@ -141,7 +133,6 @@ impl App {
         Vec::new()
     }
 
-    /// Focus the prompt and put its cursor on the clicked cell.
     fn click_prompt(&mut self, point: Position, area: Rect) {
         self.focus = Focus::Prompt;
         let inner = Block::bordered().inner(area);
@@ -155,7 +146,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Scroll the pane under `point` without moving focus or the selection.
     fn wheel(&mut self, point: Position, panes: &PaneAreas, delta: i32) -> Vec<Effect> {
         if panes.sidebar.is_some_and(|area| area.contains(point)) {
             let steps = if delta < 0 { -WHEEL_CHATS } else { WHEEL_CHATS };
@@ -175,7 +165,6 @@ impl App {
         Vec::new()
     }
 
-    /// The wheel over the help screen moves its columns.
     fn scroll_help_mouse(&mut self, mouse: MouseEvent) {
         match mouse.kind {
             MouseEventKind::ScrollUp => self.scroll_help_lines(-WHEEL_LINES),
@@ -184,7 +173,6 @@ impl App {
         }
     }
 
-    /// Give the event to the open screen; the panes behind it never see it.
     fn handle_screen_mouse(&mut self, mouse: MouseEvent) -> Vec<Effect> {
         let area = self.screen_area();
         let Some(screen) = self.screen.take() else {
@@ -271,7 +259,6 @@ mod tests {
 
     use super::*;
 
-    /// A prompt drawn once at 30×6, so its viewport is known.
     fn prompt(lines: &[&str]) -> (TextArea<'static>, Rect) {
         let mut prompt = TextArea::new(lines.iter().map(|line| (*line).to_string()).collect());
         prompt.set_block(Block::bordered().title(" Prompt "));

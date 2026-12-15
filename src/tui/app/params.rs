@@ -1,7 +1,6 @@
 //! The open chat's params and extra headers: opening the editor and saving it.
 //!
-//! Params are stored verbatim and validated again by request assembly. This
-//! module uses the app's one `Store` on the UI loop, and must not perform HTTP.
+//! Params are stored verbatim and validated again by request assembly. UI loop only; no HTTP.
 
 use crate::providers::adapter_for;
 
@@ -10,7 +9,6 @@ use super::super::screens::params_editor::{ParamsEditor, ParamsEdits};
 use super::{App, Screen};
 
 impl App {
-    /// Open the params editor for the open chat.
     pub(super) fn open_params_editor(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.view.conversation else {
             self.set_status(super::no_chat_status());
@@ -38,7 +36,6 @@ impl App {
         Vec::new()
     }
 
-    /// Save the params editor's validated contents onto the open chat.
     pub(super) fn save_params(&mut self, edits: ParamsEdits) {
         let Some(chat_id) = self
             .view

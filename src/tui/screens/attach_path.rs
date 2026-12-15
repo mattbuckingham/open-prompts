@@ -1,8 +1,6 @@
 //! Path input for attaching an image, with filesystem completion.
-//!
-//! This screen only reads the filesystem to complete a path. Importing the
-//! image happens in `app::images` on the UI loop, and nothing here touches
-//! SQLite or the network.
+//! Only reads the filesystem; importing happens in `app::images`, and nothing
+//! here touches SQLite or the network.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +14,6 @@ use ratatui_textarea::{CursorMove, Input, TextArea};
 use super::super::theme::{self, Theme};
 use super::keys_hint;
 
-/// What the user did in the path dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AttachPathEvent {
     /// Esc: close without attaching anything.
@@ -40,7 +37,6 @@ pub(crate) struct AttachPath {
 }
 
 impl AttachPath {
-    /// Start with an empty path and no completions.
     pub(crate) fn new() -> AttachPath {
         AttachPath {
             input: TextArea::default(),
@@ -48,7 +44,6 @@ impl AttachPath {
         }
     }
 
-    /// Apply one key press, or return what the user chose.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<AttachPathEvent> {
         if key
             .modifiers
@@ -85,14 +80,12 @@ impl AttachPath {
         self.input.lines().join("\n").trim().to_string()
     }
 
-    /// Replace the path and put the cursor at its end.
     fn set_text(&mut self, text: &str) {
         let mut input = TextArea::new(vec![text.to_string()]);
         input.move_cursor(CursorMove::End);
         self.input = input;
     }
 
-    /// Complete the current path from the filesystem.
     fn complete(&mut self) {
         let completion = complete_path(&self.text());
         if completion.value != self.text() {
@@ -101,7 +94,6 @@ impl AttachPath {
         self.matches = completion.matches;
     }
 
-    /// Draw the dialog centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred(area, 100, 12);
         let block = Block::bordered()
@@ -137,9 +129,7 @@ impl AttachPath {
 /// A path after one Tab press: the new text and, when ambiguous, the candidates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Completion {
-    /// The path to show in the input.
     pub(crate) value: String,
-    /// Matching entries when the path stayed ambiguous.
     pub(crate) matches: Vec<PathBuf>,
 }
 
@@ -177,7 +167,6 @@ pub(crate) fn complete_path(text: &str) -> Completion {
     completion_from(text, &directory, expanded_is_absolute, matches)
 }
 
-/// The directory to list and the name prefix to match.
 fn completion_target(text: &str) -> (PathBuf, String, bool) {
     let expanded = expand_home(text);
     let expanded_is_absolute = expanded.is_absolute();
@@ -221,7 +210,6 @@ fn matching_entries(directory: &Path, prefix: &str) -> Vec<(String, PathBuf)> {
     matches
 }
 
-/// Turn the matches into the field value and the visible candidates.
 fn completion_from(
     text: &str,
     directory: &Path,
@@ -280,12 +268,10 @@ fn common_prefix<'a>(mut names: impl Iterator<Item = &'a str>) -> String {
     prefix.into_iter().collect()
 }
 
-/// Whether `text` ends with a path separator.
 fn ends_with_separator(text: &str) -> bool {
     text.ends_with(std::path::MAIN_SEPARATOR) || text.ends_with('/') || text.ends_with('\\')
 }
 
-/// Expand a leading `~` to the home directory.
 fn expand_home(text: &str) -> PathBuf {
     let Some(base) = directories::BaseDirs::new() else {
         return PathBuf::from(text);
@@ -321,7 +307,6 @@ pub(crate) fn pasted_image(text: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Drop one matching pair of single or double quotes.
 fn unquote(text: &str) -> &str {
     for quote in ['"', '\''] {
         if let Some(inner) = text

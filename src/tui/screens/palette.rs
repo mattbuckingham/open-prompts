@@ -1,7 +1,6 @@
 //! The command palette: every action, filtered as you type.
-//!
-//! The palette is pure state. It returns the chosen [`Action`] and lets the app
-//! close the screen and run it; it must not change any other state.
+//! Pure state: returns the chosen [`Action`] and lets the app close the screen
+//! and run it; it must not change any other state.
 
 use std::cell::Cell;
 
@@ -21,7 +20,6 @@ use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 use super::{WHEEL_ROWS, keys_hint};
 
-/// What the user chose in the palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PaletteEvent {
     /// Esc: close without running anything.
@@ -39,7 +37,6 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
     ("Esc", "close"),
 ];
 
-/// The palette's filter text and selection.
 pub(crate) struct Palette {
     query: String,
     selected: usize,
@@ -49,7 +46,6 @@ pub(crate) struct Palette {
 }
 
 impl Palette {
-    /// Start with no filter and the first command selected.
     pub(crate) fn new() -> Palette {
         Palette {
             query: String::new(),
@@ -59,7 +55,6 @@ impl Palette {
         }
     }
 
-    /// The commands matching the current filter.
     pub(crate) fn visible(&self) -> Vec<Action> {
         let query = self.query.trim().to_lowercase();
         Action::all()
@@ -73,7 +68,6 @@ impl Palette {
             .collect()
     }
 
-    /// Apply one key press, or return what the user chose.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<PaletteEvent> {
         if key
             .modifiers
@@ -111,8 +105,6 @@ impl Palette {
         }
     }
 
-    /// Apply one mouse event over `area`, or return what the user chose.
-    ///
     /// The wheel moves the selection; a click selects the row under the pointer
     /// and a click on that same row runs it, as Enter does.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PaletteEvent> {
@@ -141,7 +133,6 @@ impl Palette {
         None
     }
 
-    /// The command row under `point`, from the rows the last draw showed.
     fn row_at(&self, point: Position) -> Option<usize> {
         let area = self.list_area.get();
         if !area.contains(point) {
@@ -151,7 +142,6 @@ impl Palette {
         (index < self.visible().len()).then_some(index)
     }
 
-    /// Draw the palette centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 70, 24);
         super::clear(frame, popup);
@@ -189,7 +179,6 @@ impl Palette {
         );
     }
 
-    /// Draw the matching commands with the selection highlighted.
     fn draw_commands(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         self.list_area.set(area);
         let visible = self.visible();

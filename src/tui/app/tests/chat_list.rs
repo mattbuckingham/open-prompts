@@ -290,7 +290,6 @@ fn search_waits_for_the_debounce_before_querying() {
     let mut app = app_with_titles(&["Alpha"]);
     app.update(ctrl('f'));
     app.update(key(KeyCode::Char('a')));
-    // The list is unchanged until the deadline passes.
     assert_eq!(app.list.chats.len(), 1);
 
     app.refresh_due_search(std::time::Instant::now() + Duration::from_secs(1));

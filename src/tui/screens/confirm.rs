@@ -35,7 +35,6 @@ pub(crate) enum ConfirmKind {
     Rewind(RewindAction),
     /// Copy this chat's settings, with or without its history.
     DuplicateChat {
-        /// The chat to copy.
         chat_id: ChatId,
         /// Whether the copy keeps the messages.
         copy_history: bool,
@@ -47,11 +46,8 @@ pub(crate) enum ConfirmKind {
     /// Change a chat's provider and model, optionally replacing its params
     /// with the new provider's defaults.
     ChangeTarget {
-        /// The chat to change.
         chat_id: ChatId,
-        /// The new provider.
         provider: String,
-        /// The new model.
         model: String,
         /// Whether the chat's params become the new provider's defaults.
         replace_params: bool,
@@ -80,9 +76,7 @@ pub(crate) enum ConfirmEvent {
 
 /// A second positive choice, so one dialog can ask "with or without?".
 struct Alternate {
-    /// What the `n` key does, shown beside it.
     verb: &'static str,
-    /// The action to perform.
     kind: ConfirmKind,
 }
 
@@ -99,12 +93,10 @@ pub(crate) struct Confirm {
 }
 
 impl Confirm {
-    /// Build a confirmation with an explicit message.
     pub(crate) fn new(title: &str, message: String, kind: ConfirmKind) -> Confirm {
         Confirm::with_verb(title, message, "delete", kind)
     }
 
-    /// Build a confirmation whose yes key says what it does.
     pub(crate) fn with_verb(
         title: &str,
         message: String,
@@ -147,17 +139,14 @@ impl Confirm {
         self
     }
 
-    /// Which action a confirmation will perform.
     pub(crate) fn kind(&self) -> ConfirmKind {
         self.kind.clone()
     }
 
-    /// The exact consequence the dialog states, for tests.
     pub(crate) fn message(&self) -> &str {
         &self.message
     }
 
-    /// Apply one key press, or return what the user chose.
     pub(crate) fn handle_key(&self, key: KeyEvent) -> Option<ConfirmEvent> {
         if let Some([first, second]) = self.keys {
             if key.code == KeyCode::Esc {
@@ -183,14 +172,12 @@ impl Confirm {
         }
     }
 
-    /// The action the `n` key performs on a two-choice dialog.
     pub(crate) fn alternate_kind(&self) -> Option<ConfirmKind> {
         self.alternate
             .as_ref()
             .map(|alternate| alternate.kind.clone())
     }
 
-    /// Draw the dialog centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let confirm = key_label(KEYS, "confirm");
         let second = key_label(KEYS, "second choice or cancel");
@@ -355,7 +342,6 @@ mod tests {
         assert!(screen.contains("Enter/y delete"), "screen:\n{screen}");
     }
 
-    /// Draw the dialog over a blank terminal and return its text.
     fn draw(confirm: &Confirm, width: u16, height: u16) -> String {
         use ratatui::Terminal;
         use ratatui::backend::TestBackend;

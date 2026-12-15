@@ -17,7 +17,6 @@ use super::super::{App, Focus, Screen};
 use super::send::{TEXT_FIXTURE, config_at, drain_until_finished, harness};
 use super::{create_chat, ctrl, key};
 
-/// A fixture image from `tests/fixtures/images`.
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -26,7 +25,6 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// An app over a file-backed store, with one open chat and a configurable warning limit.
 fn image_app(directory: &TempDir, warn_bytes: u64) -> App {
     let mut store = Store::open(&directory.path().join("chats.db"))
         .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
@@ -39,7 +37,6 @@ fn image_app(directory: &TempDir, warn_bytes: u64) -> App {
     app
 }
 
-/// Attach `path` through Ctrl+A, a pasted path and Enter.
 fn attach_via_dialog(app: &mut App, path: &Path) {
     app.update(ctrl('a'));
     assert!(matches!(app.screen(), Some(Screen::AttachPath(_))));
@@ -47,7 +44,6 @@ fn attach_via_dialog(app: &mut App, path: &Path) {
     app.update(key(KeyCode::Enter));
 }
 
-/// Store one user message, reopen the chat and select it for editing.
 fn open_user_message(app: &mut App, text: &str) -> (ChatId, MessageId) {
     let chat_id = app
         .conversation()
@@ -62,7 +58,6 @@ fn open_user_message(app: &mut App, text: &str) -> (ChatId, MessageId) {
     (chat_id, id)
 }
 
-/// Render the whole app and return the terminal's text view.
 fn render(app: &App) -> String {
     let backend = TestBackend::new(100, 30);
     let mut terminal = Terminal::new(backend)
@@ -295,7 +290,6 @@ fn a_large_image_asks_before_it_is_sent() {
     assert_eq!(app.update(key(KeyCode::Char('y'))), vec![Effect::Send]);
 }
 
-/// A file-backed store with one user message that carries the fixture image.
 fn store_with_attached_message(directory: &TempDir) -> (Store, ChatId, MessageId, Attachment) {
     let mut store = Store::open(&directory.path().join("chats.db"))
         .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
@@ -355,7 +349,6 @@ fn editing_a_user_message_restores_its_images() {
     assert_eq!(app.pending_images().len(), 1);
     assert_eq!(app.pending_images()[0].sha256, attachment.sha256);
 
-    // Removing the restored chip before sending drops the image again.
     app.update(key(KeyCode::Tab));
     assert_eq!(app.focus(), Focus::Attachments);
     app.update(key(KeyCode::Delete));
@@ -522,7 +515,6 @@ fn a_large_image_on_a_rewind_send_asks_first() {
         confirm_text(&app)
     );
 
-    // Accepting the warning moves on to the rewind confirmation.
     app.update(key(KeyCode::Char('y')));
     assert!(
         confirm_text(&app).contains("Replace this message"),

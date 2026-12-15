@@ -1,8 +1,6 @@
 //! Chat export: Markdown and JSON written next to the database.
 //!
-//! Loading the chat happens on the UI loop (the `Store` has one writer); the
-//! file reads and writes happen on a blocking thread, reached through
-//! `Effect::ExportChat`.
+//! Chat loading runs on the UI loop; file reads and writes run on a blocking thread via `Effect::ExportChat`.
 
 use std::path::{Path, PathBuf};
 
@@ -13,14 +11,12 @@ use super::App;
 
 /// Everything an export needs, copied off the store on the UI loop.
 pub(crate) struct ExportPayload {
-    /// The chat being exported.
     pub(crate) chat: Chat,
-    /// Its messages in order.
+    /// In order.
     pub(crate) messages: Vec<Message>,
 }
 
 impl App {
-    /// Copy the chat and its messages out of the store.
     pub(crate) fn export_payload(&self, chat_id: ChatId) -> Result<ExportPayload, String> {
         let chat = self
             .store
@@ -34,7 +30,6 @@ impl App {
         Ok(ExportPayload { chat, messages })
     }
 
-    /// Show the result of the background export.
     pub(crate) fn export_finished(&mut self, result: Result<(PathBuf, PathBuf), String>) {
         self.status = Some(match result {
             Ok((markdown, json)) => format!(
@@ -49,7 +44,7 @@ impl App {
     }
 }
 
-/// A path's final component, for a status line that has to stay short.
+/// A path's final component, for a short status line.
 fn file_name(path: &Path) -> String {
     match path.file_name() {
         Some(name) => name.to_string_lossy().into_owned(),
@@ -57,7 +52,6 @@ fn file_name(path: &Path) -> String {
     }
 }
 
-/// The last directory in a path, such as `exports`.
 fn directory_name(path: &Path) -> String {
     path.parent()
         .and_then(Path::file_name)
@@ -65,7 +59,7 @@ fn directory_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Build and write both export files; runs on a blocking thread.
+/// Builds and writes both files; runs on a blocking thread.
 pub(crate) fn write(payload: ExportPayload, data_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let prompt = payload
         .chat

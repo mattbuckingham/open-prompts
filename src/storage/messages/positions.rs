@@ -1,7 +1,5 @@
 //! Message positions: counting, truncating and renumbering.
-//!
-//! A chat's positions must stay the contiguous 0, 1, 2, … sequence. This module
-//! owns the checks and the renumbering that keep that true.
+//! Positions stay the contiguous 0, 1, 2, … sequence; this module owns the checks and renumbering.
 
 use rusqlite::{OptionalExtension, named_params, params};
 
@@ -10,7 +8,6 @@ use super::{Attachment, MessageId};
 use crate::storage::{ChatId, NewMessage, Result, StorageError, Store, now_millis};
 
 impl Store {
-    /// Count the messages after `position`, used by the rewind confirmation.
     pub fn count_after(&self, chat_id: ChatId, position: i64) -> Result<usize> {
         let count: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM messages WHERE chat_id = ?1 AND position > ?2",
@@ -23,7 +20,6 @@ impl Store {
         })
     }
 
-    /// Delete every message after `position` and return how many were removed.
     pub fn truncate_after(&mut self, chat_id: ChatId, position: i64) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let removed = tx.execute(
@@ -40,14 +36,10 @@ impl Store {
         Ok(removed)
     }
 
-    /// Delete the message at `position` and every later message, then append
-    /// `replacement` at that position when one is given.
-    ///
-    /// Used by rewind and regenerate. It runs in one transaction so a failure
-    /// cannot leave the chat with the tail deleted but no replacement. The
-    /// attachment rows and links are inserted in the same transaction; a
-    /// missing file is refused before anything is deleted, so a failed rewind
-    /// leaves the history untouched.
+    /// Used by rewind and regenerate. Runs in one transaction so a failure cannot leave
+    /// the chat with the tail deleted but no replacement. Attachment rows and links are
+    /// inserted in the same transaction; a missing file is refused before anything is
+    /// deleted, so a failed rewind leaves the history untouched.
     pub fn rewind_from(
         &mut self,
         chat_id: ChatId,
@@ -75,8 +67,8 @@ impl Store {
         Ok(removed)
     }
 
-    /// The next free position in `chat_id`, after checking that its positions
-    /// are the contiguous 0, 1, 2, … sequence. `None` means the chat is empty.
+    /// The next free position after checking positions are the contiguous 0, 1, 2, …
+    /// sequence; `None` when the chat is empty.
     fn contiguous_offset(&self, chat_id: ChatId) -> Result<Option<i64>> {
         let stats: (i64, Option<i64>) = self.conn.query_row(
             "SELECT COUNT(*), MAX(position) FROM messages WHERE chat_id = ?1",
@@ -96,8 +88,6 @@ impl Store {
         Ok(Some(expected))
     }
 
-    /// Delete one message and renumber the messages after it.
-    ///
     /// A chat whose stored positions are negative returns
     /// [`StorageError::NonContiguousPositions`] before the transaction opens, so
     /// nothing changes in the UI's live history.

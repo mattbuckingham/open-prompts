@@ -1,8 +1,5 @@
 //! Sending and output for `ask`: unsaved and saved sends, and stdout writes.
-//!
-//! The actual HTTP request is made by the engine; this module only drives it,
-//! prints text deltas and hands a finished saved send to the generation
-//! registry.
+//! Makes no HTTP itself; the engine sends, and this module drives and prints it.
 
 use std::io::Write;
 
@@ -19,7 +16,6 @@ use crate::wire::WireRequest;
 
 use super::request::SavedSend;
 
-/// Send without saving, printing text deltas as they arrive.
 pub(super) async fn send_unsaved(
     provider: &ProviderConfig,
     chat: &Chat,
@@ -58,7 +54,6 @@ pub(super) async fn send_unsaved(
     }
 }
 
-/// Send and persist the reply and exchange through the generation registry.
 pub(super) async fn send_saved(config: Config, mut prepared: SavedSend) -> anyhow::Result<()> {
     let provider = config
         .providers
@@ -104,7 +99,6 @@ pub(super) async fn send_saved(config: Config, mut prepared: SavedSend) -> anyho
     }
 }
 
-/// Print deltas until the generation reports its finished outcome.
 async fn wait_for_outcome(
     receiver: &mut mpsc::UnboundedReceiver<AppEvent>,
     generations: &Generations,
@@ -145,7 +139,7 @@ fn report_event(event: AppEvent) -> anyhow::Result<()> {
     }
 }
 
-/// Write text to stdout and flush it, so a stream is visible as it arrives.
+/// Flushes so a stream is visible as it arrives.
 fn print_stdout(text: &str) -> anyhow::Result<()> {
     let mut stdout = std::io::stdout().lock();
     stdout

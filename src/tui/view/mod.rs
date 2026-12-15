@@ -19,10 +19,8 @@ pub(crate) mod header;
 pub(crate) mod prompt;
 pub(crate) mod sidebar;
 
-/// The rectangles one frame is split into.
-///
-/// `draw` and the mouse handler both use [`layout`], so a click always lands in
-/// the pane it was drawn in.
+/// The rectangles one frame is split into. `draw` and the mouse handler both
+/// use [`layout`], so a click always lands in the pane it was drawn in.
 pub(crate) struct PaneAreas {
     pub(crate) header: Rect,
     pub(crate) sidebar: Option<Rect>,
@@ -32,7 +30,6 @@ pub(crate) struct PaneAreas {
     pub(crate) footer: Rect,
 }
 
-/// Lay the panes out inside `area`.
 pub(crate) fn layout(area: Rect, app: &App) -> PaneAreas {
     let prompt_height = prompt_box_height_for(app.prompt().lines().len(), area.height);
     let rows = Layout::vertical([
@@ -59,7 +56,6 @@ pub(crate) fn layout(area: Rect, app: &App) -> PaneAreas {
     }
 }
 
-/// Draw the whole app: header, sidebar, conversation, prompt and footer.
 pub(crate) fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     let theme = app.theme();
@@ -97,17 +93,14 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     }
 }
 
-/// Mark a pane's block as owning the keyboard: accent border, bold title.
-///
-/// Letters in the conversation and the chat list are commands, so which pane
-/// has focus has to be visible, not just in the footer hints.
+/// Mark a pane's block as owning the keyboard. Letters in the conversation and
+/// chat list are commands, so focus must be visible beyond the footer hints.
 pub(crate) fn focus_block(block: Block<'static>, theme: Theme) -> Block<'static> {
     block
         .border_style(theme.accent())
         .title_style(theme.accent().add_modifier(Modifier::BOLD))
 }
 
-/// A compact dump of every distinct cell colour on screen.
 #[cfg(test)]
 pub(crate) fn style_summary(buffer: &ratatui::buffer::Buffer) -> String {
     use std::collections::BTreeMap;
@@ -136,12 +129,10 @@ mod tests {
 
     use super::*;
 
-    /// Render the empty layout and return the test terminal's text view.
     fn render(width: u16, height: u16) -> String {
         render_app(&App::test_app(), width, height)
     }
 
-    /// Render `app` and return the test terminal's text view.
     fn render_app(app: &App, width: u16, height: u16) -> String {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend)
@@ -164,7 +155,6 @@ mod tests {
         insta::assert_snapshot!("empty_layout_80x24", render(80, 24));
     }
 
-    /// A list with a pinned and an unpinned chat, for the sidebar snapshot.
     fn chat_list_app() -> App {
         let mut app = App::test_app();
         app.set_chats_for_test(vec![
@@ -306,7 +296,6 @@ mod tests {
         assert!(screen.contains("Conversation"), "screen:\n{screen}");
     }
 
-    /// An app with a chosen theme.
     fn themed_app(setting: &str) -> App {
         let mut config = crate::test_support::test_config("anthropic");
         config.settings.theme = setting.to_string();

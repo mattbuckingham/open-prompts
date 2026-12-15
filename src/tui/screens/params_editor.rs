@@ -1,9 +1,6 @@
 //! JSON editor for a chat's provider-native params and extra headers.
-//!
-//! The editor owns text only: opening it reads the chat, and saving returns
-//! validated data to the app, which writes the store. Validation is a pure
-//! function so the reserved-key rules can be tested without a terminal. This
-//! module must not read SQLite, perform HTTP or render anything else.
+//! Owns text only; saving returns validated data to the app, which writes the
+//! store. Must not read SQLite, perform HTTP or render anything else.
 
 use std::collections::BTreeMap;
 
@@ -31,42 +28,32 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
 
 use super::text_input::centred_popup;
 
-/// What the editor returns to the app after Ctrl+S.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ParamsEdits {
     /// Provider-native body fields, stored verbatim.
     pub(crate) params: Map<String, Value>,
-    /// Extra headers sent with the chat's requests.
     pub(crate) headers: BTreeMap<String, String>,
     /// The chat's preview override; `None` uses the global setting.
     pub(crate) preview_before_send: Option<bool>,
 }
 
-/// What the user did in the editor.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ParamsEvent {
-    /// Esc: drop the edit.
     Cancel,
-    /// Ctrl+S with valid JSON.
     Save(ParamsEdits),
 }
 
-/// An editable JSON document with the chat's params and headers.
 pub(crate) struct ParamsEditor {
     textarea: TextArea<'static>,
     provider: String,
     /// Body keys the provider adapter owns and the chat may not set.
     reserved: &'static [&'static str],
-    /// The chat's preview override, as it will be saved.
     preview_before_send: Option<bool>,
-    /// The global preview setting, shown while the chat follows it.
     global_preview: bool,
-    /// Why the last save was refused, if it was.
     error: Option<String>,
 }
 
 impl ParamsEditor {
-    /// Build the editor from the chat's stored settings.
     pub(crate) fn new(
         chat: &Chat,
         provider: &str,
@@ -90,8 +77,6 @@ impl ParamsEditor {
         }
     }
 
-    /// Apply one key press, or return what the user chose.
-    ///
     /// Ctrl+S validates first; invalid JSON leaves the editor open with the
     /// reason on its hint line, so nothing is lost.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<ParamsEvent> {
@@ -126,7 +111,6 @@ impl ParamsEditor {
         }
     }
 
-    /// Draw the editor over `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 110, area.height);
         super::clear(frame, popup);
@@ -152,7 +136,6 @@ impl ParamsEditor {
         frame.render_widget(Paragraph::new(hint).style(theme.muted()), feedback[1]);
     }
 
-    /// Validate the document and, if it parses, return the edits to save.
     fn save(&mut self) -> Option<ParamsEvent> {
         let text = self.textarea.lines().join("\n");
         match parse(&text, self.reserved) {
@@ -177,7 +160,6 @@ impl ParamsEditor {
         };
     }
 
-    /// The preview state as the hint line shows it.
     fn preview_label(&self) -> String {
         match self.preview_before_send {
             None => format!(
@@ -189,37 +171,30 @@ impl ParamsEditor {
         }
     }
 
-    /// The document text, for tests that simulate typing.
     #[cfg(test)]
     pub(crate) fn text(&self) -> String {
         self.textarea.lines().join("\n")
     }
 
-    /// Replace the document text, for tests that simulate typing.
     #[cfg(test)]
     pub(crate) fn replace_text(&mut self, text: &str) {
         let lines: Vec<String> = text.lines().map(str::to_string).collect();
         self.textarea = TextArea::new(lines);
     }
 
-    /// The current validation error, for tests.
     #[cfg(test)]
     pub(crate) fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
 
-    /// The preview state, for tests.
     #[cfg(test)]
     pub(crate) fn preview(&self) -> Option<bool> {
         self.preview_before_send
     }
 }
 
-/// The params and headers a valid document produces.
 type ParsedDocument = (Map<String, Value>, BTreeMap<String, String>);
 
-/// Parse the editor document into params and headers.
-///
 /// The document is `{"params": {...}, "headers": {...}}`; both sections are
 /// optional. Any other top-level key is an error, never silently dropped.
 fn parse(text: &str, reserved: &[&str]) -> Result<ParsedDocument, String> {

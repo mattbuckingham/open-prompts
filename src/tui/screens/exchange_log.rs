@@ -1,8 +1,6 @@
 //! Exchange log viewer: a chat's sends as a list, then one exchange's raw text.
-//!
-//! The screen owns display state only. The app loads the rows from the store and
-//! the view draws them; this module must not read SQLite or perform HTTP. The
-//! stored request is already masked, so the detail shows it exactly as logged.
+//! Owns display state only: the app loads rows and the view draws them. Must not
+//! read SQLite or perform HTTP. The stored request is already masked, so the detail shows it exactly as logged.
 
 use std::cell::Cell;
 
@@ -42,7 +40,6 @@ pub(crate) const DETAIL_KEYS: &[(&str, &str)] = &[
     ("Home/End", "ends"),
 ];
 
-/// What the user chose in the log viewer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExchangeLogEvent {
     /// Esc in the list: close the viewer.
@@ -54,9 +51,7 @@ pub(crate) enum ExchangeLogEvent {
 /// Which detail pane has the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pane {
-    /// The stored request.
     Request,
-    /// The raw response headers and body.
     Response,
 }
 
@@ -78,7 +73,6 @@ struct Detail {
 }
 
 impl Detail {
-    /// Start at the top of the request pane.
     fn new(exchange: Exchange) -> Detail {
         Detail {
             exchange,
@@ -92,12 +86,10 @@ impl Detail {
         }
     }
 
-    /// Move the focused pane by `delta` lines, staying inside its content.
     fn scroll(&mut self, delta: i32) {
         self.scroll_pane(self.pane, delta);
     }
 
-    /// Move `pane` by `delta` lines, staying inside its content.
     fn scroll_pane(&mut self, pane: Pane, delta: i32) {
         match pane {
             Pane::Request => {
@@ -111,7 +103,6 @@ impl Detail {
         }
     }
 
-    /// Give the keyboard to the other pane.
     fn toggle_pane(&mut self) {
         self.pane = match self.pane {
             Pane::Request => Pane::Response,
@@ -122,11 +113,9 @@ impl Detail {
 
 /// A chat's exchange list and, once a row is opened, that exchange's detail.
 pub(crate) struct ExchangeLog {
-    /// The chat title, shown in the title bar.
     title: String,
-    /// The chat's exchanges oldest first, as stored.
+    /// Oldest first, as stored.
     exchanges: Vec<ExchangeSummary>,
-    /// Index into `exchanges`.
     selected: usize,
     /// First exchange the list window shows, so the selection stays visible.
     list_top: usize,
@@ -135,12 +124,10 @@ pub(crate) struct ExchangeLog {
     /// The first exchange row and the body rows as the latest draw placed them.
     drawn_top: Cell<usize>,
     list_area: Cell<Rect>,
-    /// The open exchange, when the list is not showing.
     detail: Option<Detail>,
 }
 
 impl ExchangeLog {
-    /// Show `exchanges` for the chat called `title`.
     pub(crate) fn new(title: &str, exchanges: Vec<ExchangeSummary>) -> ExchangeLog {
         ExchangeLog {
             title: title.to_string(),
@@ -154,13 +141,10 @@ impl ExchangeLog {
         }
     }
 
-    /// Replace the list with one loaded exchange's detail.
     pub(crate) fn show_detail(&mut self, exchange: Exchange) {
         self.detail = Some(Detail::new(exchange));
     }
 
-    /// Apply one key press, or return what the user chose.
-    ///
     /// Every other chord is the app's; the viewer never acts on Ctrl or Alt
     /// keys, so Ctrl+L pressed again does not reopen the list.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<ExchangeLogEvent> {
@@ -204,7 +188,6 @@ impl ExchangeLog {
         }
     }
 
-    /// Move the list window so the selected row stays on screen.
     fn keep_selection_visible(&mut self) {
         let visible = usize::from(self.visible_rows.get()).max(1);
         if self.selected < self.list_top {
@@ -215,7 +198,6 @@ impl ExchangeLog {
         }
     }
 
-    /// Esc and Left return to the list; Tab and the arrow keys work the panes.
     fn handle_detail_key(&mut self, key: KeyEvent) {
         if matches!(key.code, KeyCode::Esc | KeyCode::Left | KeyCode::Char('h')) {
             self.detail = None;
@@ -236,12 +218,11 @@ impl ExchangeLog {
         }
     }
 
-    /// The last selectable row; zero when the list is empty.
+    /// Zero when the list is empty.
     fn last_index(&self) -> usize {
         self.exchanges.len().saturating_sub(1)
     }
 
-    /// Draw the list or the open detail over `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 100, area.height);
         super::clear(frame, popup);
@@ -252,7 +233,6 @@ impl ExchangeLog {
         }
     }
 
-    /// The first visible row, keeping the selection inside the window.
     fn visible_top(&self, visible: usize) -> usize {
         let max_top = self.exchanges.len().saturating_sub(visible);
         let mut top = self.list_top.min(max_top).min(self.selected);
@@ -262,8 +242,6 @@ impl ExchangeLog {
         top
     }
 
-    /// Apply one mouse event over `area`, or return what the user chose.
-    ///
     /// In the list the wheel moves the selection and a click selects a row; a
     /// click on the selected row opens it, as Enter does. In a detail the wheel
     /// scrolls whichever pane is under the pointer.
@@ -320,7 +298,6 @@ impl ExchangeLog {
         None
     }
 
-    /// The exchange row under `point`, from the rows the last draw showed.
     fn row_at(&self, point: Position) -> Option<usize> {
         let area = self.list_area.get();
         if !area.contains(point) {
@@ -330,7 +307,6 @@ impl ExchangeLog {
         (index < self.exchanges.len()).then_some(index)
     }
 
-    /// The list of exchanges, oldest first.
     fn draw_list(&self, frame: &mut Frame, popup: Rect, theme: Theme) {
         let block = Block::bordered()
             .title(format!(
@@ -391,7 +367,6 @@ impl ExchangeLog {
         );
     }
 
-    /// One exchange's request and raw response.
     fn draw_detail(&self, frame: &mut Frame, popup: Rect, detail: &Detail, theme: Theme) {
         let block = Block::bordered()
             .title(format!(
@@ -444,20 +419,17 @@ impl ExchangeLog {
         frame.render_widget(Paragraph::new(hint).style(theme.muted()), rows[2]);
     }
 
-    /// The number of listed exchanges, for tests.
     #[cfg(test)]
     pub(crate) fn listed(&self) -> usize {
         self.exchanges.len()
     }
 
-    /// Whether a detail is showing, for tests.
     #[cfg(test)]
     pub(crate) fn detail_open(&self) -> bool {
         self.detail.is_some()
     }
 }
 
-/// A row for the list; the selected one is highlighted.
 fn summary_row(exchange: &ExchangeSummary, selected: bool) -> Row<'static> {
     let style = if selected {
         Style::new().add_modifier(Modifier::REVERSED)
@@ -480,7 +452,6 @@ fn summary_row(exchange: &ExchangeSummary, selected: bool) -> Row<'static> {
     .style(style)
 }
 
-/// The one-line summary above the detail panes.
 fn summary_line(detail: &Detail) -> String {
     let exchange = &detail.exchange;
     let mut parts = vec![
@@ -497,7 +468,6 @@ fn summary_line(detail: &Detail) -> String {
     format!(" {}", parts.join(" · "))
 }
 
-/// A pane's block, marking the one that owns the keyboard.
 fn pane_block(title: &str, focused: bool, theme: Theme) -> Block<'static> {
     let title = if focused {
         format!(" ▸ {title} ")
@@ -566,7 +536,6 @@ fn response_text(exchange: &Exchange) -> String {
     text
 }
 
-/// The outcome as the list and detail show it.
 fn outcome_label(outcome: Option<Outcome>) -> &'static str {
     match outcome {
         Some(Outcome::Ok) => "ok",

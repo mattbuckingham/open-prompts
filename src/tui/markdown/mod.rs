@@ -1,9 +1,5 @@
-//! Renders Markdown to ratatui `Text`.
-//!
-//! Rendering is display-only; the stored message text is never modified. The
-//! renderer keeps enough structure for a terminal (headings, lists, quotes,
-//! rules, links, inline code and fenced code) and delegates fenced blocks to
-//! `highlight` for optional syntax colours.
+//! Renders Markdown to ratatui `Text` for display only.
+//! The stored message text is never modified.
 
 mod render;
 mod wrap;

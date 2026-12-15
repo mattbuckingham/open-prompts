@@ -1,7 +1,6 @@
-//! The conversation pane.
-//!
-//! Draws the open chat's stored messages. Message content is Markdown unless
-//! raw view is on; error replies are always shown as the provider sent them.
+//! The conversation pane: the open chat's stored messages and streaming reply.
+//! Content is Markdown unless raw view is on; error replies are always shown
+//! as the provider sent them.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -123,7 +122,6 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Con
     (lines, spans, thinking_starts)
 }
 
-/// Append one message's role line, thinking, content, images and status.
 fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line<'static>>) {
     let theme = app.theme();
     let selected = app.selected_message_id() == Some(message.id);
@@ -179,7 +177,6 @@ fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line
     }
 }
 
-/// Append the reply that is still streaming, from its live buffer.
 fn append_live(
     app: &App,
     chat: &Chat,
@@ -214,7 +211,6 @@ fn append_live(
     ));
 }
 
-/// The heading for a live reply.
 fn live_role_line(chat: &Chat, theme: Theme) -> Line<'static> {
     Line::from(vec![
         Span::styled("Assistant", theme.success().add_modifier(Modifier::BOLD)),
@@ -225,7 +221,6 @@ fn live_role_line(chat: &Chat, theme: Theme) -> Line<'static> {
     ])
 }
 
-/// Render a message's Markdown, using the cache when the width matches.
 fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>> {
     if let Some(cached) = app.cached_markdown(message.id, width) {
         return cached.lines;
@@ -236,7 +231,6 @@ fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>
     lines
 }
 
-/// The "You" or "Assistant · provider:model" heading for a message.
 fn role_line(message: &Message, selected: bool, theme: Theme) -> Line<'static> {
     let mut line = match message.role {
         Role::User => Line::from(Span::styled(
@@ -270,7 +264,6 @@ fn role_line(message: &Message, selected: bool, theme: Theme) -> Line<'static> {
     line
 }
 
-/// The "Thinking" summary above a reply, with the text when expanded.
 fn append_thinking(
     thinking: &str,
     expanded: bool,
@@ -303,7 +296,6 @@ fn append_thinking(
     }
 }
 
-/// The "[image] name · 1024×768 · 340 KB" chip for one attachment.
 fn attachment_line(
     filename: &str,
     width: Option<u32>,
@@ -324,7 +316,6 @@ fn attachment_line(
     )
 }
 
-/// The token and stop-reason line under a reply, when the provider reported one.
 fn status_line(message: &Message, theme: Theme) -> Option<Line<'static>> {
     if message.role != Role::Assistant {
         return None;
@@ -357,7 +348,6 @@ fn status_line(message: &Message, theme: Theme) -> Option<Line<'static>> {
     Some(Line::styled(parts.join(" · "), style))
 }
 
-/// The furthest a pane `height` lines tall can scroll back in `total` lines.
 fn max_scroll_back(total: usize, height: u16) -> u16 {
     let offset = total.saturating_sub(usize::from(height));
     u16::try_from(offset).unwrap_or(u16::MAX)
@@ -373,7 +363,6 @@ mod tests {
     use super::*;
     use crate::tui::app::App;
 
-    /// A stored user message.
     fn user(id: MessageId, content: &str) -> Message {
         Message {
             id,
@@ -395,7 +384,6 @@ mod tests {
         }
     }
 
-    /// A stored assistant message with a target and usage.
     fn assistant(id: MessageId, content: &str) -> Message {
         Message {
             id,
@@ -417,7 +405,6 @@ mod tests {
         }
     }
 
-    /// Render the pane and return the terminal's text view.
     fn render(app: &App, width: u16, height: u16) -> String {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend)

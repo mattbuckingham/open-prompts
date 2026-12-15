@@ -9,7 +9,6 @@ use ratatui::widgets::Paragraph;
 use super::super::app::images::format_bytes;
 use super::super::app::{App, Focus};
 
-/// Draw one chip per pending image, highlighting the selected chip.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let images = app.pending_images();
     if images.is_empty() {

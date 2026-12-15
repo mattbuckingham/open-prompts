@@ -1,7 +1,6 @@
 //! Key routing for the panes: keys become actions or prompt edits.
 //!
-//! This module owns what a key press does when no modal screen is open. Modal
-//! keys are routed in `input`. It runs on the UI loop and must not perform HTTP.
+//! Modal keys are routed in `input`. Runs on the UI loop and must not perform HTTP.
 
 use std::time::{Duration, Instant};
 
@@ -42,7 +41,6 @@ pub(crate) const CHIP_KEYS: &[(&str, &str)] = &[
 ];
 
 impl App {
-    /// Map a key press through the active screen, the sidebar or the keymap.
     pub(super) fn handle_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         // A status describes the moment it was set in; the next key press brings
         // the key hints back. A status the same press sets stays.
@@ -91,7 +89,6 @@ impl App {
         }
     }
 
-    /// Route one key press to the chat list or its search box.
     fn handle_sidebar_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let plain = !key
             .modifiers
@@ -124,7 +121,6 @@ impl App {
         }
     }
 
-    /// Route one key press to the prompt box or a prompt command.
     fn handle_prompt_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let plain = !key
             .modifiers
@@ -149,7 +145,6 @@ impl App {
         }
     }
 
-    /// Route one key press to the attachment chip row.
     fn handle_attachment_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match key.code {
             KeyCode::Esc => {
@@ -176,7 +171,6 @@ impl App {
         }
     }
 
-    /// Esc in the sidebar: clear the search, leave its box, or focus the prompt.
     fn leave_sidebar_or_search(&mut self) {
         // Esc abandons a search edit that has not queried the store yet.
         self.list.search_due = None;
@@ -191,8 +185,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Put a printable character or backspace into the search box.
-    ///
     /// Returns false for keys the sidebar does not own so they can fall through
     /// to the global keymap.
     fn search_key(&mut self, key: KeyEvent) -> bool {
@@ -221,15 +213,13 @@ impl App {
         true
     }
 
-    /// Show or hide the help overlay, starting it at its first line.
     pub(super) fn toggle_help(&mut self) -> Vec<Effect> {
         self.help_visible = !self.help_visible;
         self.scroll_help_top();
         Vec::new()
     }
 
-    /// While help is open, the scroll keys move its columns instead of the
-    /// conversation behind it.
+    /// While help is open, scroll keys move it instead of the conversation behind it.
     fn scroll_help_key(&mut self, key: KeyEvent) -> bool {
         if key
             .modifiers
@@ -250,13 +240,11 @@ impl App {
         true
     }
 
-    /// Open the command palette.
     pub(super) fn open_palette(&mut self) -> Vec<Effect> {
         self.screen = Some(Screen::Palette(Palette::new()));
         Vec::new()
     }
 
-    /// Hide or show the sidebar, moving focus out of it when it disappears.
     pub(super) fn toggle_sidebar(&mut self) -> Vec<Effect> {
         self.sidebar_visible = !self.sidebar_visible;
         if !self.sidebar_visible && self.focus == Focus::Sidebar {
@@ -269,7 +257,6 @@ impl App {
         Vec::new()
     }
 
-    /// Move to the next pane in the Tab cycle.
     pub(super) fn focus_next(&mut self) -> Vec<Effect> {
         let mut next = self.focus.next();
         // A hidden sidebar and an empty chip row are not part of the cycle.
@@ -284,20 +271,17 @@ impl App {
         Vec::new()
     }
 
-    /// Add a line to the prompt instead of sending it.
     pub(super) fn insert_newline(&mut self) -> Vec<Effect> {
         self.composer.prompt.insert_newline();
         Vec::new()
     }
 
-    /// Toggle raw Markdown and drop cached renderings that no longer apply.
     pub(super) fn toggle_raw_view(&mut self) -> Vec<Effect> {
         self.view.raw_view = !self.view.raw_view;
         self.clear_render_cache();
         Vec::new()
     }
 
-    /// Focus the sidebar's search box so typed characters filter the list.
     pub(super) fn focus_search(&mut self) -> Vec<Effect> {
         self.focus = Focus::Sidebar;
         self.list.search_focused = true;

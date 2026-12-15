@@ -1,7 +1,5 @@
 //! Suspends the terminal, runs `$VISUAL`/`$EDITOR`, then restores it.
-//!
-//! Blocking is intentional; the UI is suspended while the editor runs. This
-//! module must not touch app state: it returns the edited text.
+//! Blocking is intentional; this module must not touch app state.
 
 use std::fs;
 use std::fs::OpenOptions;
@@ -10,8 +8,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Edit `initial` in the user's editor and return the saved text.
-///
 /// The terminal is restored before the editor starts and re-entered afterwards,
 /// even when the editor fails. A non-zero editor exit is returned as an error.
 pub(crate) fn edit(initial: &str) -> io::Result<String> {
@@ -24,16 +20,12 @@ pub(crate) fn edit(initial: &str) -> io::Result<String> {
     contents
 }
 
-/// Edit an existing file in place, such as a chat's system prompt file.
-///
 /// The editor opens the real path, so a save is the file itself; nothing is
-/// copied to a temporary file. The terminal is restored and re-entered around
-/// the editor exactly as for [`edit`].
+/// copied to a temporary file.
 pub(crate) fn edit_file(path: &Path) -> io::Result<()> {
     with_terminal_restored(|| run_editor(path))
 }
 
-/// Run `action` with the terminal restored, then re-enter the terminal modes.
 fn with_terminal_restored<T>(action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     super::restore_terminal();
     let result = action();
@@ -43,8 +35,6 @@ fn with_terminal_restored<T>(action: impl FnOnce() -> io::Result<T>) -> io::Resu
     result
 }
 
-/// Create `path` and write `contents`, refusing an existing file.
-///
 /// The prompt may contain private text or pasted secrets, so the file is never
 /// group- or world-readable on Unix. `create_new` also refuses to follow a
 /// symlink another user may have planted at the path.
@@ -66,14 +56,11 @@ fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     result
 }
 
-/// Run the configured editor on `path`.
 fn run_editor(path: &Path) -> io::Result<()> {
     run_editor_with(&editor_command(), path)
 }
 
-/// Run `editor` (program plus whitespace-separated arguments) on `path`.
-///
-/// The value is split on whitespace so `EDITOR="code --wait"` works without a
+/// `editor` is split on whitespace so `EDITOR="code --wait"` works without a
 /// shell. An empty value is an error.
 fn run_editor_with(editor: &str, path: &Path) -> io::Result<()> {
     let mut parts = editor.split_whitespace();
@@ -98,7 +85,6 @@ fn editor_command() -> String {
         .unwrap_or_else(|| "vi".to_string())
 }
 
-/// A unique file name for one edit session.
 fn temp_path() -> io::Result<PathBuf> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

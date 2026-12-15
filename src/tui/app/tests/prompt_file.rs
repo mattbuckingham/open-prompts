@@ -135,7 +135,6 @@ fn escape_closes_the_prompt_file_dialog() {
     assert!(app.screen.is_none());
 }
 
-/// The byte count shown for a present prompt file.
 fn prompt_bytes(app: &App) -> u64 {
     match &app
         .conversation()
@@ -147,8 +146,6 @@ fn prompt_bytes(app: &App) -> u64 {
     }
 }
 
-/// An app with one open chat and a shared prompt file on disk.
-///
 /// The returned directory keeps the file alive for the test.
 fn app_with_shared_prompt() -> (App, i64, PathBuf, tempfile::TempDir) {
     let directory = match tempfile::tempdir() {
@@ -171,7 +168,6 @@ fn app_with_shared_prompt() -> (App, i64, PathBuf, tempfile::TempDir) {
     (app, chat.id, path, directory)
 }
 
-/// The open chat's prompt path.
 fn prompt_path(app: &App) -> Option<&Path> {
     app.conversation()
         .unwrap_or_else(|| panic!("the chat should be open"))
@@ -180,7 +176,6 @@ fn prompt_path(app: &App) -> Option<&Path> {
         .as_deref()
 }
 
-/// The stored chat's prompt path.
 fn stored_prompt_path(app: &App, chat_id: i64) -> Option<PathBuf> {
     match app.store.chat(chat_id) {
         Ok(Some(chat)) => chat.prompt_path,

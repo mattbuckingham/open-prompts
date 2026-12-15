@@ -1,14 +1,11 @@
 //! Startup tests: the app loads the chat list and nothing else.
-//!
-//! The release-mode budget for a large list lives in `tests/startup.rs`, which
-//! drives the built binary.
+//! The release-mode budget lives in `tests/startup.rs`, which drives the built binary.
 
 use std::path::PathBuf;
 
 use crate::storage::{NewChat, NewMessage, Store};
 use crate::tui::app::App;
 
-/// Seed `count` chats with a few messages each.
 fn seed_chats(store: &mut Store, count: usize) {
     for index in 0..count {
         let chat = store

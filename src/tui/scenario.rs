@@ -1,9 +1,6 @@
 //! Scenario harness for TUI tests: the real app on a `TestBackend`, driven by
 //! key and mouse events, with wiremock as every provider.
-//!
-//! A scenario feeds keys through `App::update`, runs the effects and draws a
-//! frame, the same way `tui::run` does. It never touches a terminal or the
-//! network, so it needs neither keys nor a TTY.
+//! Runs effects and draws frames like `tui::run`, without a terminal or network.
 //!
 //! ```ignore
 //! let mut scenario = Scenario::with_chats(&[("Chat", "anthropic", "claude-opus-5-5")]).await;
@@ -37,7 +34,6 @@ use super::view;
 
 mod mock;
 
-/// How long `wait_until` waits for background work before failing the test.
 const WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) struct Scenario {
@@ -55,7 +51,7 @@ pub(crate) struct Scenario {
 }
 
 impl Scenario {
-    /// A 120×40 scenario with these `(title, provider, model)` chats created.
+    /// A 120×40 scenario with `(title, provider, model)` chats.
     pub(crate) async fn with_chats(chats: &[(&str, &str, &str)]) -> Scenario {
         Scenario::new(120, 40, chats, |_| {}).await
     }
@@ -68,12 +64,11 @@ impl Scenario {
         Scenario::new(120, 40, chats, adjust).await
     }
 
-    /// An empty scenario for another terminal size.
     pub(crate) async fn with_size(width: u16, height: u16) -> Scenario {
         Scenario::new(width, height, &[], |_| {}).await
     }
 
-    /// A scenario of another size with these `(title, provider, model)` chats.
+    /// A scenario of another size with `(title, provider, model)` chats.
     pub(crate) async fn with_size_and_chats(
         width: u16,
         height: u16,
@@ -182,7 +177,6 @@ impl Scenario {
     }
 
     /// Feed each key name in `spec` (space separated) and act on the effects.
-    ///
     /// Names: `enter`, `esc`, `tab`, `up`, `pgup`, `f5`, `ctrl+n`, `shift+enter`
     /// and single characters.
     pub(crate) fn keys(&mut self, spec: &str) {
@@ -192,7 +186,6 @@ impl Scenario {
         }
     }
 
-    /// Type `text` one character at a time, spaces included.
     pub(crate) fn type_text(&mut self, text: &str) {
         for character in text.chars() {
             self.feed(Event::Key(KeyEvent::new(
@@ -203,7 +196,6 @@ impl Scenario {
         }
     }
 
-    /// Click at a screen cell, as a press and a release do.
     pub(crate) fn click(&mut self, column: u16, row: u16) {
         self.feed_mouse(MouseEventKind::Down(MouseButton::Left), column, row);
         self.run_effects();
@@ -211,21 +203,16 @@ impl Scenario {
         self.run_effects();
     }
 
-    /// Turn the wheel up one step over a screen cell.
     pub(crate) fn wheel_up(&mut self, column: u16, row: u16) {
         self.feed_mouse(MouseEventKind::ScrollUp, column, row);
         self.run_effects();
     }
 
-    /// Turn the wheel down one step over a screen cell.
     pub(crate) fn wheel_down(&mut self, column: u16, row: u16) {
         self.feed_mouse(MouseEventKind::ScrollDown, column, row);
         self.run_effects();
     }
 
-    /// Click the first cell of `text` on the current screen and return that
-    /// cell.
-    ///
     /// Tests name what they click instead of hard-coding cells that move with
     /// the layout; a missing text panics with the screen.
     pub(crate) fn click_text(&mut self, text: &str) -> (u16, u16) {
@@ -263,7 +250,6 @@ impl Scenario {
         self.draw();
     }
 
-    /// Draw the current state, for a test that changed the app directly.
     pub(crate) fn redraw(&mut self) {
         self.draw();
     }
@@ -285,7 +271,6 @@ impl Scenario {
         self.draw();
     }
 
-    /// Wait until no chat is streaming.
     pub(crate) async fn wait_idle(&mut self) {
         let chat_ids = self.chat_ids.clone();
         self.wait_until(move |app| {
@@ -295,8 +280,6 @@ impl Scenario {
         .await;
     }
 
-    /// The frame as text, followed by the cursor, focus and status lines.
-    ///
     /// The mock server's URL is replaced with `http://mock`: its port changes
     /// on every run, and snapshots must not.
     pub(crate) fn screen(&self) -> String {
@@ -321,7 +304,6 @@ impl Scenario {
         self.terminal.backend().buffer()[(x, y)].style()
     }
 
-    /// A compact dump of every distinct cell colour in the current frame.
     pub(crate) fn style_summary(&self) -> String {
         view::style_summary(self.terminal.backend().buffer())
     }
@@ -360,7 +342,6 @@ impl Scenario {
     }
 }
 
-/// Which background channel reported.
 enum Arrived {
     Stream(AppEvent),
     Ui(UiEvent),

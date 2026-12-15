@@ -1,8 +1,6 @@
 //! Images attached to the next prompt, and the bytes a send must expand.
 //!
-//! A chip holds the imported metadata until the user sends the prompt. The
-//! message row and its attachment links are written together when that happens.
-//! This module never performs HTTP.
+//! A chip holds imported metadata until send; the message and its attachment links are written then. No HTTP.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -15,27 +13,20 @@ use super::super::effects::Effect;
 use super::super::screens::attach_path::AttachPath;
 use super::{App, Focus, Screen};
 
-/// An image attached to the prompt but not yet sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PendingImage {
     /// Lowercase hex SHA-256 of the stored bytes.
     pub(crate) sha256: String,
-    /// Media type detected from the file signature.
     pub(crate) mime: String,
-    /// Stored-file extension without the dot.
+    /// Extension without the dot.
     pub(crate) ext: String,
-    /// The filename the user attached.
     pub(crate) filename: String,
-    /// File size in bytes.
     pub(crate) bytes: u32,
-    /// Image width in pixels.
     pub(crate) width: u32,
-    /// Image height in pixels.
     pub(crate) height: u32,
 }
 
 impl PendingImage {
-    /// Build a chip from an imported image and its source path.
     fn from_import(image: ImportedImage, source: &Path) -> PendingImage {
         let filename = source
             .file_name()
@@ -52,7 +43,6 @@ impl PendingImage {
         }
     }
 
-    /// The metadata row this chip records when its message is saved.
     pub(crate) fn attachment(&self) -> Attachment {
         Attachment {
             sha256: self.sha256.clone(),
@@ -64,8 +54,6 @@ impl PendingImage {
         }
     }
 
-    /// Rebuild a chip from an image already linked to a stored message.
-    ///
     /// Stored dimensions are always present because our importer records them;
     /// `unwrap_or(0)` only covers a row written before that was true.
     pub(super) fn from_stored(attachment: &MessageAttachment) -> PendingImage {
@@ -80,29 +68,24 @@ impl PendingImage {
         }
     }
 
-    /// Whether this image is over `limit` bytes.
     fn is_large(&self, limit: u64) -> bool {
         u64::from(self.bytes) > limit
     }
 }
 
 impl App {
-    /// The images attached to the next message, in chip order.
     pub(crate) fn pending_images(&self) -> &[PendingImage] {
         &self.composer.pending_images
     }
 
-    /// The chip index the attachment row highlights.
     pub(crate) fn selected_image(&self) -> usize {
         self.composer.selected_image
     }
 
-    /// The size above which an image triggers a warning.
     pub(crate) fn image_warn_bytes(&self) -> u64 {
         self.config.settings.image_warn_bytes
     }
 
-    /// Open the path dialog for Ctrl+A.
     pub(super) fn open_attach_path(&mut self) -> Vec<Effect> {
         if self.view.conversation.is_none() {
             self.set_status(super::no_chat_status());
@@ -113,14 +96,11 @@ impl App {
         Vec::new()
     }
 
-    /// Import the path submitted by the dialog.
     pub(super) fn submit_attach_path(&mut self, text: &str) {
         let path = super::super::screens::attach_path::input_path(text);
         self.add_image(&path);
     }
 
-    /// Import one image and add it as a chip.
-    ///
     /// Importing copies the bytes into the store, so the original may move or
     /// disappear afterwards (F9.3). A rejected file leaves the chips untouched.
     pub(super) fn add_image(&mut self, source: &Path) {
@@ -163,7 +143,6 @@ impl App {
         }
     }
 
-    /// Remove the highlighted chip and keep the selection in range.
     pub(super) fn remove_selected_image(&mut self) {
         if self.composer.pending_images.is_empty() {
             return;
@@ -184,7 +163,6 @@ impl App {
         self.set_status(format!("Removed {}", removed.filename));
     }
 
-    /// Move the chip selection by `delta`, clamped to the row.
     pub(super) fn select_image(&mut self, delta: isize) {
         if self.composer.pending_images.is_empty() {
             self.focus = Focus::Prompt;
@@ -196,7 +174,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// The chips as the neutral draft images the engine assembles.
     pub(super) fn draft_images(&self) -> Vec<DraftImage> {
         self.composer
             .pending_images
@@ -208,7 +185,6 @@ impl App {
             .collect()
     }
 
-    /// The confirmation message for an oversized send, if one is needed.
     pub(super) fn large_image_warning(&self) -> Option<String> {
         let limit = self.config.settings.image_warn_bytes;
         let count = self
@@ -227,8 +203,6 @@ impl App {
         ))
     }
 
-    /// The stored bytes for every attachment this app knows about.
-    ///
     /// The wire body keeps placeholders; sending expands them from this map.
     /// Stored history is included because every request re-sends its images.
     pub(super) fn attachment_bytes(&self) -> Result<HashMap<String, Vec<u8>>, String> {
@@ -260,7 +234,6 @@ impl App {
         Ok(bytes)
     }
 
-    /// Open the highlighted chip or the selected message's first image.
     pub(super) fn open_selected_image(&mut self) -> Vec<Effect> {
         let Some((sha256, ext)) = self.image_to_open() else {
             return Vec::new();
@@ -272,7 +245,6 @@ impl App {
         vec![Effect::OpenImage { path }]
     }
 
-    /// The stored file name of the image `o` would open.
     fn image_to_open(&mut self) -> Option<(String, String)> {
         if self.focus == Focus::Attachments {
             return match self

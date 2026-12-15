@@ -1,9 +1,6 @@
 //! Request preview: read-only URL and headers with an editable, sendable body.
-//!
-//! The screen owns the assembled request and the draft that produced it. It
-//! validates edited JSON but never reads SQLite or performs HTTP: the app saves
-//! and sends, and the view draws. Image data keeps its `$attachment:` placeholder,
-//! so copying as curl is refused while one is present.
+//! Owns the assembled request and draft but never reads SQLite or sends HTTP;
+//! image data keeps its `$attachment:` placeholder, so curl copy is refused.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
@@ -30,31 +27,21 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
 
 use super::text_input::centred_popup;
 
-/// What the user did in the preview.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PreviewEvent {
-    /// Esc: close without sending.
     Cancel,
     /// Ctrl+S: send this body once, leaving the chat params alone.
     Send {
-        /// The request with the edited body in place.
         wire: WireRequest,
-        /// The user turn that produced it, if the prompt was not empty.
         draft: Option<UserDraft>,
     },
-    /// Ctrl+K: keep these body fields as the chat params.
     KeepParams(Map<String, Value>),
-    /// Ctrl+Y: copy this curl command.
     CopyCurl(String),
 }
 
-/// A modal showing one assembled request over an editable body.
 pub(crate) struct RequestPreview {
-    /// The chat's provider name, shown in the title.
     provider: String,
-    /// The assembled request; its body is replaced by an edited body on send.
     wire: WireRequest,
-    /// The user turn that produced the request, when there is one.
     draft: Option<UserDraft>,
     /// The provider's key environment variable for curl output.
     ///
@@ -65,14 +52,11 @@ pub(crate) struct RequestPreview {
     key: String,
     /// Body keys the provider adapter owns and Ctrl+K must not keep.
     reserved: &'static [&'static str],
-    /// The editable body.
     body: TextArea<'static>,
-    /// Why the last action was refused, if it was.
     error: Option<String>,
 }
 
 impl RequestPreview {
-    /// Show `wire`, keeping the values needed to send or export it.
     pub(crate) fn new(
         provider: &str,
         wire: WireRequest,
@@ -97,8 +81,6 @@ impl RequestPreview {
         }
     }
 
-    /// Apply one key press, or return what the user chose.
-    ///
     /// Ctrl+S and Ctrl+K validate first; invalid JSON leaves the screen open
     /// with the reason on its hint line, so nothing is lost.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<PreviewEvent> {
@@ -134,7 +116,6 @@ impl RequestPreview {
         }
     }
 
-    /// Draw the preview over `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 110, area.height);
         super::clear(frame, popup);
@@ -176,7 +157,7 @@ impl RequestPreview {
         );
     }
 
-    /// The masked status line and headers, exactly as they will be sent.
+    /// The method, URL and masked headers as the preview shows them.
     fn header_lines(&self) -> Vec<String> {
         let masked = self.wire.masked();
         let mut lines = vec![format!(" {} {}", masked.method, masked.url)];
@@ -186,7 +167,6 @@ impl RequestPreview {
         lines
     }
 
-    /// Parse the edited text as a JSON object.
     fn parsed_body(&self) -> Result<Map<String, Value>, String> {
         let text = self.body.lines().join("\n");
         let value: Value =
@@ -197,7 +177,6 @@ impl RequestPreview {
         }
     }
 
-    /// Ctrl+S: use the edited body for one send.
     fn send(&mut self) -> Option<PreviewEvent> {
         match self.parsed_body() {
             Ok(body) => {
@@ -214,7 +193,6 @@ impl RequestPreview {
         }
     }
 
-    /// Ctrl+K: keep every edited field the adapter does not own.
     fn keep_params(&mut self) -> Option<PreviewEvent> {
         match self.parsed_body() {
             Ok(mut body) => {
@@ -230,7 +208,6 @@ impl RequestPreview {
         }
     }
 
-    /// Ctrl+Y: a runnable curl command that reads the key from its env var.
     fn copy_curl(&mut self) -> Option<PreviewEvent> {
         let Some(key_env) = self.key_env.clone() else {
             self.error = Some("Set api_key_env on this provider to copy as curl".to_string());
@@ -256,30 +233,25 @@ impl RequestPreview {
         }
     }
 
-    /// The body text, for tests that inspect or replace it.
     #[cfg(test)]
     pub(crate) fn body_text(&self) -> String {
         self.body.lines().join("\n")
     }
 
-    /// Replace the body text, for tests that simulate an edit.
     #[cfg(test)]
     pub(crate) fn replace_body_text(&mut self, text: &str) {
         let lines: Vec<String> = text.lines().map(str::to_string).collect();
         self.body = TextArea::new(lines);
     }
 
-    /// Why the last action was refused, for tests.
     #[cfg(test)]
     pub(crate) fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
 }
 
-/// Pretty-print a body, keeping its key order.
-///
-/// A `Value` always serializes; `{}` is only a defensive replacement for an
-/// impossible failure.
+/// Pretty-print a body, keeping its key order. `{}` is only a defensive
+/// replacement for an impossible serialization failure.
 fn body_text(body: &Value) -> String {
     serde_json::to_string_pretty(body).unwrap_or_else(|_| "{}".to_string())
 }

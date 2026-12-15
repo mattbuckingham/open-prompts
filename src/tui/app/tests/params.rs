@@ -10,7 +10,6 @@ use crate::test_support::chat_for;
 use super::super::{App, Screen};
 use super::{ctrl, key};
 
-/// An app with one stored chat open, and that chat's id.
 fn app_with_open_chat() -> (App, i64) {
     let mut store = Store::open_in_memory()
         .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
@@ -24,7 +23,6 @@ fn app_with_open_chat() -> (App, i64) {
     (app, chat.id)
 }
 
-/// Load one chat from the app's store.
 fn stored_chat(app: &App, id: i64) -> crate::storage::Chat {
     match app.store.chat(id) {
         Ok(Some(chat)) => chat,
@@ -33,7 +31,6 @@ fn stored_chat(app: &App, id: i64) -> crate::storage::Chat {
     }
 }
 
-/// Replace the open params editor's document.
 fn replace_editor_text(app: &mut App, text: &str) {
     match app.screen_mut_for_test() {
         Some(Screen::Params(editor)) => editor.replace_text(text),

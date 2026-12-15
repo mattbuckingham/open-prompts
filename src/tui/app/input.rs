@@ -1,8 +1,6 @@
 //! Terminal events, modal key routing and action dispatch.
 //!
-//! Pane keys are routed in `keys`; this module takes the screen that owns them
-//! and turns the remaining `Event`s into state changes and `Effect`s. It must
-//! not perform HTTP.
+//! Pane keys are routed in `keys`. Must not perform HTTP.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -24,8 +22,6 @@ use super::super::screens::text_input::{TextEvent, TextInput};
 use super::{App, Focus, Screen, non_conversation_rows};
 
 impl App {
-    /// Apply one terminal event, returning the effects it requires.
-    ///
     /// Key repeats and releases are ignored so a held key does not repeat a
     /// command; a mouse event is ignored unless the settings capture the mouse.
     pub(crate) fn update(&mut self, event: Event) -> Vec<Effect> {
@@ -47,8 +43,6 @@ impl App {
         }
     }
 
-    /// Put pasted text in the path dialog, offer to attach one image path, or
-    /// insert it in the prompt.
     fn paste(&mut self, text: String) {
         if let Some(Screen::AttachPath(path)) = &mut self.screen {
             path.paste(&text);
@@ -76,7 +70,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Apply a live model list to the open picker, if any.
     pub(crate) fn models_loaded(
         &mut self,
         provider: String,
@@ -92,7 +85,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Run the debounced sidebar search once its deadline has passed.
     pub(crate) fn refresh_due_search(&mut self, now: Instant) {
         let Some(due) = self.list.search_due else {
             return;
@@ -105,8 +97,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Route one key press to the open modal.
-    ///
     /// The screen is taken so its handler can borrow all of `self`. A screen
     /// that keeps the key is put back; one that acts is dropped or replaced.
     pub(super) fn handle_screen_key(&mut self, key: KeyEvent) -> Vec<Effect> {
@@ -127,7 +117,6 @@ impl App {
         effects
     }
 
-    /// Route one key press to the target picker.
     fn handle_picker_key(&mut self, mut picker: ModelPicker, key: KeyEvent) -> Vec<Effect> {
         match picker.handle_key(key) {
             None => {
@@ -142,7 +131,6 @@ impl App {
         }
     }
 
-    /// Route one key press to a text dialog.
     fn handle_text_key(&mut self, mut input: TextInput, key: KeyEvent) -> Vec<Effect> {
         match input.handle_key(key) {
             None => {
@@ -157,7 +145,6 @@ impl App {
         }
     }
 
-    /// Route one key press to a confirmation dialog.
     fn handle_confirm_key(&mut self, confirm: Confirm, key: KeyEvent) -> Vec<Effect> {
         let kind = confirm.kind();
         let alternate = confirm.alternate_kind();
@@ -181,7 +168,6 @@ impl App {
         }
     }
 
-    /// Route one key press to the attach-path dialog.
     fn handle_attach_path_key(&mut self, mut path: Box<AttachPath>, key: KeyEvent) -> Vec<Effect> {
         match path.handle_key(key) {
             None => {
@@ -196,7 +182,6 @@ impl App {
         }
     }
 
-    /// Route one key press to the params editor.
     fn handle_params_key(&mut self, mut editor: Box<ParamsEditor>, key: KeyEvent) -> Vec<Effect> {
         match editor.handle_key(key) {
             None => {
@@ -211,7 +196,6 @@ impl App {
         }
     }
 
-    /// Route one key press to the request preview.
     fn handle_preview_key(
         &mut self,
         mut preview: Box<RequestPreview>,
@@ -236,7 +220,6 @@ impl App {
         }
     }
 
-    /// Route one key press to the exchange log.
     fn handle_exchange_log_key(&mut self, mut log: ExchangeLog, key: KeyEvent) -> Vec<Effect> {
         match log.handle_key(key) {
             None => {
@@ -252,7 +235,6 @@ impl App {
         }
     }
 
-    /// Route one key press to the command palette.
     fn handle_palette_key(&mut self, mut palette: Palette, key: KeyEvent) -> Vec<Effect> {
         match palette.handle_key(key) {
             None => {
@@ -269,14 +251,13 @@ impl App {
         }
     }
 
-    /// Close the open screen and abandon any rewind it was carrying.
+    /// Also abandons any pending rewind.
     pub(super) fn close_screen(&mut self) -> Vec<Effect> {
         self.screen = None;
         self.composer.pending_rewind = None;
         Vec::new()
     }
 
-    /// Undo whatever a cancelled confirmation was carrying.
     fn cancel_confirm(&mut self, kind: ConfirmKind) {
         match kind {
             ConfirmKind::Rewind(_) => self.composer.pending_rewind = None,
@@ -288,7 +269,6 @@ impl App {
         }
     }
 
-    /// Change state for `action` and return the effects it needs.
     pub(super) fn apply(&mut self, action: Action) -> Vec<Effect> {
         self.needs_redraw = true;
         match action {
@@ -335,14 +315,12 @@ impl App {
         }
     }
 
-    /// Move the conversation by one of the four scroll actions.
     fn scroll(&mut self, action: Action) -> Vec<Effect> {
         let page_lines = self.page_lines();
         self.view.scroll(action, page_lines);
         Vec::new()
     }
 
-    /// Start an export of the selected chat, or say why there is none.
     fn export_selected(&mut self) -> Vec<Effect> {
         match self.selected_chat_id() {
             Some(chat_id) => vec![Effect::ExportChat { chat_id }],
@@ -353,8 +331,7 @@ impl App {
         }
     }
 
-    /// Esc: stop the open chat's running reply, cancel an edit, or focus the
-    /// prompt (PRODUCT_SPEC F10).
+    /// Esc: stop a running reply, cancel an edit, or focus the prompt (PRODUCT_SPEC F10).
     fn stop_send(&mut self) -> Vec<Effect> {
         if let Some(conversation) = &self.view.conversation
             && self.generations.is_streaming(conversation.chat.id)
@@ -369,14 +346,12 @@ impl App {
         Vec::new()
     }
 
-    /// The number of rows one page scroll moves: the visible conversation rows.
     fn page_lines(&self) -> u16 {
         self.screen_height
             .saturating_sub(non_conversation_rows(self.prompt_box_height()))
             .max(1)
     }
 
-    /// Open the target picker and ask for every configured provider's models.
     fn open_picker(&mut self, purpose: PickerPurpose) -> Vec<Effect> {
         let configured: BTreeSet<String> = self
             .config
