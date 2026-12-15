@@ -22,7 +22,7 @@ default_target = "anthropic:claude-opus-5-5"
 # preview_before_send = false
 # log_bodies = true
 # image_warn_bytes = 5000000
-# theme = "dark"
+# theme = "dark"  # dark, light, gruvbox-dark, catppuccin-mocha, solarized-light
 # mouse = true
 # Set mouse = false to keep the terminal's own text selection and copy without
 # holding Shift.

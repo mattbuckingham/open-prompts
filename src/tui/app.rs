@@ -464,7 +464,11 @@ pub(crate) struct App {
 impl App {
     /// Load the chat list and show the first-run notice when it applies.
     pub(crate) fn new(data_dir: PathBuf, config: Config, store: Store) -> App {
-        let theme = Theme::from_setting(&config.settings.theme);
+        let theme_setting = config.settings.theme.clone();
+        let theme = Theme::from_setting(&theme_setting);
+        let unknown_theme = Theme::parse_setting(&theme_setting)
+            .is_none()
+            .then(|| super::theme::unknown_setting_status(&theme_setting));
         let mut app = App {
             should_quit: false,
             needs_redraw: true,
@@ -489,8 +493,15 @@ impl App {
             help_max_scroll: Cell::new(0),
         };
         app.reload_chats();
+        let mut notices = Vec::new();
         if !app.has_remote_provider() {
-            app.status = Some(target::no_provider_notice(&app.config));
+            notices.push(target::no_provider_notice(&app.config));
+        }
+        if let Some(unknown_theme) = unknown_theme {
+            notices.push(unknown_theme);
+        }
+        if !notices.is_empty() {
+            app.status = Some(notices.join(" "));
         }
         app
     }

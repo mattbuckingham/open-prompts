@@ -32,7 +32,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
-syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "plist-load", "regex-fancy"] }
 thiserror = "2"
 # Already in the tree via ratatui; `local-offset` lets the CLI log print local times.
 time = { version = "0.3", features = ["local-offset"] }

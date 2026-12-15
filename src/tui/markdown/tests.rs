@@ -67,7 +67,7 @@ fn renders_inline_code_and_emphasis() {
         .iter()
         .find(|span| span.content.as_ref() == "cargo test");
     let code = code.unwrap_or_else(|| panic!("inline code span missing"));
-    assert_eq!(code.style.fg, Theme::Dark.warning().fg);
+    assert_eq!(code.style.fg, Theme::Dark.inline_code().fg);
 
     let bold = rendered.lines[0]
         .spans
@@ -133,9 +133,12 @@ fn markdown_colours_follow_the_theme() {
         .iter()
         .find(|span| span.content.as_ref() == "code")
         .unwrap_or_else(|| panic!("inline code span missing"));
-    assert_eq!(inline.style.fg, Theme::Light.warning().fg);
-    assert_ne!(Theme::Dark.warning().fg, Theme::Light.warning().fg);
+    assert_eq!(inline.style.fg, Theme::Light.inline_code().fg);
+    assert_ne!(Theme::Dark.inline_code().fg, Theme::Light.inline_code().fg);
 
     let heading = render("#### Fourth level", 40, Theme::Light);
-    assert_eq!(heading.lines[0].spans[0].style.fg, Theme::Light.base().fg);
+    assert_eq!(
+        heading.lines[0].spans[0].style.fg,
+        Theme::Light.heading().fg
+    );
 }

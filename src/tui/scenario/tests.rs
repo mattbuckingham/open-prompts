@@ -893,3 +893,117 @@ async fn the_wheel_scrolls_the_help_screen() {
     scenario.keys("home");
     assert_eq!(scenario.app().help_scroll(), 0);
 }
+
+/// A reply that shows every Markdown colour the theme colours.
+const THEME_MARKDOWN: &str = "# Title\n\n## Section\n\n#### Small\n\nUse `inline` and [link](https://example.com).\n\n> quoted\n\n```rust\nfn main() {\n    let value = 1;\n}\n```";
+
+/// The 0-based cell where `text` first appears on the scenario screen.
+fn cell_of_text(scenario: &Scenario, text: &str) -> (u16, u16) {
+    for row in 0..40 {
+        let line = scenario.row(row);
+        if let Some(byte) = line.find(text) {
+            let column = u16::try_from(line[..byte].chars().count()).unwrap_or(u16::MAX);
+            return (column, row);
+        }
+    }
+    panic!("`{text}` is not on the screen:\n{}", scenario.screen());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_theme_colours_the_panes_markdown_and_code() {
+    use crate::storage::NewMessage;
+    use crate::tui::highlight::tests::load_now;
+    use crate::tui::theme::Theme;
+
+    load_now();
+    let mut first_screen = None;
+    let mut keyword_colours = Vec::new();
+
+    for theme in Theme::ALL {
+        let mut scenario = Scenario::with_settings(
+            &[
+                ("Theme chat", "anthropic", "claude-opus-5-5"),
+                ("Second chat", "anthropic", "claude-opus-5-5"),
+            ],
+            |settings| settings.theme = theme.name().to_string(),
+        )
+        .await;
+        let chat_id = scenario.chat_id(0);
+        let mut error = NewMessage::assistant(
+            "HTTP 400: provider says no".to_string(),
+            "anthropic".to_string(),
+            "claude-opus-5-5".to_string(),
+        );
+        error.status = MessageStatus::Error;
+        scenario.app_mut().seed_conversation_for_test(
+            chat_id,
+            &[
+                NewMessage::user("show the theme".to_string()),
+                NewMessage::assistant(
+                    THEME_MARKDOWN.to_string(),
+                    "anthropic".to_string(),
+                    "claude-opus-5-5".to_string(),
+                ),
+                error,
+            ],
+        );
+        // Conversation -> Prompt -> Sidebar, pin the chat, back to Conversation.
+        scenario.keys("tab tab p tab");
+        scenario.keys("ctrl+up");
+
+        let screen = scenario.screen();
+        match &first_screen {
+            Some(first) => assert_eq!(first, &screen, "screen text differs for {}", theme.name()),
+            None => {
+                insta::assert_snapshot!("theme_common_screen", screen.clone());
+                first_screen = Some(screen);
+            }
+        }
+
+        let summary = scenario.style_summary();
+        let snapshot_name = format!("theme_{}_summary", theme.name().replace('-', "_"));
+        insta::assert_snapshot!(snapshot_name, summary);
+
+        let (column, row) = cell_of_text(&scenario, "fn main");
+        let style = scenario.cell_style(column, row);
+        assert_eq!(
+            style.bg,
+            scenario.app().theme().base().bg,
+            "{} code background",
+            theme.name()
+        );
+        keyword_colours.push((theme.name(), style.fg));
+    }
+
+    for (index, (first_name, first_colour)) in keyword_colours.iter().enumerate() {
+        for (other_name, other_colour) in &keyword_colours[index + 1..] {
+            assert_ne!(
+                first_colour, other_colour,
+                "code keyword colour matches for {first_name} and {other_name}"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zz_debug_theme_focus() {
+    use crate::storage::NewMessage;
+    let mut scenario = Scenario::with_settings(
+        &[
+            ("Theme chat", "anthropic", "claude-opus-5-5"),
+            ("Second chat", "anthropic", "claude-opus-5-5"),
+        ],
+        |settings| settings.theme = "dark".to_string(),
+    )
+    .await;
+    let chat_id = scenario.chat_id(0);
+    scenario.app_mut().seed_conversation_for_test(
+        chat_id,
+        &[NewMessage::user("show the theme".to_string())],
+    );
+    eprintln!("after seed focus={:?} selected={} top={}", scenario.app().focus(), scenario.app().selected(), scenario.app().list_top());
+    for key in ["tab", "tab", "p", "tab"] {
+        scenario.keys(key);
+        eprintln!("after {key} focus={:?} pinned={:?} selected={}", scenario.app().focus(), scenario.app().chats().iter().map(|c| (c.title.clone(), c.pinned)).collect::<Vec<_>>(), scenario.app().selected());
+    }
+}

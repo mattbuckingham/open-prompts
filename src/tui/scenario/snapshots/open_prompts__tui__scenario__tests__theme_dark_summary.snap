@@ -1,0 +1,15 @@
+---
+source: src/tui/scenario/tests.rs
+expression: summary
+---
+4295  fg=Rgb(215, 218, 224) bg=Rgb(20, 22, 27)
+ 284  fg=Rgb(120, 180, 255) bg=Rgb(20, 22, 27)
+  95  fg=Rgb(130, 136, 148) bg=Rgb(20, 22, 27)
+  54  fg=DarkGray bg=Rgb(20, 22, 27)
+  27  fg=Rgb(130, 220, 140) bg=Rgb(20, 22, 27)
+  20  fg=Rgb(192, 197, 206) bg=Rgb(20, 22, 27)
+  10  fg=Rgb(235, 195, 100) bg=Rgb(20, 22, 27)
+   5  fg=Rgb(180, 142, 173) bg=Rgb(20, 22, 27)
+   5  fg=Rgb(255, 120, 120) bg=Rgb(20, 22, 27)
+   4  fg=Rgb(143, 161, 179) bg=Rgb(20, 22, 27)
+   1  fg=Rgb(208, 135, 112) bg=Rgb(20, 22, 27)

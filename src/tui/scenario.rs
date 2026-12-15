@@ -315,6 +315,11 @@ impl Scenario {
         self.terminal.backend().buffer()[(x, y)].style()
     }
 
+    /// A compact dump of every distinct cell colour in the current frame.
+    pub(crate) fn style_summary(&self) -> String {
+        view::style_summary(self.terminal.backend().buffer())
+    }
+
     /// One screen row as text, trailing spaces included.
     pub(crate) fn row(&self, y: u16) -> String {
         let buffer = self.terminal.backend().buffer();

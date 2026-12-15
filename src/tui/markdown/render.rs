@@ -209,7 +209,7 @@ impl Renderer {
                 if let Some(destination) = self.link_destinations.pop()
                     && !destination.is_empty()
                 {
-                    self.styled_text(&format!(" ({destination})"), self.theme.accent());
+                    self.styled_text(&format!(" ({destination})"), self.theme.link());
                 }
             }
             _ => {}
@@ -225,7 +225,7 @@ impl Renderer {
 
     /// Append inline code with its own style.
     fn inline_code(&mut self, code: &str) {
-        self.styled_text(code, self.theme.warning());
+        self.styled_text(code, self.theme.inline_code());
     }
 
     /// Append styled text.
@@ -266,7 +266,7 @@ impl Renderer {
         self.end_line();
         self.blank_line();
         self.lines
-            .push(Line::styled("─".repeat(self.width), self.theme.muted()));
+            .push(Line::styled("─".repeat(self.width), self.theme.quote()));
         self.blank_line();
     }
 
@@ -276,7 +276,7 @@ impl Renderer {
             return;
         }
         for _ in 0..self.quote_depth {
-            self.spans.push(Span::styled("> ", self.theme.muted()));
+            self.spans.push(Span::styled("> ", self.theme.quote()));
         }
         if let Some(depth) = self.lists.len().checked_sub(1) {
             let indent = "  ".repeat(depth);
@@ -337,7 +337,7 @@ fn heading_style(level: HeadingLevel, theme: Theme) -> Style {
         HeadingLevel::H1 => theme.accent(),
         HeadingLevel::H2 => theme.success(),
         HeadingLevel::H3 => theme.warning(),
-        _ => theme.base(),
+        _ => theme.heading(),
     };
     style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
 }
