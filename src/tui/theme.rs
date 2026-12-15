@@ -87,9 +87,11 @@ const SOLARIZED_LIGHT: Palette = Palette {
     accent: Color::Rgb(38, 139, 210),
     error: Color::Rgb(220, 50, 47),
     warning: Color::Rgb(203, 75, 22),
-    success: Color::Rgb(133, 153, 0),
+    // Slightly darker than canonical #859900 and #b58900 so both reach 3:1
+    // against base3.
+    success: Color::Rgb(130, 150, 0),
     heading: Color::Rgb(88, 110, 117),
-    inline_code: Color::Rgb(181, 137, 0),
+    inline_code: Color::Rgb(177, 134, 0),
     link: Color::Rgb(38, 139, 210),
     quote: Color::Rgb(101, 123, 131),
 };
@@ -246,9 +248,7 @@ mod tests {
         } else {
             (second, first)
         };
-        // Report at one decimal place, as contrast checkers do.
-        let ratio = (lighter + 0.05) / (darker + 0.05);
-        (ratio * 10.0).round() / 10.0
+        (lighter + 0.05) / (darker + 0.05)
     }
 
     #[test]

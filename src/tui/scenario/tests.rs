@@ -984,4 +984,3 @@ async fn every_theme_colours_the_panes_markdown_and_code() {
         }
     }
 }
-
