@@ -959,7 +959,7 @@ and the "+ New chat" labels; check file names against `main` first.
 - **Footer** (`tui/view/footer.rs`). Build the hints from the table and the `KEYS` consts,
   never from string literals. Per state, in this order:
   - chat list, no chats: `Ctrl+F search · Ctrl+N new chat · Ctrl+P palette · F1 all keys`
-  - chat list: `Enter open · Ctrl+N new · r rename · p pin · c dup · d delete · x export ·
+  - chat list: `Enter open · r rename · p pin · c dup · d delete · x export · Ctrl+N new ·
     Ctrl+P palette · F1 all keys`
   - search box: as today, ending in `Ctrl+N new · Ctrl+P palette · F1 all keys`
   - prompt, no chat open: `Tab focus · Ctrl+N new chat · Ctrl+P palette · F1 all keys`
