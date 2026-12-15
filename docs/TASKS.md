@@ -921,7 +921,7 @@ sends real scroll events, so check that T32's wheel scrolling doesn't touch the 
 
 ## Key discoverability
 
-### [ ] T36. Show the essential keys: footer hints, empty states and a complete F1 help (F10.11–F10.13)
+### [x] T36. Show the essential keys: footer hints, empty states and a complete F1 help (F10.11–F10.13)
 On a fresh start with no chats there is no visible way to start one: the conversation pane
 says only "No chat open", the chat-list footer lists `Enter open · r rename · p pin · c dup ·
 d delete · x export · Ctrl+P palette · F1 help` but not Ctrl+N, and the prompt placeholder says
@@ -1105,3 +1105,4 @@ code, so recount before writing the PR's before/after numbers.
 - T33 — 2026-12-15 — PR #57 — Gruvbox Dark, Catppuccin Mocha and Solarized Light themes: palette per theme, Markdown and syntect colours, vendored theme files, unknown-theme status and help theme note.
 - T35 — 2026-12-15 — PR #58 — Aligned `providers` table with API labels, key-source statuses and missing-key hints; shared wording in `models`; key-source helper in config.
 - T37 — 2026-12-15 — PR #59 — Scroll arrows move through tall selected messages before stepping; PgUp/PgDn work from the prompt; Alt+Up/Down and Up in an empty prompt select messages; updated key labels and footer hints.
+- T36 — 2026-12-15 — PR #61 — Single keymap binding table and labels, footer hints from the table and `KEYS` consts, Ctrl+N empty states and shared status, complete F1 help with key-clash/mouse notes and Esc close, and missing T32 `+ New` labels with clicks.
