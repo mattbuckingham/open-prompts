@@ -1,8 +1,6 @@
 //! Selecting, editing and deleting stored messages.
 //!
-//! This module never rewrites a whole tail; regeneration and the user-message
-//! replacement live in `rewind`, which validates the request first. Every
-//! write happens on the UI loop, and this module must not perform HTTP.
+//! Regeneration and user-message replacement live in `rewind`. Every write happens on the UI loop; no HTTP.
 
 use ratatui::widgets::Block;
 
@@ -24,8 +22,6 @@ pub(super) enum ArrowMove {
     Stay,
 }
 
-/// Decide what an arrow does for a selected message spanning `span`.
-///
 /// `offset` is the first visible line and `visible_rows` is the pane height.
 /// An arrow scrolls through a tall message until its relevant edge is visible,
 /// then steps to the neighbouring message when there is one.
@@ -60,45 +56,36 @@ pub(super) fn arrow_move(
     }
 }
 
-/// A message loaded into the prompt for editing.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EditTarget {
-    /// The chat the message belongs to.
     pub(crate) chat_id: ChatId,
-    /// The message being edited.
     pub(crate) message_id: MessageId,
-    /// Its zero-based position, used to cut the history.
+    /// Zero-based position, used to cut the history.
     pub(crate) position: i64,
-    /// Whether this is a user message or a reply.
     pub(crate) role: Role,
 }
 
 impl App {
-    /// Select the older neighbouring message.
     pub(super) fn select_previous_message(&mut self) -> Vec<Effect> {
         self.move_message_selection(-1);
         Vec::new()
     }
 
-    /// Select the newer neighbouring message.
     pub(super) fn select_next_message(&mut self) -> Vec<Effect> {
         self.move_message_selection(1);
         Vec::new()
     }
 
-    /// Move up from the selected message, scrolling through it when it is tall.
     pub(super) fn step_previous_message(&mut self) -> Vec<Effect> {
         self.scroll_or_step_message(-1);
         Vec::new()
     }
 
-    /// Move down from the selected message, scrolling through it when it is tall.
     pub(super) fn step_next_message(&mut self) -> Vec<Effect> {
         self.scroll_or_step_message(1);
         Vec::new()
     }
 
-    /// Step the message selection by `delta`, starting at the nearest end.
     fn move_message_selection(&mut self, delta: isize) {
         if !self.ensure_messages() {
             return;
@@ -108,7 +95,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Plain arrows scroll through a tall selected message before stepping.
     fn scroll_or_step_message(&mut self, delta: isize) {
         if !self.ensure_messages() {
             return;
@@ -146,7 +132,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Whether the open chat has messages to select.
     fn ensure_messages(&mut self) -> bool {
         let Some(conversation) = &self.view.conversation else {
             self.set_status(super::no_chat_status());
@@ -159,7 +144,6 @@ impl App {
         true
     }
 
-    /// The selected message's display lines, once the view has drawn it.
     fn selected_span(&self) -> Option<MessageSpan> {
         let selected = self.view.selected_message?;
         self.view
@@ -170,7 +154,6 @@ impl App {
             .copied()
     }
 
-    /// Whether the selected message has a neighbour in the arrow's direction.
     fn selected_has_neighbor(&self, delta: isize) -> bool {
         let Some(conversation) = &self.view.conversation else {
             return false;
@@ -190,12 +173,9 @@ impl App {
         }
     }
 
-    /// Scroll the conversation so the selected message's header line is visible.
-    ///
-    /// The view reports each message's display lines and the pane height on
-    /// every draw; a selection made while the message is off-screen moves the
-    /// scroll window to it instead of leaving the marker hidden. Until the view
-    /// has drawn the open chat once, there is nothing to scroll against.
+    /// A selection made while the message is off-screen moves the scroll window
+    /// to it instead of leaving the marker hidden. Nothing to scroll against
+    /// until the view has drawn the open chat once.
     fn scroll_selected_into_view(&mut self) {
         let Some(span) = self.selected_span() else {
             return;
@@ -216,7 +196,6 @@ impl App {
         self.view.scroll_back = (max_back - desired) as u16;
     }
 
-    /// Load the selected message into the prompt for editing.
     pub(super) fn edit_selected_message(&mut self) -> Vec<Effect> {
         let Some(message) = self.view.selected_message().cloned() else {
             self.set_status("Select a message first".to_string());
@@ -268,7 +247,6 @@ impl App {
         Vec::new()
     }
 
-    /// Save the edited reply in place, without sending anything.
     pub(super) fn save_assistant_edit(&mut self) -> Vec<Effect> {
         let Some(target) = self.composer.edit else {
             return Vec::new();
@@ -294,7 +272,6 @@ impl App {
         Vec::new()
     }
 
-    /// Leave edit mode without changing the stored message.
     pub(super) fn cancel_edit(&mut self) -> Vec<Effect> {
         if self.composer.edit.take().is_some() {
             self.clear_edit_state();
@@ -303,13 +280,11 @@ impl App {
         Vec::new()
     }
 
-    /// Clear the prompt and the state that made it an edit.
     fn clear_edit_state(&mut self) {
         self.composer.reset(true);
         self.needs_redraw = true;
     }
 
-    /// Ask for confirmation before deleting the selected message.
     pub(super) fn delete_selected_message(&mut self) -> Vec<Effect> {
         let Some(message) = self.view.selected_message().cloned() else {
             self.set_status("Select a message first".to_string());
@@ -350,7 +325,6 @@ impl App {
         Vec::new()
     }
 
-    /// Copy the selected message's text.
     pub(super) fn copy_selected_message(&mut self) -> Vec<Effect> {
         let text = {
             let Some(message) = self.view.selected_message() else {
@@ -366,7 +340,6 @@ impl App {
         vec![Effect::CopyToClipboard { text }]
     }
 
-    /// Expand or collapse the selected reply's thinking text.
     pub(super) fn toggle_selected_thinking(&mut self) -> Vec<Effect> {
         let Some(message) = self.view.selected_message() else {
             self.set_status("Select a reply first".to_string());
@@ -389,7 +362,6 @@ impl App {
         Vec::new()
     }
 
-    /// Open the exchange log at the selected reply's exchange.
     pub(super) fn show_selected_exchange(&mut self) -> Vec<Effect> {
         let Some(message) = self.view.selected_message().cloned() else {
             self.set_status("Select a reply first".to_string());
@@ -432,7 +404,6 @@ impl App {
         Vec::new()
     }
 
-    /// Delete one confirmed message.
     pub(super) fn confirm_delete_message(&mut self, id: MessageId) -> Vec<Effect> {
         match self.store.delete_message(id) {
             Ok(true) => {
@@ -449,7 +420,7 @@ impl App {
         Vec::new()
     }
 
-    /// The stored history before `position`, which is what a rewind leaves.
+    /// History before `position`, which is what a rewind leaves.
     pub(super) fn messages_before(
         &self,
         chat_id: ChatId,

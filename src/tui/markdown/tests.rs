@@ -6,12 +6,10 @@ use crate::tui::theme::Theme;
 
 use super::*;
 
-/// Render with the dark theme, the default in these tests.
 fn render_dark(markdown: &str, width: u16) -> ratatui::text::Text<'static> {
     render(markdown, width, Theme::Dark)
 }
 
-/// Render and join each line's spans into its visible text.
 fn lines(markdown: &str) -> Vec<String> {
     render_dark(markdown, 80)
         .lines

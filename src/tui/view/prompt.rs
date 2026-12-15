@@ -7,7 +7,6 @@ use ratatui::widgets::Block;
 use super::super::app::{App, Focus};
 use super::focus_block;
 
-/// Draw the prompt text box, including its cursor.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(app.prompt(), area);
     if app.focus() != Focus::Prompt {

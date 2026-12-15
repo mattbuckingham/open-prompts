@@ -15,7 +15,6 @@ use crate::tui::effects::{self, Context, Effect, UiEvent};
 use super::super::App;
 use super::create_chat;
 
-/// A context and the receiving end of the events it reports.
 fn context() -> (Context, mpsc::UnboundedReceiver<UiEvent>) {
     let (sender, receiver) = mpsc::unbounded_channel();
     let context = Context {

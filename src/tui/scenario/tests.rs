@@ -126,7 +126,6 @@ async fn two_chats_stream_at_once_and_switching_keeps_them() {
         })
         .await;
 
-    // Prompt -> sidebar, select the other chat, open it, focus the prompt.
     scenario.keys("tab down enter tab");
     let second = open_chat_id(&scenario);
     assert_ne!(first, second);
@@ -166,7 +165,6 @@ async fn editing_a_user_message_confirms_the_deletion_count() {
     scenario.keys("enter");
     scenario.wait_idle().await;
 
-    // Prompt -> sidebar -> conversation, select the user message, edit it.
     scenario.keys("tab tab down e");
     scenario.type_text(" and a change");
     scenario.keys("enter");
@@ -235,7 +233,6 @@ async fn the_harness_reports_the_row_style_and_status_lines() {
     );
 }
 
-/// An open chat with a prompt and a reply, so an overlay has panes behind it.
 async fn conversation_scenario() -> Scenario {
     let mut scenario =
         Scenario::with_chats(&[("Overlay chat", "anthropic", "claude-opus-5-5")]).await;
@@ -410,7 +407,6 @@ async fn esc_stops_a_stream_before_it_focuses_the_prompt() {
     scenario.keys("enter");
     scenario.wait_until(|app| app.is_streaming(chat_id)).await;
 
-    // Prompt -> sidebar -> conversation, then Esc stops the stream in place.
     scenario.keys("tab tab");
     assert_eq!(scenario.app().focus(), Focus::Conversation);
     scenario.keys("esc");
@@ -516,7 +512,6 @@ async fn t_expands_and_collapses_the_selected_thinking() {
     scenario.keys("enter");
     scenario.wait_idle().await;
 
-    // Prompt -> sidebar -> conversation, then select the reply and expand it.
     scenario.keys("tab tab up t");
     let expanded = scenario.screen();
     assert!(
@@ -535,7 +530,6 @@ async fn t_expands_and_collapses_the_selected_thinking() {
     assert!(!collapsed.contains("Let me think."), "screen:\n{collapsed}");
 }
 
-/// Open a provider picker, type `target` and choose it.
 fn switch_target(scenario: &mut Scenario, target: &str) {
     scenario.keys("ctrl+o");
     scenario.type_text(target);
@@ -611,7 +605,6 @@ async fn a_model_only_switch_opens_no_dialog() {
     assert_eq!(chat.model, "claude-sonnet-5-5");
 }
 
-/// A chip that stands in for an imported image.
 fn chip(filename: &str) -> crate::tui::app::images::PendingImage {
     crate::tui::app::images::PendingImage {
         sha256: "0".repeat(64),
@@ -894,7 +887,6 @@ async fn the_wheel_scrolls_the_help_screen() {
     assert_eq!(scenario.app().help_scroll(), 0);
 }
 
-/// A Markdown list tall enough to fill more than one conversation pane.
 fn long_list(prefix: &str, count: usize, last: &str) -> String {
     let mut items = (0..count)
         .map(|index| format!("- {prefix} {index:03}"))
@@ -1117,7 +1109,6 @@ async fn up_scrolls_through_a_tall_middle_message_before_selecting_the_one_above
     insta::assert_snapshot!("up_through_tall_middle", screen);
 }
 
-/// A reply that shows every Markdown colour the theme colours.
 const THEME_MARKDOWN: &str = "# Title\n\n## Section\n\n#### Small\n\nUse `inline` and [link](https://example.com).\n\n> quoted\n\n```rust\nfn main() {\n    let value = 1;\n}\n```";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1158,7 +1149,6 @@ async fn every_theme_colours_the_panes_markdown_and_code() {
                 error,
             ],
         );
-        // Conversation -> Prompt -> Sidebar, pin the chat, back to Conversation.
         scenario.keys("tab tab p tab");
         scenario.keys("ctrl+up");
 

@@ -1,7 +1,6 @@
 //! Regenerating a reply and the confirmation that guards a history rewrite.
 //!
-//! The request is assembled from the history before the cut, so a blocked send
-//! leaves the stored messages untouched. This module must not perform HTTP.
+//! The request is assembled from the history before the cut, so a blocked send leaves history untouched. No HTTP.
 
 use crate::engine::{self, UserDraft};
 use crate::storage::{Chat, Role};
@@ -11,27 +10,18 @@ use super::super::effects::Effect;
 use super::super::screens::confirm::{Confirm, ConfirmKind, RewindAction};
 use super::{App, Screen};
 
-/// A rewind that has a checked request but is waiting for confirmation.
 pub(crate) struct PendingRewind {
-    /// Replace a user message, or regenerate from a reply.
     pub(crate) action: RewindAction,
-    /// The chat the rewind belongs to.
     pub(crate) chat: Chat,
-    /// The position of the message being replaced or regenerated from.
     pub(crate) position: i64,
-    /// The replacement user turn, when the action has one.
     pub(crate) draft: Option<UserDraft>,
-    /// The request assembled from the history before the cut.
-    ///
     /// `None` while the request preview is open; the preview supplies its
     /// possibly edited body when the user sends it.
     pub(crate) wire: Option<WireRequest>,
-    /// Whether the request came from the preview and should be logged as edited.
     pub(crate) edited: bool,
 }
 
 impl App {
-    /// Delete the selected reply and what follows, then request a new reply.
     pub(super) fn regenerate_selected_message(&mut self) -> Vec<Effect> {
         let Some(message) = self.view.selected_message().cloned() else {
             self.set_status("Select a reply first".to_string());
@@ -85,14 +75,12 @@ impl App {
         }
     }
 
-    /// Assemble the regenerated request from the history before `position`.
     fn wire_before(&self, chat: &Chat, position: i64) -> Result<WireRequest, String> {
         let messages = self.messages_before(chat.id, position)?;
         engine::assemble_request_from_messages(&self.config, chat, &messages, None)
             .map_err(|error| error.to_string())
     }
 
-    /// Open the confirmation for a checked rewind.
     pub(super) fn open_rewind_confirm(&mut self, pending: PendingRewind) -> Vec<Effect> {
         let later = match self.store.count_after(pending.chat.id, pending.position) {
             Ok(later) => later,
@@ -141,7 +129,6 @@ impl App {
         Vec::new()
     }
 
-    /// Perform a confirmed rewind and start its send.
     pub(super) fn confirm_rewind(&mut self, action: RewindAction) -> Vec<Effect> {
         let Some(pending) = self.composer.pending_rewind.take() else {
             self.set_status("That confirmation has expired".to_string());

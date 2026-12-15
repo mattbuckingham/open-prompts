@@ -5,7 +5,6 @@ use ratatui::backend::TestBackend;
 
 use super::*;
 
-/// A list row with an outcome and status.
 fn summary(id: ExchangeId, outcome: Option<Outcome>, status_code: Option<u16>) -> ExchangeSummary {
     ExchangeSummary {
         id,
@@ -19,7 +18,6 @@ fn summary(id: ExchangeId, outcome: Option<Outcome>, status_code: Option<u16>) -
     }
 }
 
-/// A stored exchange whose request is already masked.
 fn exchange() -> Exchange {
     Exchange {
         id: 7,
@@ -116,7 +114,6 @@ fn the_list_scrolls_to_keep_the_selection_visible() {
     assert!(!has_row(&back, 30), "screen:\n{back}");
 }
 
-/// Whether the list drew the exchange with `id` on a row of its own.
 fn has_row(screen: &str, id: usize) -> bool {
     screen
         .lines()

@@ -1,7 +1,5 @@
 //! Message reads: loading messages and their attached images.
-//!
-//! This module only reads; writes and renumbering live in `writes` and
-//! `positions`.
+//! Read-only; writes and renumbering live elsewhere.
 
 use std::collections::HashMap;
 
@@ -11,8 +9,6 @@ use super::{Message, MessageAttachment, MessageId, MessageStatus, Role};
 use crate::storage::{ChatId, Result, Store};
 
 impl Store {
-    /// Load one message with its images, or `None` when it does not exist.
-    ///
     /// A corrupt stored enum or JSON value returns an error rather than being
     /// skipped, so the caller does not silently lose a message.
     pub fn message(&self, id: MessageId) -> Result<Option<Message>> {
@@ -36,10 +32,8 @@ impl Store {
             None => Ok(None),
         }
     }
-    /// Load a chat's messages in position order, with their images.
-    ///
-    /// A corrupt stored enum or JSON value returns an error rather than being
-    /// skipped, so the caller does not silently lose a message.
+    /// In position order. A corrupt stored enum or JSON value returns an error rather
+    /// than being skipped, so the caller does not silently lose a message.
     pub fn messages(&self, chat_id: ChatId) -> Result<Vec<Message>> {
         let mut statement = self.conn.prepare(
             "SELECT id, chat_id, position, role, content, provider, model, native,
@@ -61,7 +55,7 @@ impl Store {
         Ok(messages)
     }
 
-    /// Attachments for one message, in ordinal order.
+    /// In ordinal order.
     fn attachments_for_message(&self, message_id: MessageId) -> Result<Vec<MessageAttachment>> {
         let mut statement = self.conn.prepare(
             "SELECT link.sha256, link.filename, link.ordinal, a.mime, a.ext,
@@ -79,7 +73,6 @@ impl Store {
         Ok(attachments)
     }
 
-    /// All attachments in a chat, grouped by message ID.
     fn attachments_for_chat(
         &self,
         chat_id: ChatId,
@@ -105,7 +98,6 @@ impl Store {
     }
 }
 
-/// The raw columns of a message row, before enum and JSON fields are parsed.
 struct RawMessage {
     id: MessageId,
     chat_id: ChatId,
@@ -124,7 +116,6 @@ struct RawMessage {
     created_at: i64,
 }
 
-/// Read one message row.
 fn raw_message(row: &Row<'_>) -> rusqlite::Result<RawMessage> {
     Ok(RawMessage {
         id: row.get(0)?,
@@ -146,7 +137,6 @@ fn raw_message(row: &Row<'_>) -> rusqlite::Result<RawMessage> {
 }
 
 impl RawMessage {
-    /// Parse enum and JSON columns into a [`Message`].
     fn into_message(self) -> Result<Message> {
         let native = match self.native {
             Some(text) => Some(serde_json::from_str(&text)?),
@@ -173,7 +163,7 @@ impl RawMessage {
     }
 }
 
-/// Read the attachment columns starting at `offset`.
+/// Reads columns starting at `offset`.
 fn attachment_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<MessageAttachment> {
     Ok(MessageAttachment {
         sha256: row.get(offset)?,

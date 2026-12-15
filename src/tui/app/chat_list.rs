@@ -1,7 +1,6 @@
 //! Chat-list state changes: loading, searching, opening and the list commands.
 //!
-//! Every method here runs on the UI loop and uses the app's one `Store`. This
-//! module must not render anything or perform HTTP.
+//! Runs on the UI loop with the app's one `Store`; must not render or perform HTTP.
 
 use crate::storage::ChatId;
 
@@ -26,7 +25,7 @@ pub(crate) fn visible_chat_rows_for(screen_height: u16, prompt_height: u16) -> u
 }
 
 impl App {
-    /// Reload the list from the store, keeping the selected chat selected.
+    /// Reload from the store, keeping the selected chat selected.
     pub(super) fn reload_chats(&mut self) {
         let selected_id = self.list.chats.get(self.list.selected).map(|chat| chat.id);
         let query = self.list.search.trim();
@@ -56,30 +55,25 @@ impl App {
         }
     }
 
-    /// The chats the sidebar can show now.
     pub(crate) fn visible_chat_rows(&self) -> usize {
         visible_chat_rows_for(self.screen_height, self.prompt_box_height())
     }
 
-    /// Keep the selection inside the visible window.
     pub(super) fn clamp_list_top(&mut self) {
         let visible = self.visible_chat_rows();
         self.list.clamp_top(visible);
     }
 
-    /// Move the sidebar selection by `delta` chats.
     pub(super) fn move_selection(&mut self, delta: isize) {
         self.list.move_selection(delta);
         self.clamp_list_top();
         self.needs_redraw = true;
     }
 
-    /// The selected chat's ID, if any.
     pub(super) fn selected_chat_id(&self) -> Option<ChatId> {
         self.list.selected_chat_id()
     }
 
-    /// Open the selected chat, or explain that there is nothing to open.
     pub(super) fn open_selected(&mut self) {
         match self.selected_chat_id() {
             Some(chat_id) => self.open_chat(chat_id),
@@ -87,7 +81,6 @@ impl App {
         }
     }
 
-    /// Load a chat and its messages into the conversation pane.
     pub(crate) fn open_chat(&mut self, chat_id: ChatId) {
         let chat = match self.store.chat(chat_id) {
             Ok(Some(chat)) => chat,
@@ -134,7 +127,6 @@ impl App {
         self.clamp_list_top();
     }
 
-    /// Open the rename dialog for the selected chat.
     pub(super) fn open_rename(&mut self) -> Vec<Effect> {
         let Some(chat) = self.list.chats.get(self.list.selected) else {
             self.status = Some("No chat selected".to_string());
@@ -148,7 +140,6 @@ impl App {
         Vec::new()
     }
 
-    /// Apply text submitted by a dialog.
     pub(super) fn apply_text(&mut self, purpose: TextPurpose, value: &str) {
         match purpose {
             TextPurpose::RenameChat => self.rename_selected(value),
@@ -156,7 +147,6 @@ impl App {
         }
     }
 
-    /// Rename the selected chat.
     fn rename_selected(&mut self, value: &str) {
         let title = value.trim();
         if title.is_empty() {
@@ -182,7 +172,6 @@ impl App {
         }
     }
 
-    /// Pin or unpin the selected chat.
     pub(super) fn toggle_pin(&mut self) -> Vec<Effect> {
         let Some(chat) = self.list.chats.get(self.list.selected) else {
             self.status = Some("No chat selected".to_string());
@@ -205,7 +194,6 @@ impl App {
         Vec::new()
     }
 
-    /// Ask whether the selected chat's copy keeps its history.
     pub(super) fn duplicate_selected(&mut self) -> Vec<Effect> {
         let Some(chat) = self.list.chats.get(self.list.selected) else {
             self.status = Some("No chat selected".to_string());
@@ -230,7 +218,6 @@ impl App {
         Vec::new()
     }
 
-    /// Copy a chat with or without its messages and open the copy.
     fn duplicate_chat(&mut self, chat_id: ChatId, copy_history: bool) {
         match self.store.duplicate_chat(chat_id, copy_history) {
             Ok(Some(copy)) => {
@@ -250,7 +237,6 @@ impl App {
         }
     }
 
-    /// Ask for confirmation before deleting the selected chat.
     pub(super) fn confirm_delete(&mut self) -> Vec<Effect> {
         let Some(chat) = self.list.chats.get(self.list.selected) else {
             self.status = Some("No chat selected".to_string());
@@ -282,7 +268,6 @@ impl App {
         Vec::new()
     }
 
-    /// Perform a confirmed action and return any effect it needs.
     pub(super) fn confirm_action(&mut self, kind: ConfirmKind) -> Vec<Effect> {
         match kind {
             ConfirmKind::DeleteChat(chat_id) => {
@@ -312,7 +297,6 @@ impl App {
         }
     }
 
-    /// Delete a chat and clear it from the conversation if it was open.
     fn delete_chat(&mut self, chat_id: ChatId) {
         match self.store.delete_chat(chat_id) {
             Ok(_) => {

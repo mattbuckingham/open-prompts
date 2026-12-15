@@ -1,7 +1,5 @@
 //! The read-only CLI reports: providers, models, chats, exports and the log.
-//!
-//! These commands read stored data or a provider's model list. They must not
-//! build chat requests, send prompts or print an unmasked credential.
+//! Must not build chat requests, send prompts or print an unmasked credential.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -19,14 +17,12 @@ use crate::paths::Paths;
 use crate::prompts;
 use crate::storage::{self, ChatId, ExchangeId, MessageId, Outcome, Store};
 
-/// Print each configured provider and whether it has what it needs.
 pub fn providers(config: &Config, paths: &Paths) -> anyhow::Result<()> {
     let env = |name: &str| std::env::var(name).ok();
     print!("{}", providers_table(config, &env, &paths.config_file()));
     Ok(())
 }
 
-/// The `providers` report as plain aligned text, with a key hint when needed.
 pub(super) fn providers_table(
     config: &Config,
     env: &dyn Fn(&str) -> Option<String>,
@@ -99,7 +95,6 @@ pub(super) fn providers_table(
     out
 }
 
-/// Ask provider list endpoints for models.
 pub async fn models(config: &Config, selected: Option<&str>) -> anyhow::Result<()> {
     let client = engine::new_client()?;
     if let Some(name) = selected {
@@ -126,21 +121,18 @@ pub async fn models(config: &Config, selected: Option<&str>) -> anyhow::Result<(
     }
 }
 
-/// List one provider's models.
 async fn print_models(provider: &ProviderConfig, client: &reqwest::Client) -> anyhow::Result<()> {
     let models = engine::list_models(client, provider).await?;
     print_ids(&models);
     Ok(())
 }
 
-/// Print model IDs, one per line.
 fn print_ids(models: &[String]) {
     for model in models {
         println!("{model}");
     }
 }
 
-/// The provider named on the command line.
 fn provider_named<'a>(config: &'a Config, name: &str) -> anyhow::Result<&'a ProviderConfig> {
     let provider = config
         .providers
@@ -183,7 +175,6 @@ pub(super) fn provider_status_text(
     }
 }
 
-/// The status text used outside the table, reading the process environment.
 pub(super) fn provider_status_now(provider: &ProviderConfig) -> String {
     provider_status_text(provider, &|name| std::env::var(name).ok())
 }
@@ -222,7 +213,6 @@ pub async fn chats(paths: &Paths, query: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Export a chat to a file or standard output.
 pub async fn export(paths: &Paths, args: ExportArgs) -> anyhow::Result<()> {
     let database = database_path(paths);
     let ExportArgs { id, json, file } = args;
@@ -236,7 +226,6 @@ pub async fn export(paths: &Paths, args: ExportArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Render one chat as Markdown or JSON.
 fn export_chat(database: &Path, id: ChatId, json: bool) -> anyhow::Result<String> {
     let store = Store::open(database)?;
     let chat = store
@@ -260,7 +249,6 @@ fn write_file(path: &Path, text: &str) -> anyhow::Result<()> {
     std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
 }
 
-/// Show an exchange detail or a list of exchanges.
 pub async fn log(paths: &Paths, args: LogArgs) -> anyhow::Result<()> {
     let database = database_path(paths);
     let LogArgs {
@@ -275,7 +263,6 @@ pub async fn log(paths: &Paths, args: LogArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Render the log request the command line asked for.
 fn show_log(
     database: &Path,
     chat_id: Option<ChatId>,
@@ -289,7 +276,6 @@ fn show_log(
     }
 }
 
-/// Render one exchange, with the stored masked request.
 fn exchange_detail(store: &Store, id: ExchangeId, raw: bool) -> anyhow::Result<String> {
     let exchange = store
         .exchange(id)?
@@ -322,7 +308,7 @@ fn exchange_detail(store: &Store, id: ExchangeId, raw: bool) -> anyhow::Result<S
     Ok(out)
 }
 
-/// Render a chat's exchanges, or every chat's exchanges when no chat is given.
+/// Every chat's exchanges when no chat is given.
 fn exchange_list(store: &Store, chat_id: Option<ChatId>) -> anyhow::Result<String> {
     let mut titles = HashMap::new();
     let mut summaries = Vec::new();
@@ -368,7 +354,7 @@ fn exchange_list(store: &Store, chat_id: Option<ChatId>) -> anyhow::Result<Strin
 /// [`capture_local_offset`] before building the runtime.
 static LOCAL_OFFSET: OnceLock<Option<UtcOffset>> = OnceLock::new();
 
-/// Read the local UTC offset before any runtime thread starts.
+/// Must run before any runtime thread starts.
 pub fn capture_local_offset() {
     LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().ok());
 }
@@ -427,7 +413,6 @@ fn outcome_name(outcome: Option<Outcome>) -> &'static str {
     }
 }
 
-/// The HTTP status in a short log column.
 fn status_name(status: Option<u16>) -> String {
     match status {
         Some(status) => status.to_string(),
@@ -443,7 +428,6 @@ fn pretty_json(text: &str) -> String {
     }
 }
 
-/// The database file inside the resolved data directory.
 fn database_path(paths: &Paths) -> std::path::PathBuf {
     paths.data_dir.join("chats.db")
 }

@@ -1,8 +1,5 @@
 //! Clap definitions and non-TUI subcommands.
-//!
-//! This module owns argument parsing and dispatch. It must not render the TUI,
-//! build provider JSON or perform HTTP directly; it calls into the same engine,
-//! storage and provider code the TUI uses.
+//! Must not render the TUI, build provider JSON or perform HTTP directly.
 
 use std::path::PathBuf;
 
@@ -127,9 +124,7 @@ pub(super) fn require_configured(provider: &ProviderConfig) -> anyhow::Result<()
     )
 }
 
-/// Write the starter configuration and prompts directory.
-///
-/// This runs before the configuration is loaded, so `init --force` can replace
+/// Runs before the configuration is loaded, so `init --force` can replace
 /// a file that would otherwise fail to parse.
 pub async fn init(paths: &Paths, force: bool) -> anyhow::Result<()> {
     let paths = paths.clone();
@@ -147,7 +142,6 @@ pub async fn init(paths: &Paths, force: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Run one non-TUI subcommand.
 pub async fn run(command: Command, config: &Config, paths: &Paths) -> anyhow::Result<()> {
     match command {
         Command::Init { .. } => {

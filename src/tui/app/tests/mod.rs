@@ -1,7 +1,4 @@
 //! Tests for `App`: shared helpers and input routing.
-//!
-//! The files beside this one cover one area each: the chat list, scrolling,
-//! sending, prompt files, params, the request preview and effects.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -27,9 +24,6 @@ mod send;
 mod startup;
 
 impl App {
-    /// An app over an in-memory store with one configured provider.
-    ///
-    /// Tests that need different data use [`App::test_app_with`].
     pub(crate) fn test_app() -> App {
         App::test_app_with(
             crate::test_support::test_config("anthropic"),
@@ -39,12 +33,10 @@ impl App {
         )
     }
 
-    /// An app with explicit state.
     pub(crate) fn test_app_with(config: Config, store: Store, data_dir: PathBuf) -> App {
         App::new(data_dir, config, store)
     }
 
-    /// An app showing `messages`, for rendering tests.
     pub(crate) fn with_conversation(messages: Vec<crate::storage::Message>) -> App {
         let mut app = App::test_app();
         app.view.conversation = Some(Conversation {
@@ -55,29 +47,24 @@ impl App {
         app
     }
 
-    /// The number of cached renderings.
     pub(crate) fn cached_entries(&self) -> usize {
         self.view.render_cache.borrow().len()
     }
 
-    /// Replace the chat list so a view test can control it.
     pub(crate) fn set_chats_for_test(&mut self, chats: Vec<crate::storage::ChatSummary>) {
         self.list.chats = chats;
         self.list.selected = 0;
         self.list.list_top = 0;
     }
 
-    /// The open modal screen, for tests that type into it.
     pub(crate) fn screen_mut_for_test(&mut self) -> Option<&mut Screen> {
         self.screen.as_mut()
     }
 
-    /// Select a message without going through the keyboard.
     pub(crate) fn select_message_for_test(&mut self, id: Option<crate::storage::MessageId>) {
         self.view.selected_message = id;
     }
 
-    /// Put an image chip in the composer without importing a file.
     pub(crate) fn add_pending_image_for_test(
         &mut self,
         image: crate::tui::app::images::PendingImage,
@@ -85,7 +72,6 @@ impl App {
         self.composer.pending_images.push(image);
     }
 
-    /// Store `contents` as user messages in `chat_id`, then open the chat.
     pub(crate) fn seed_messages_for_test(
         &mut self,
         chat_id: crate::storage::ChatId,
@@ -103,7 +89,6 @@ impl App {
         self.open_chat(chat_id);
     }
 
-    /// Store prepared messages in `chat_id`, then open the chat.
     pub(crate) fn seed_conversation_for_test(
         &mut self,
         chat_id: crate::storage::ChatId,
@@ -117,8 +102,6 @@ impl App {
         self.open_chat(chat_id);
     }
 
-    /// Point every provider of `provider_type` at `base_url`.
-    ///
     /// The scenario harness needs a stream that pauses mid-reply, which wiremock
     /// cannot make, so it serves that provider from its own socket.
     pub(crate) fn set_provider_base_url_for_test(
@@ -134,7 +117,6 @@ impl App {
     }
 }
 
-/// A chat with no stored rows, for render-only tests.
 fn test_chat() -> crate::storage::Chat {
     crate::storage::Chat {
         id: 1,
@@ -282,7 +264,6 @@ fn ctrl_b_hides_the_sidebar_and_skips_it_in_the_tab_cycle() {
 
     assert!(!app.sidebar_visible());
     assert_eq!(app.focus, Focus::Conversation);
-    // The hidden sidebar is not reachable with Tab.
     app.update(key(KeyCode::Tab));
     assert_eq!(app.focus, Focus::Prompt);
     app.update(key(KeyCode::Tab));

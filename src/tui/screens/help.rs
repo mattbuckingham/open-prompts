@@ -1,8 +1,6 @@
 //! The full help screen: every command, every key a pane or pop-up handles,
-//! and the mouse, clash and theme notes.
-//!
-//! The content is built from [`Action::all`], the keymap table and the
-//! modules' `KEYS` consts, so a key cannot be added without appearing here.
+//! and the mouse, clash and theme notes. Content is built from [`Action::all`],
+//! the keymap table and the `KEYS` consts, so a key cannot be missing here.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -20,7 +18,6 @@ use super::{
     text_input,
 };
 
-/// The sections in help order.
 const SECTIONS: [HelpSection; 6] = [
     HelpSection::General,
     HelpSection::Navigation,
@@ -30,7 +27,6 @@ const SECTIONS: [HelpSection; 6] = [
     HelpSection::Request,
 ];
 
-/// Sections for keys a pane or pop-up handles itself.
 const KEY_SECTIONS: &[(&str, &[(&str, &str)])] = &[
     ("Chat list", SIDEBAR_KEYS),
     ("Search box", SEARCH_KEYS),
@@ -47,10 +43,8 @@ const KEY_SECTIONS: &[(&str, &[(&str, &str)])] = &[
     ("Confirm dialogs", confirm::KEYS),
 ];
 
-/// Rows the mouse and theme notes keep at the bottom of the box.
 const NOTE_ROWS: u16 = 5;
 
-/// The mouse note under the command columns.
 const MOUSE_LINES: [&str; 3] = [
     " Click a pane to focus it; the wheel scrolls the pane or pop-up under it.",
     " Hold Shift (Option on macOS terminals) to select text with the terminal;",
@@ -111,7 +105,6 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> 
     max
 }
 
-/// The fixed mouse and theme notes at the bottom of the box.
 fn draw_notes(frame: &mut Frame, area: Rect, theme: Theme) {
     let mut lines = vec![Line::styled(
         "MOUSE",
@@ -168,7 +161,6 @@ fn split_sections(theme: Theme, width: u16) -> [Vec<Line<'static>>; 2] {
     columns
 }
 
-/// Add a heading and one line per command in `section`.
 fn append_section(lines: &mut Vec<Line<'static>>, section: HelpSection, theme: Theme, width: u16) {
     lines.push(Line::styled(
         section.heading().to_uppercase(),
@@ -183,7 +175,6 @@ fn append_section(lines: &mut Vec<Line<'static>>, section: HelpSection, theme: T
     }
 }
 
-/// Add a heading and one line per module-handled key.
 fn append_keys(
     lines: &mut Vec<Line<'static>>,
     heading: &str,
@@ -200,7 +191,6 @@ fn append_keys(
     }
 }
 
-/// Add the known key clashes, with key names taken from the keymap.
 fn append_clashes(lines: &mut Vec<Line<'static>>, theme: Theme, width: u16) {
     lines.push(Line::styled(
         "KEY CLASHES".to_string(),
@@ -221,7 +211,6 @@ fn append_clashes(lines: &mut Vec<Line<'static>>, theme: Theme, width: u16) {
     }
 }
 
-/// Append a key label and what it does, on one line when it fits or two.
 fn push_entry(lines: &mut Vec<Line<'static>>, label: &str, what: &str, theme: Theme, width: u16) {
     let line = format!(" {label}  {what}");
     if Span::raw(line.as_str()).width() <= usize::from(width) {
@@ -236,7 +225,6 @@ fn push_entry(lines: &mut Vec<Line<'static>>, label: &str, what: &str, theme: Th
     push_wrapped(lines, Line::raw(format!("   {what}")), width);
 }
 
-/// Append a styled line, wrapping it at `width` columns.
 fn push_wrapped(lines: &mut Vec<Line<'static>>, line: Line<'static>, width: u16) {
     lines.extend(wrap_text(Text::from(line), width.max(1)).lines);
 }
@@ -248,7 +236,6 @@ mod tests {
 
     use super::*;
 
-    /// Draw the help screen at one scroll offset and return its text.
     fn draw_at(scroll: u16, width: u16, height: u16) -> (String, u16) {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend)

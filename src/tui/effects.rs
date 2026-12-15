@@ -1,7 +1,5 @@
 //! Performs the effects returned by `App::update`.
-//!
-//! This is where background work is spawned: model lists, exports and later
-//! generation sends. It must not render or block the UI loop.
+//! Spawns background work; must not render or block the UI loop.
 
 use std::path::{Path, PathBuf};
 
@@ -14,17 +12,13 @@ use crate::storage::ChatId;
 use super::app::App;
 use super::app::export;
 
-/// A finished background job, delivered back to the UI loop.
+/// A finished background job reported to the UI loop.
 #[derive(Debug)]
 pub(crate) enum UiEvent {
-    /// One provider's live model list.
     Models {
-        /// The provider that was asked.
         provider: String,
-        /// Its models or its error.
         result: Result<Vec<String>, ModelListError>,
     },
-    /// A finished chat export.
     Exported {
         /// The two written paths, or the error to show.
         result: Result<(PathBuf, PathBuf), String>,
@@ -34,60 +28,41 @@ pub(crate) enum UiEvent {
 /// Work that must happen outside the `App::update` state change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Effect {
-    /// Leave the event loop after the current iteration.
     Quit,
-    /// Fetch one provider's live model list and report it back.
     ListModels {
-        /// The configured provider to ask.
         provider: String,
     },
     /// Write the chat to Markdown and JSON without blocking the UI.
     ExportChat {
-        /// The chat to export.
         chat_id: ChatId,
     },
-    /// Assemble and start sending the prompt.
     Send,
-    /// Copy text with OSC 52 through the terminal.
     CopyToClipboard {
-        /// The text to put on the clipboard.
         text: String,
     },
-    /// Show an image with the system viewer.
     OpenImage {
-        /// The stored attachment file to open.
         path: PathBuf,
     },
-    /// Suspend the terminal and edit the prompt in `$VISUAL`/`$EDITOR`.
     EditPrompt,
-    /// Suspend the terminal and edit this system prompt file in the editor.
     EditPromptFile {
-        /// The file the open chat points at.
         path: PathBuf,
     },
 }
 
-/// What effects need: a shared HTTP client and a way to report back.
 pub(crate) struct Context {
-    /// The one client every request uses.
     pub(crate) client: reqwest::Client,
-    /// Sends a finished background job to the UI loop.
     pub(crate) events: mpsc::UnboundedSender<UiEvent>,
-    /// Sends generation reports to the UI loop.
     pub(crate) generation_events: mpsc::UnboundedSender<AppEvent>,
 }
 
-/// Apply `effects` in order.
 pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
     for effect in effects {
         perform_one(effect, app, context);
     }
 }
 
-/// Apply `effects`, pushing the ones that need the terminal or the OS onto
-/// `recorded` instead of running them.
-///
-/// The scenario tests use this so they never start an editor or a viewer.
+/// Like [`perform`], but records effects that need the terminal or the OS.
+/// Scenario tests use this so they never start an editor or a viewer.
 #[cfg(test)]
 pub(crate) fn perform_recording(
     effects: Vec<Effect>,
@@ -105,7 +80,6 @@ pub(crate) fn perform_recording(
     }
 }
 
-/// Apply one effect.
 fn perform_one(effect: Effect, app: &mut App, context: &Context) {
     match effect {
         Effect::Quit => app.should_quit = true,
@@ -119,9 +93,7 @@ fn perform_one(effect: Effect, app: &mut App, context: &Context) {
     }
 }
 
-/// Prepare the request on the UI loop, then spawn the streaming task.
-///
-/// A send from the request preview was already prepared and checked; anything
+/// A send from the request preview is already prepared and checked; anything
 /// else is assembled here from the prompt.
 fn start_send(app: &mut App, context: &Context) {
     let prepared = match app.take_pending_send() {
@@ -145,7 +117,6 @@ fn start_send(app: &mut App, context: &Context) {
     }
 }
 
-/// Copy through OSC 52 and say so in the footer.
 fn copy_to_clipboard(app: &mut App, text: &str) {
     match super::clipboard::copy(text) {
         Ok(()) => app.set_status("Sent to the terminal clipboard (OSC 52)".to_string()),
@@ -153,7 +124,7 @@ fn copy_to_clipboard(app: &mut App, text: &str) {
     }
 }
 
-/// Hand an image to the system viewer without waiting for the viewer.
+/// Opens the viewer detached so a slow viewer does not block the UI.
 fn open_image(app: &mut App, path: &Path) {
     let name = path
         .file_name()
@@ -165,7 +136,6 @@ fn open_image(app: &mut App, path: &Path) {
     }
 }
 
-/// Run the external editor and replace the prompt with what it saved.
 fn edit_prompt(app: &mut App) {
     let text = app.prompt_text();
     match super::editor::edit(&text) {
@@ -176,7 +146,6 @@ fn edit_prompt(app: &mut App) {
     app.request_full_redraw();
 }
 
-/// Run the external editor on the chat's prompt file, then refresh its header.
 fn edit_prompt_file(app: &mut App, path: &Path) {
     let result = super::editor::edit_file(path);
     app.refresh_prompt_state();
@@ -207,7 +176,6 @@ fn start_export(app: &mut App, context: &Context, chat_id: ChatId) {
     });
 }
 
-/// Fetch one provider's models in the background.
 fn start_model_list(app: &App, context: &Context, provider: String) {
     let Some(config) = app.config().providers.get(&provider).cloned() else {
         return;

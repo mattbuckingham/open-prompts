@@ -1,13 +1,10 @@
 //! Width-aware wrapping for rendered `Text`.
-//!
-//! Widths are display columns, not characters: a CJK ideograph or an emoji
-//! takes two columns, and a combining mark takes none. A wide character that
-//! does not fit in the remaining space moves to the next line.
+//! Widths are display columns, not characters: a wide character that does not
+//! fit in the remaining space moves to the next line.
 
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 
-/// Wrap every line in `text` so no piece is wider than `width` columns.
 pub(crate) fn wrap_text(text: Text<'static>, width: u16) -> Text<'static> {
     let width = usize::from(width.max(1));
     let mut wrapped = Vec::new();
@@ -17,14 +14,11 @@ pub(crate) fn wrap_text(text: Text<'static>, width: u16) -> Text<'static> {
     Text::from(wrapped)
 }
 
-/// One character with the style it was drawn in.
 struct Piece {
     character: char,
     style: Style,
 }
 
-/// Split one styled line so no piece is wider than `width` columns.
-///
 /// A line breaks at its last space; a word longer than the whole line is split
 /// at the column count. The span styles come through unchanged.
 fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
@@ -58,7 +52,6 @@ fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     lines.into_iter().map(build_line).collect()
 }
 
-/// End the current line at its last space, or at its end when it has none.
 fn wrap_current(lines: &mut Vec<Vec<Piece>>, current: &mut Vec<Piece>, used: &mut usize) {
     let Some(space) = current.iter().rposition(|piece| piece.character == ' ') else {
         lines.push(std::mem::take(current));
@@ -84,7 +77,6 @@ fn wrap_current(lines: &mut Vec<Vec<Piece>>, current: &mut Vec<Piece>, used: &mu
         .sum();
 }
 
-/// Build a styled line, merging neighbouring characters with the same style.
 fn build_line(pieces: Vec<Piece>) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     for piece in pieces {
@@ -128,7 +120,6 @@ mod tests {
 
     #[test]
     fn wide_characters_count_as_two_columns() {
-        // Each ideograph is two columns wide.
         assert_eq!(lines("你好世界", 4), vec!["你好", "世界"]);
         assert_eq!(lines("你好世界", 5), vec!["你好", "世界"]);
         assert_eq!(lines("你好世界", 3), vec!["你", "好", "世", "界"]);

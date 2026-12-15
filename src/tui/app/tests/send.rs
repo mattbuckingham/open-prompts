@@ -29,10 +29,8 @@ pub(super) const TEXT_FIXTURE: &str =
 /// The beginning of an Anthropic text stream, ending with "Hello".
 const STREAM_HEAD: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\n";
 
-/// The rest of the same stream.
 const STREAM_TAIL: &str = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\", world\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":12}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 
-/// An app, its effect context and the receiving end of its generation reports.
 pub(super) struct Harness {
     pub(super) app: App,
     pub(super) context: Context,
@@ -64,7 +62,6 @@ fn key_with(code: KeyCode, modifiers: KeyModifiers) -> Event {
     Event::Key(KeyEvent::new(code, modifiers))
 }
 
-/// Send `text` through the prompt and start the generation effect.
 pub(super) fn send(harness: &mut Harness, text: &str) {
     for character in text.chars() {
         harness.app.update(key(KeyCode::Char(character)));
@@ -114,7 +111,6 @@ async fn wait_for_chat_text(harness: &mut Harness, chat_id: ChatId) {
     }
 }
 
-/// Open `chat_id` through the sidebar's Enter key.
 fn switch_to(harness: &mut Harness, chat_id: ChatId) {
     let index = match harness
         .app
@@ -133,7 +129,6 @@ fn switch_to(harness: &mut Harness, chat_id: ChatId) {
     assert_eq!(harness.app.conversation().map(|c| c.chat.id), Some(chat_id));
 }
 
-/// A configuration whose Anthropic provider points at `base_url`.
 pub(super) fn config_at(base_url: &str) -> crate::config::Config {
     let mut config = crate::test_support::test_config("anthropic");
     if let Some(provider) = config.providers.get_mut("anthropic") {
@@ -147,14 +142,12 @@ pub(super) fn config_at(base_url: &str) -> crate::config::Config {
     config
 }
 
-/// A configuration that opens the request preview before every send.
 fn config_with_preview(base_url: &str) -> crate::config::Config {
     let mut config = config_at(base_url);
     config.settings.preview_before_send = true;
     config
 }
 
-/// The open preview's body text.
 fn preview_body(app: &App) -> String {
     match app.screen() {
         Some(Screen::Preview(preview)) => preview.body_text(),
@@ -162,7 +155,6 @@ fn preview_body(app: &App) -> String {
     }
 }
 
-/// Replace the open preview's body text.
 fn replace_preview_body(app: &mut App, text: &str) {
     match app.screen_mut_for_test() {
         Some(Screen::Preview(preview)) => preview.replace_body_text(text),
@@ -170,8 +162,6 @@ fn replace_preview_body(app: &mut App, text: &str) {
     }
 }
 
-/// An HTTP server that sends `head`, pauses, then sends `tail` on each
-/// connection, up to `connections` times.
 fn slow_sse_server(
     connections: usize,
     head: &'static str,
@@ -197,7 +187,6 @@ fn slow_sse_server(
     format!("http://{address}")
 }
 
-/// Write one slow SSE response on `stream`.
 fn serve_slow_stream(
     mut stream: std::net::TcpStream,
     head: &'static str,
@@ -230,7 +219,6 @@ fn serve_slow_stream(
     let _ = stream.flush();
 }
 
-/// Render the whole app and return the terminal's text view.
 fn screen(app: &App, width: u16, height: u16) -> String {
     let backend = TestBackend::new(width, height);
     let mut terminal = match Terminal::new(backend) {
@@ -243,7 +231,6 @@ fn screen(app: &App, width: u16, height: u16) -> String {
     terminal.backend().to_string()
 }
 
-/// Assert the send logged one masked exchange with a 200 outcome.
 fn assert_exchange_recorded(app: &App, chat_id: ChatId) {
     let exchanges = match app.store.list_exchanges(chat_id) {
         Ok(exchanges) => exchanges,
@@ -897,7 +884,6 @@ async fn ctrl_y_copies_a_curl_command_without_the_key() {
     assert!(matches!(harness.app.screen(), Some(Screen::Preview(_))));
 }
 
-/// A fixture image from `tests/fixtures/images`.
 fn image_fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -906,7 +892,6 @@ fn image_fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Attach `path` through the real Ctrl+A dialog.
 fn attach_image(harness: &mut Harness, path: &Path) {
     let effects = harness
         .app
@@ -917,7 +902,6 @@ fn attach_image(harness: &mut Harness, path: &Path) {
     assert_eq!(harness.app.pending_images().len(), 1);
 }
 
-/// The base64 payload the provider should receive for `path`.
 fn expected_image_data(path: &Path) -> String {
     use base64::Engine as _;
 

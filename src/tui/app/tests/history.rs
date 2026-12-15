@@ -63,7 +63,6 @@ fn confirm_message(app: &App) -> String {
     }
 }
 
-/// A store with one chat and the four usual turns.
 fn history_store() -> (Store, ChatId, [MessageId; 4]) {
     let mut store = Store::open_in_memory()
         .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));

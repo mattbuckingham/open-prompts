@@ -1,17 +1,12 @@
 //! Message writes: appending, editing, attachments and history copying.
-//!
-//! Every write keeps positions contiguous. This module must not read provider
-//! JSON or render anything.
+//! Every write keeps positions contiguous; never reads provider JSON or renders.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Attachment, MessageId, NewMessage};
 use crate::storage::{ChatId, Result, StorageError, Store, now_millis};
 
-/// Insert one message at the end of its chat, updating the chat's timestamp.
-///
-/// The caller owns the transaction so a message and its exchange can be written
-/// together.
+/// The caller owns the transaction so a message and its exchange can be written together.
 pub(crate) fn insert_message(
     conn: &Connection,
     chat_id: ChatId,
@@ -58,7 +53,6 @@ pub(crate) fn insert_message(
 }
 
 impl Store {
-    /// Refuse a write to a chat that does not exist.
     fn ensure_chat_exists(&self, chat_id: ChatId) -> Result<()> {
         let exists: Option<i64> = self
             .conn
@@ -72,12 +66,10 @@ impl Store {
         }
     }
 
-    /// Append a message and link its images in one transaction.
-    ///
-    /// The chat is also marked as updated so it moves to the top of the list.
-    /// The attachment files must already be in the store. A missing file is
-    /// reported before anything is written, so a failed link never leaves a
-    /// message without the images it was meant to carry.
+    /// Marks the chat updated so it moves to the top of the list. The attachment files
+    /// must already be in the store. A missing file is reported before anything is
+    /// written, so a failed link never leaves a message without the images it was meant
+    /// to carry.
     pub fn append_message(
         &mut self,
         chat_id: ChatId,
@@ -94,10 +86,8 @@ impl Store {
         Ok(id)
     }
 
-    /// Refuse attachments whose stored file is missing.
-    ///
-    /// Shared by the append and rewind paths so both check the same things
-    /// before opening a write transaction.
+    /// Shared by the append and rewind paths so both check the same things before opening
+    /// a write transaction.
     pub(super) fn ensure_attachment_files(
         &self,
         attachments: &[(Attachment, String)],
@@ -115,10 +105,8 @@ impl Store {
         Ok(())
     }
 
-    /// Replace an assistant message's text and mark it edited.
-    ///
-    /// The native content is cleared so the edited text is sent from now on
-    /// (F8.3). Returns `false` for a missing message or a user message.
+    /// Clears native content so the edited text is sent from now on (F8.3). Returns `false`
+    /// for a missing message or a user message.
     pub fn edit_assistant(&mut self, id: MessageId, text: &str) -> Result<bool> {
         let tx = self.conn.transaction()?;
         let changed = tx.execute(
@@ -137,12 +125,11 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Insert or update the metadata row for an attachment.
     pub fn record_attachment(&mut self, attachment: &Attachment) -> Result<()> {
         record_attachment_row(&self.conn, attachment)
     }
 
-    /// The extension recorded for an attachment, or a typed error when it is unknown.
+    /// Returns a typed error when the attachment is unknown.
     fn attachment_ext(&self, sha256: &str) -> Result<String> {
         let ext: Option<String> = self
             .conn
@@ -160,16 +147,13 @@ impl Store {
         }
     }
 
-    /// Attach an already recorded image to a message at `ordinal`.
+    /// The metadata row and, for a file-backed store, the attachment file must already
+    /// exist. Returns a typed error for an unknown message, unknown attachment, missing
+    /// file or an ordinal already used by that message. An in-memory store has no
+    /// attachment directory, so it skips the file-existence check.
     ///
-    /// The metadata row and, for a file-backed store, the attachment file must
-    /// already exist. Returns a typed error for an unknown message, unknown
-    /// attachment, missing file or an ordinal already used by that message.
-    /// An in-memory store has no attachment directory, so it skips the
-    /// file-existence check; only file-backed stores enforce it.
-    ///
-    /// The check is one `stat` on top of SQLite work. Callers must run this on
-    /// the store's thread, not inside an async task.
+    /// The check is one `stat` on top of SQLite work. Callers must run this on the store's
+    /// thread, not inside an async task.
     pub fn link_attachment(
         &mut self,
         message_id: MessageId,
@@ -222,7 +206,6 @@ impl Store {
     }
 }
 
-/// Insert each attachment row and link it to `message_id` at its ordinal.
 pub(super) fn link_attachments(
     conn: &Connection,
     message_id: MessageId,
@@ -243,7 +226,6 @@ pub(super) fn link_attachments(
     Ok(())
 }
 
-/// Insert or update one attachment's metadata row.
 pub(super) fn record_attachment_row(conn: &Connection, attachment: &Attachment) -> Result<()> {
     conn.execute(
         "INSERT INTO attachments (sha256, mime, ext, bytes, width, height)
@@ -266,8 +248,6 @@ pub(super) fn record_attachment_row(conn: &Connection, attachment: &Attachment) 
     Ok(())
 }
 
-/// Copy every message and attachment link from `from` into `to`.
-///
 /// The caller owns the transaction and must have inserted the destination chat.
 pub(crate) fn copy_history(tx: &rusqlite::Transaction<'_>, from: ChatId, to: ChatId) -> Result<()> {
     let (count, maximum): (i64, Option<i64>) = tx.query_row(

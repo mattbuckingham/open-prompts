@@ -1,7 +1,6 @@
 //! Opening the exchange log and loading one exchange's detail.
 //!
-//! The rows are read on the UI loop, which owns the store; the screen only
-//! holds them. This module must not render or perform HTTP.
+//! Rows are read on the UI loop; the screen only holds them. No rendering or HTTP.
 
 use crate::storage::ExchangeId;
 
@@ -30,7 +29,6 @@ impl App {
         Vec::new()
     }
 
-    /// Load one exchange into the open log screen.
     pub(super) fn show_exchange(&mut self, id: ExchangeId) {
         let exchange = match self.store.exchange(id) {
             Ok(Some(exchange)) => exchange,
@@ -61,7 +59,6 @@ mod tests {
     use super::super::{Conversation, PromptState, Screen};
     use super::*;
 
-    /// An app over a store holding one chat and two running exchanges.
     fn app_with_exchanges() -> App {
         let mut store = Store::open_in_memory()
             .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));

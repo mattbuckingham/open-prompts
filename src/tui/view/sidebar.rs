@@ -14,7 +14,6 @@ use super::super::keymap;
 use super::super::theme::Theme;
 use super::focus_block;
 
-/// Draw the search box and the chats that fit at the current height.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = app.theme();
     let block = Block::bordered()
@@ -46,7 +45,6 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     draw_list(frame, list_area(inner), app, theme);
 }
 
-/// The one-row search line at the top of the sidebar.
 fn search_area(inner: Rect) -> Rect {
     Rect {
         width: inner.width,
@@ -55,7 +53,6 @@ fn search_area(inner: Rect) -> Rect {
     }
 }
 
-/// Everything under the search line.
 fn list_area(inner: Rect) -> Rect {
     Rect {
         y: inner.y + 1,
@@ -64,7 +61,6 @@ fn list_area(inner: Rect) -> Rect {
     }
 }
 
-/// The search box: its text, or a placeholder while it is empty.
 fn search_line(app: &App, theme: Theme) -> Paragraph<'static> {
     let search = if app.search().is_empty() {
         Span::styled("search…", theme.muted())
@@ -74,7 +70,6 @@ fn search_line(app: &App, theme: Theme) -> Paragraph<'static> {
     Paragraph::new(Line::from(vec![Span::styled("> ", theme.accent()), search])).style(theme.base())
 }
 
-/// Draw the chat rows, or the message that explains an empty list.
 fn draw_list(frame: &mut Frame, area: Rect, app: &App, theme: Theme) {
     if app.chats().is_empty() {
         if app.search().is_empty() {
@@ -110,7 +105,6 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &App, theme: Theme) {
     );
 }
 
-/// One two-line row: the title with pin and live marks, then the model.
 fn chat_item(chat: &ChatSummary, streaming: bool, theme: Theme) -> ListItem<'static> {
     let pin = if chat.pinned { "*" } else { " " };
     let live = if streaming { "~" } else { " " };

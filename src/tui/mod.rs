@@ -1,7 +1,6 @@
 //! Terminal setup, restore, panic hook and the main event loop.
-//!
-//! This module owns the terminal and drives `App::update` and `view::draw`. It
-//! must not build requests or touch SQLite outside the event loop.
+//! Owns the terminal and drives `App::update` and `view::draw`; must not build
+//! requests or touch SQLite outside the event loop.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Stdout, Write};
@@ -47,43 +46,28 @@ pub(crate) mod view;
 
 use app::App;
 
-/// The terminal type the event loop draws to.
 type TuiTerminal = Terminal<CrosstermBackend<Stdout>>;
 
-/// How often a pending redraw may happen, in milliseconds.
-///
 /// Stream deltas and key presses only set `App::needs_redraw`; this tick draws
 /// them in one frame instead of one frame per event.
 const REDRAW_INTERVAL: Duration = Duration::from_millis(16);
 
-/// Whether this process has raw mode enabled.
 static RAW_MODE: AtomicBool = AtomicBool::new(false);
-/// Whether this process entered the alternate screen.
 static ALTERNATE_SCREEN: AtomicBool = AtomicBool::new(false);
-/// Whether this process enabled bracketed paste.
 static BRACKETED_PASTE: AtomicBool = AtomicBool::new(false);
-/// Whether this process captures the mouse.
 static MOUSE_CAPTURE: AtomicBool = AtomicBool::new(false);
-/// Whether the loaded settings ask for mouse capture.
-///
-/// The flag outlives a temporary restore (the external editor), so
-/// `enable_terminal_modes` can turn capture back on without the config.
+/// Whether loaded settings ask for mouse capture; outlives a temporary restore
+/// (the external editor) so modes can be re-enabled without the config.
 static MOUSE_WANTED: AtomicBool = AtomicBool::new(true);
 /// Whether this process pushed the kitty keyboard flags and must pop them.
-///
-/// The panic hook reads this flag too, so a panic restores only what was
-/// actually enabled. Sending a pop for flags another program set would corrupt
-/// the terminal after exit.
+/// The panic hook reads this too, so a panic restores only what was enabled;
+/// popping flags another program set would corrupt the terminal after exit.
 static KEYBOARD_FLAGS_PUSHED: AtomicBool = AtomicBool::new(false);
 
-/// Guards the one panic-hook installation per process.
 static PANIC_HOOK: Once = Once::new();
 
-/// Whether the terminal supports the kitty keyboard protocol.
 static KEYBOARD_ENHANCEMENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-/// Run the terminal UI until the user quits.
-///
 /// Returns an error if the process is not attached to a terminal, if the
 /// database cannot be opened, or if the terminal cannot be set up, drawn to, or
 /// restored. The terminal is restored on every exit path, including panics.
@@ -136,7 +120,6 @@ pub(crate) async fn run(
     }
 }
 
-/// Refuse to start when stdin or stdout is not a terminal.
 fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io::Result<()> {
     if stdin_is_terminal && stdout_is_terminal {
         return Ok(());
@@ -147,8 +130,6 @@ fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io:
     ))
 }
 
-/// Build the app and draw the first frame.
-///
 /// The draw happens before the keyboard probe, the shared HTTP client and the
 /// event stream: the probe can wait up to two seconds for a terminal that never
 /// answers, and none of the other work is needed to show the first frame.
@@ -165,7 +146,6 @@ fn new_app(
     Ok(app)
 }
 
-/// Wait for the terminal to answer the keyboard probe, then start the stream.
 async fn terminal_events() -> io::Result<EventStream> {
     tokio::task::spawn_blocking(enable_keyboard_enhancement)
         .await
@@ -173,8 +153,6 @@ async fn terminal_events() -> io::Result<EventStream> {
     Ok(EventStream::new())
 }
 
-/// Wait for terminal events, apply them to `App`, and draw pending frames.
-///
 /// Returns the elapsed time when `bench_startup` stops the loop after the first
 /// frame, and `None` when the user quits.
 async fn event_loop(
@@ -192,7 +170,7 @@ async fn event_loop(
     let mut events = terminal_events().await?;
 
     // Background jobs report through this channel; one shared client serves
-    // model lists and, later, generation tasks.
+    // model lists and generation.
     let client = engine::new_client().map_err(io::Error::other)?;
     let (ui_sender, mut ui_events) = tokio::sync::mpsc::unbounded_channel();
     let (generation_sender, mut generation_events) = tokio::sync::mpsc::unbounded_channel();
@@ -246,7 +224,7 @@ async fn event_loop(
     Ok(None)
 }
 
-/// Apply one terminal event. Returns false when the event stream ended.
+/// Returns false when the event stream ended.
 fn apply_event(
     app: &mut App,
     event: Option<io::Result<Event>>,
@@ -263,8 +241,6 @@ fn apply_event(
     }
 }
 
-/// Draw the pending frame, if any.
-///
 /// The flag is cleared before drawing so an event that arrives during the draw
 /// marks the frame dirty again instead of being lost. A draw failure restores
 /// the flag so the next tick retries.
@@ -299,7 +275,6 @@ fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result
     Ok(())
 }
 
-/// Enter raw mode and the alternate screen, then enable the extra input modes.
 fn setup_terminal() -> io::Result<TuiTerminal> {
     if let Err(error) = enable_terminal_modes() {
         restore_terminal();
@@ -319,9 +294,6 @@ fn setup_terminal() -> io::Result<TuiTerminal> {
     }
 }
 
-/// Enter raw mode, the alternate screen, bracketed paste and, when the setting
-/// asks for it, mouse capture.
-///
 /// Each mode gets its own flag only after it is enabled, so a failure part-way
 /// through leaves the restore path with an accurate list of what to undo. The
 /// kitty keyboard protocol is enabled separately, after the first frame.
@@ -367,8 +339,6 @@ fn enable_keyboard_enhancement() -> io::Result<()> {
     Ok(())
 }
 
-/// Undo every terminal change made by [`enable_terminal_modes`].
-///
 /// Only modes recorded as enabled are undone, so this is safe to call from both
 /// the normal exit path and the panic hook.
 fn restore_terminal() {
@@ -376,12 +346,10 @@ fn restore_terminal() {
     restore_modes(&mut writer);
 }
 
-/// Where restore sequences are written.
 enum RestoreWriter {
-    /// The controlling terminal, independent of stdout and stderr redirection.
+    /// Independent of stdout and stderr redirection.
     Terminal(File),
-    /// Fallback when the controlling terminal cannot be opened. `run` has
-    /// already checked that stdout is a terminal.
+    /// `run` has already checked that stdout is a terminal.
     Stdout(Stdout),
 }
 
@@ -401,12 +369,10 @@ impl Write for RestoreWriter {
     }
 }
 
-/// The path of the controlling terminal on this platform.
 fn terminal_device_path() -> &'static str {
     if cfg!(windows) { "CONOUT$" } else { "/dev/tty" }
 }
 
-/// Open `path` for restore writes, falling back to stdout.
 fn restore_writer(path: &Path) -> RestoreWriter {
     match OpenOptions::new().write(true).open(path) {
         Ok(file) => RestoreWriter::Terminal(file),
@@ -414,8 +380,6 @@ fn restore_writer(path: &Path) -> RestoreWriter {
     }
 }
 
-/// Write the pending restore commands to `writer`.
-///
 /// The separate writer keeps the panic path from waiting on the stdout lock
 /// held by a draw, and keeps cleanup working when stderr is redirected.
 fn restore_modes<W: Write>(writer: &mut W) {
@@ -439,9 +403,8 @@ fn restore_modes<W: Write>(writer: &mut W) {
     let _ = writer.flush();
 }
 
-/// Restore the terminal before the previous panic hook prints the message.
-///
-/// Installed once per process, even if `run` is called again.
+/// Runs before the previous panic hook prints, so the message lands on the
+/// normal screen. Installed once per process, even if `run` is called again.
 fn install_panic_hook() {
     PANIC_HOOK.call_once(|| {
         let previous = panic::take_hook();
@@ -585,12 +548,10 @@ mod tests {
         assert!(terminal.backend().to_string().contains("Help"));
     }
 
-    /// A backend whose draw step always fails, to cover the propagation path.
     struct FailingBackend {
         inner: TestBackend,
     }
 
-    /// Turn a `TestBackend` result that can never fail into its value.
     fn infallible<T>(result: Result<T, Infallible>) -> T {
         match result {
             Ok(value) => value,

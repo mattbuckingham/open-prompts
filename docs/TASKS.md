@@ -1057,7 +1057,7 @@ list for why they wait).
   the comment line counts (`//!`, `///`, `//`) in the files it covers, before and after.
   As a rough guide, expect the `///` lines in those files to fall by more than half.
 
-### [ ] T34b. Cut comments that restate the code in the TUI, CLI and wire (comments only)
+### [x] T34b. Cut comments that restate the code in the TUI, CLI and wire (comments only)
 T34a's steps and checks, for `tui/`, `cli/`, `wire.rs`, `storage/messages/` and
 `config/sample.rs` (comments in the Rust source only; the commented lines of the starter
 config the user sees stay). Start from the latest `main`: by then T26 and T28–T33 have moved
@@ -1107,3 +1107,4 @@ code, so recount before writing the PR's before/after numbers.
 - T37 — 2026-12-15 — PR #59 — Scroll arrows move through tall selected messages before stepping; PgUp/PgDn work from the prompt; Alt+Up/Down and Up in an empty prompt select messages; updated key labels and footer hints.
 - T34a — 2026-12-15 — PR #60 — Cut restating comments and trimmed module docs outside the TUI (comment lines 1336 → 559); no code or snapshot changes.
 - T36 — 2026-12-15 — PR #61 — Single keymap binding table and labels, footer hints from the table and `KEYS` consts, Ctrl+N empty states and shared status, complete F1 help with key-clash/mouse notes and Esc close, and missing T32 `+ New` labels with clicks.
+- T34b — 2026-12-15 — PR #62 — Cut restating comments and trimmed module docs in the TUI, CLI, wire, message storage and sample config (comment lines 1983 → 886); no code or snapshot changes.

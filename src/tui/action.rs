@@ -1,115 +1,65 @@
 //! Every user command, used by both the keymap and the command palette.
 //!
-//! This module is the command catalogue: [`Action::all`] lists every command,
-//! and [`Action::title`] and [`Action::section`] describe it for the palette and
-//! the help screen; key labels come from the keymap. Adding a variant requires
-//! adding it here, so every command stays reachable.
+//! Adding a variant requires adding it to [`Action::all`], so every command
+//! stays reachable.
 
 /// A user command, independent of the key or screen that produced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
-    /// Quit the app.
     Quit,
-    /// Show or hide the full help screen.
     ToggleHelp,
-    /// Open the command palette.
     ShowPalette,
-    /// Hide or show the chat-list sidebar.
     ToggleSidebar,
-    /// Show replies as stored text instead of rendered Markdown.
     ToggleRawView,
-    /// Move focus to the next pane.
     FocusNext,
-    /// Scroll the conversation up by one page.
     ScrollPageUp,
-    /// Scroll the conversation down by one page.
     ScrollPageDown,
-    /// Scroll to the oldest message.
     ScrollTop,
-    /// Scroll to the newest message and follow new content.
     ScrollBottom,
-    /// Focus the sidebar's search box so typing filters the list.
     FocusSearch,
-    /// Select the previous (older) message in the conversation.
     SelectPreviousMessage,
-    /// Select the next (newer) message in the conversation.
     SelectNextMessage,
-    /// Move up from the selected message, scrolling through it when it is tall.
     StepPreviousMessage,
-    /// Move down from the selected message, scrolling through it when it is tall.
     StepNextMessage,
-    /// Edit the selected message in the prompt.
     EditMessage,
-    /// Regenerate from the selected assistant message.
     RegenerateMessage,
-    /// Delete the selected message.
     DeleteMessage,
-    /// Copy the selected message's text.
     CopyMessage,
-    /// Expand or collapse the selected reply's thinking text.
     ToggleThinking,
-    /// Open the selected message's image, or the highlighted chip, in the
-    /// system viewer.
     OpenImage,
-    /// Open the exchange that produced the selected reply.
     ShowMessageExchange,
-    /// Show the open chat's raw request/response log.
     ShowExchangeLog,
-    /// Create a chat with a target chosen in the picker.
     NewChat,
-    /// Change the open chat's target.
     ChangeTarget,
-    /// Rename the selected chat.
     RenameChat,
-    /// Pin or unpin the selected chat.
     TogglePin,
-    /// Copy the selected chat's settings, optionally with its history.
     DuplicateChat,
-    /// Delete the selected chat after a confirmation.
     DeleteChat,
-    /// Write the selected chat to Markdown and JSON.
     ExportChat,
-    /// Send the prompt to the open chat.
     Send,
-    /// Open the path dialog for attaching an image.
     AttachImage,
-    /// Insert a newline in the prompt instead of sending.
     InsertNewline,
-    /// Stop the open chat's running reply.
     StopSend,
-    /// Edit the prompt in the external editor.
     EditPrompt,
-    /// Show the assembled request for the current prompt without sending it.
     PreviewRequest,
-    /// Edit the open chat's params and extra headers as JSON.
     EditParams,
-    /// Edit the open chat's system prompt file in the external editor.
     EditPromptFile,
-    /// Point the open chat at another existing system prompt file.
     ChoosePromptFile,
-    /// Stop using a system prompt file for the open chat.
     ClearPromptFile,
 }
 
 /// A group of commands on the help screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HelpSection {
-    /// Commands available everywhere.
     General,
-    /// Moving around the conversation.
     Navigation,
-    /// Commands that act on a selected message.
     Conversation,
-    /// Chat-list commands.
     ChatList,
-    /// Writing and sending the prompt.
     Prompt,
-    /// Per-chat request settings.
     Request,
 }
 
 impl HelpSection {
-    /// The heading shown above the section.
     pub(crate) fn heading(self) -> &'static str {
         match self {
             HelpSection::General => "General",
@@ -122,10 +72,6 @@ impl HelpSection {
     }
 }
 
-/// Every command, in the order the palette lists them.
-///
-/// This is the one list: adding a variant means adding it here, with its title,
-/// keys and section.
 const ALL: &[Action] = &[
     Action::Quit,
     Action::ToggleHelp,
@@ -170,12 +116,10 @@ const ALL: &[Action] = &[
 ];
 
 impl Action {
-    /// Every command, in the order the palette lists them.
     pub(crate) fn all() -> &'static [Action] {
         ALL
     }
 
-    /// A short name for the palette and help screen.
     pub(crate) fn title(self) -> &'static str {
         match self {
             Action::Quit => "Quit",
@@ -221,7 +165,6 @@ impl Action {
         }
     }
 
-    /// The help section this command belongs to.
     pub(crate) fn section(self) -> HelpSection {
         match self {
             Action::Quit

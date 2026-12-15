@@ -13,7 +13,6 @@ use super::super::screens::model_picker::{PickerPurpose, push_unique};
 use super::{App, Focus, Screen};
 
 impl App {
-    /// Use the target chosen in the picker.
     pub(super) fn choose_target(&mut self, purpose: PickerPurpose, target: &str) {
         match purpose {
             PickerPurpose::NewChat => self.create_chat(target),
@@ -21,7 +20,6 @@ impl App {
         }
     }
 
-    /// Create a chat, its prompt file and open it.
     fn create_chat(&mut self, target: &str) {
         let Ok(target) = Target::parse(target) else {
             self.status = Some("Invalid target".to_string());
@@ -60,7 +58,6 @@ impl App {
         self.status = Some(warning.unwrap_or_else(|| format!("New chat · {target}")));
     }
 
-    /// Give a new chat its prompt file and store the path.
     fn create_prompt_file(&mut self, chat_id: ChatId) -> Option<String> {
         let prompts_dir = self.config.settings.prompts_dir.clone();
         let default_file = self.config.settings.default_prompt_file.clone();
@@ -80,7 +77,6 @@ impl App {
         None
     }
 
-    /// Change the open (or selected) chat's target without touching its history.
     fn change_target(&mut self, target: &str) {
         let Ok(target) = Target::parse(target) else {
             self.status = Some("Invalid target".to_string());
@@ -150,8 +146,6 @@ impl App {
         self.change_target_to(chat_id, &target.provider, &target.model, false);
     }
 
-    /// Apply a target change, optionally replacing the chat's params with the
-    /// new provider's defaults.
     pub(super) fn change_target_to(
         &mut self,
         chat_id: ChatId,
@@ -220,8 +214,8 @@ impl App {
     }
 }
 
-/// Config targets for the picker: the default target, then every configured
-/// provider's suggestions, without duplicates.
+/// Picker suggestions: the default target, then every configured provider's
+/// models, without duplicates.
 pub(super) fn model_suggestions(config: &Config, configured: &BTreeSet<String>) -> Vec<String> {
     let mut suggestions = Vec::new();
     if let Ok(target) = Target::parse(&config.settings.default_target)
@@ -243,7 +237,6 @@ pub(super) fn model_suggestions(config: &Config, configured: &BTreeSet<String>) 
     suggestions
 }
 
-/// The first-run notice: the env vars a user can set to make a provider usable.
 pub(super) fn no_provider_notice(config: &Config) -> String {
     let mut variables: Vec<&str> = config
         .providers

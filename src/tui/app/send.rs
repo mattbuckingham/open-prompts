@@ -1,10 +1,6 @@
 //! Turning the prompt into a stored user message and a running generation.
 //!
-//! The request is assembled before the user message is saved, so a blocked send
-//! (missing prompt file, reserved param) leaves no half-written exchange. A send
-//! reviewed in the preview is prepared the same way, with the edited body and
-//! `edited = true` in its exchange. `effects.rs` spawns the HTTP task; this
-//! module never performs it.
+//! The request is assembled before the user message is saved, so a blocked send leaves no half-written exchange. `effects.rs` spawns HTTP; this module never performs it.
 
 use crate::engine::{self, AppEvent, UserDraft};
 use crate::providers::Accumulator;
@@ -17,30 +13,23 @@ use super::super::screens::confirm::{Confirm, ConfirmKind, RewindAction};
 use super::rewind::PendingRewind;
 use super::{App, Screen};
 
-/// Everything an effect needs to spawn one send.
 pub(crate) struct PreparedSend {
-    /// The chat expecting the reply.
     pub(crate) chat_id: ChatId,
-    /// The assembled request, with attachment placeholders.
+    /// With attachment placeholders.
     pub(crate) wire: WireRequest,
-    /// The body with placeholders expanded.
     pub(crate) body: String,
-    /// Collects this provider's stream.
     pub(crate) accumulator: Accumulator,
-    /// The exchange row this send updates.
     pub(crate) exchange_id: ExchangeId,
 }
 
 impl App {
-    /// Handle Enter: save an edited reply, preview the request first, or send
-    /// it immediately. Editing a user message always replaces it through a
-    /// confirmation, so its request is assembled from the history before it.
+    /// Editing a user message always replaces it through a confirmation, so its
+    /// request is assembled from the history before it.
     pub(super) fn request_send(&mut self) -> Vec<Effect> {
         self.send_prompt(true)
     }
 
-    /// The send path, with the large-image confirmation skipped once the user
-    /// has accepted it.
+    /// Skips the large-image confirmation once the user has accepted it.
     pub(super) fn send_prompt(&mut self, check_large: bool) -> Vec<Effect> {
         if self.editing_role() == Some(Role::Assistant) {
             return self.save_assistant_edit();
@@ -115,7 +104,6 @@ impl App {
         true
     }
 
-    /// Assemble the request from the history the send will leave behind.
     pub(super) fn assemble_for_send(
         &self,
         chat: &Chat,
@@ -133,13 +121,11 @@ impl App {
             .map_err(|error| error.to_string())
     }
 
-    /// Whether this chat asks for the request preview before sending.
     pub(super) fn preview_enabled(&self, chat: &Chat) -> bool {
         chat.preview_before_send
             .unwrap_or(self.config.settings.preview_before_send)
     }
 
-    /// The chat and draft to send, after the checks every send path shares.
     fn current_draft(&mut self) -> Option<(Chat, UserDraft)> {
         let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status(super::no_chat_status());
@@ -160,7 +146,6 @@ impl App {
         Some((chat, draft))
     }
 
-    /// Assemble, validate and save the prompt, ready for `effects` to send.
     pub(crate) fn prepare_send(&mut self) -> Option<PreparedSend> {
         let (chat, draft) = self.current_draft()?;
         // The draft is included by the assembler, so the request and the saved
@@ -175,7 +160,6 @@ impl App {
         self.finish_send(&chat, Some(&draft), wire, false, None)
     }
 
-    /// Send the body the user reviewed in the preview, once.
     pub(crate) fn prepare_edited_send(
         &mut self,
         wire: WireRequest,
@@ -193,8 +177,6 @@ impl App {
         self.finish_send(&chat, draft.as_ref(), wire, true, None)
     }
 
-    /// Save the user turn, start the exchange and render the body to send.
-    ///
     /// With `rewind`, first delete the message at `position` and everything
     /// after it, optionally appending `draft` as the replacement, in one
     /// transaction. The wire must already have been assembled from the history
@@ -243,8 +225,6 @@ impl App {
         })
     }
 
-    /// Save the new turn, or replace the tail from `rewind`, before sending.
-    ///
     /// The attachment rows and links are written in the same transaction as
     /// the message, so a chip is never lost from a stored turn.
     fn write_turn(&mut self, chat: &Chat, draft: Option<&UserDraft>, rewind: Option<i64>) -> bool {
@@ -291,8 +271,6 @@ impl App {
         true
     }
 
-    /// Name a new chat after its first user message (F2).
-    ///
     /// A chat whose title is no longer "New chat" was renamed by the user, so
     /// it keeps that name.
     fn set_first_title(&mut self, chat_id: ChatId, prompt: &str) {
@@ -311,7 +289,6 @@ impl App {
         }
     }
 
-    /// Record the exchange row before the send starts.
     fn start_exchange(
         &mut self,
         chat: &Chat,
@@ -339,7 +316,6 @@ impl App {
         }
     }
 
-    /// Apply one report from a running generation.
     pub(crate) fn handle_stream_event(&mut self, event: AppEvent) {
         match event {
             AppEvent::Stream { chat_id, event } => {
@@ -354,7 +330,6 @@ impl App {
         }
     }
 
-    /// Save a finished generation and refresh the open chat.
     fn finish_generation(
         &mut self,
         chat_id: ChatId,
@@ -403,7 +378,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Re-read the open chat's messages after the store changed.
     pub(super) fn reload_open_messages(&mut self) {
         let Some(chat_id) = self.view.conversation.as_ref().map(|c| c.chat.id) else {
             return;

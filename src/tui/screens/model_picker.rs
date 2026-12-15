@@ -1,7 +1,6 @@
 //! Target picker: config suggestions merged with live model lists.
-//!
-//! The picker is pure state. It receives live lists from the event loop and
-//! returns the chosen target; it must not perform HTTP itself.
+//! Pure state: receives live lists from the event loop and returns the chosen
+//! target; it must not perform HTTP itself.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -22,7 +21,6 @@ use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 use super::{WHEEL_ROWS, keys_hint};
 
-/// What the chosen target is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PickerPurpose {
     /// Create a new chat with this target.
@@ -31,7 +29,6 @@ pub(crate) enum PickerPurpose {
     ChangeTarget,
 }
 
-/// What the user chose in the picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PickerEvent {
     /// Esc: change nothing.
@@ -49,7 +46,6 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
     ("Esc", "cancel"),
 ];
 
-/// The picker's state: suggestions, live results, filter and selection.
 pub(crate) struct ModelPicker {
     purpose: PickerPurpose,
     configured: BTreeSet<String>,
@@ -87,7 +83,6 @@ impl ModelPicker {
         }
     }
 
-    /// What a chosen target will be used for.
     pub(crate) fn purpose(&self) -> PickerPurpose {
         self.purpose
     }
@@ -107,13 +102,11 @@ impl ModelPicker {
         self.fetch_errors.push(format!("{provider}: {message}"));
     }
 
-    /// Whether `entry` is among the suggestions or live results.
     #[cfg(test)]
     pub(crate) fn contains(&self, entry: &str) -> bool {
         self.entries.iter().any(|candidate| candidate == entry)
     }
 
-    /// Apply one key press, or return what the user chose.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<PickerEvent> {
         self.error = None;
         if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -148,8 +141,6 @@ impl ModelPicker {
         }
     }
 
-    /// Apply one mouse event over `area`, or return what the user chose.
-    ///
     /// The wheel moves the selection; a click selects the entry under the
     /// pointer and a click on that same entry chooses it, as Enter does.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PickerEvent> {
@@ -179,7 +170,6 @@ impl ModelPicker {
         None
     }
 
-    /// The entry row under `point`, from the rows the last draw showed.
     fn row_at(&self, point: Position) -> Option<usize> {
         let area = self.entries_area.get();
         if !area.contains(point) {
@@ -189,7 +179,6 @@ impl ModelPicker {
         (index < self.visible().len()).then_some(index)
     }
 
-    /// The entries matching the current filter, in display order.
     fn visible(&self) -> Vec<&String> {
         let query = self.query.trim().to_lowercase();
         self.entries
@@ -198,8 +187,6 @@ impl ModelPicker {
             .collect()
     }
 
-    /// Turn the filter or selection into a target.
-    ///
     /// Enter takes the highlighted match, so a filter that names a target
     /// prefix (`anthropic:claude-son`) still picks the full ID under it. The
     /// typed text is used only when nothing matches: a value with a colon must
@@ -233,7 +220,6 @@ impl ModelPicker {
         Ok(target.to_string())
     }
 
-    /// Draw the picker centred on `area`.
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         let popup = centred_popup(area, 80, 20);
         super::clear(frame, popup);
@@ -274,7 +260,6 @@ impl ModelPicker {
         );
     }
 
-    /// Draw the typed filter.
     fn draw_filter(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         frame.render_widget(
             Paragraph::new(Line::from(vec![
@@ -286,7 +271,6 @@ impl ModelPicker {
         );
     }
 
-    /// Draw the matching targets with the selection highlighted.
     fn draw_entries(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         self.entries_area.set(area);
         let visible = self.visible();
@@ -310,7 +294,6 @@ impl ModelPicker {
     }
 }
 
-/// Append `entry` when it is not present yet.
 pub(crate) fn push_unique(entries: &mut Vec<String>, entry: String) {
     if !entries.contains(&entry) {
         entries.push(entry);

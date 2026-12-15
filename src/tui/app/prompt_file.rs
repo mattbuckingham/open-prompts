@@ -1,9 +1,6 @@
-//! The open chat's system prompt file: choosing it, clearing it and keeping the
-//! header's metadata current.
+//! The open chat's system prompt file: choosing it, clearing it and keeping the header current.
 //!
-//! This module stores only the path and reports the file's metadata. Prompt
-//! contents are read on every send by `engine::assemble_request`, so nothing
-//! here may cache them or perform HTTP.
+//! Prompt contents are read on every send by `engine::assemble_request`; nothing here caches them or performs HTTP.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,8 +13,6 @@ use super::super::screens::text_input::{TextInput, TextPurpose};
 use super::{App, PromptState, Screen};
 
 impl App {
-    /// Open the dialog that points the open chat at another prompt file.
-    ///
     /// An empty value clears the file; it never deletes anything on disk.
     pub(super) fn open_prompt_file_dialog(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.view.conversation else {
@@ -38,8 +33,6 @@ impl App {
         Vec::new()
     }
 
-    /// Store a path typed into the prompt-file dialog.
-    ///
     /// The path must name a regular file, so a typo is reported here instead of
     /// becoming a send-time block. An empty value clears the chat's file.
     pub(super) fn set_prompt_file(&mut self, value: &str) {
@@ -66,13 +59,12 @@ impl App {
         self.link_prompt_file(path);
     }
 
-    /// Stop using a prompt file for the open chat; the file itself is kept.
+    /// The file itself is kept.
     pub(super) fn clear_prompt_file(&mut self) -> Vec<Effect> {
         self.link_prompt_file(None);
         Vec::new()
     }
 
-    /// The effect that edits the open chat's prompt file, if it has one.
     pub(super) fn edit_prompt_file(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.view.conversation else {
             self.set_status(super::no_chat_status());
@@ -85,7 +77,6 @@ impl App {
         vec![Effect::EditPromptFile { path: path.clone() }]
     }
 
-    /// Re-read the open chat's prompt metadata for the header.
     pub(crate) fn refresh_prompt_state(&mut self) {
         if let Some(conversation) = &mut self.view.conversation {
             conversation.prompt = prompt_state(conversation.chat.prompt_path.as_deref());
@@ -93,7 +84,6 @@ impl App {
         }
     }
 
-    /// Save the path on the open chat and refresh the header.
     fn link_prompt_file(&mut self, path: Option<PathBuf>) {
         let Some(chat_id) = self
             .view
@@ -125,7 +115,6 @@ impl App {
     }
 }
 
-/// Read the prompt file's metadata for the header, if the chat has one.
 pub(super) fn prompt_state(path: Option<&Path>) -> PromptState {
     match path {
         None => PromptState::None,

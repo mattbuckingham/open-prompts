@@ -1,8 +1,5 @@
 //! The `ask` subcommand: assemble, preview, send and optionally save one prompt.
-//!
-//! This module wires the CLI to the same engine, storage and generation code
-//! the TUI uses. Request preparation lives in `request`, sending in `send`; this
-//! file only parses input and picks the path.
+//! Wires the CLI to the same engine, storage and generation code the TUI uses.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -18,7 +15,6 @@ use crate::paths::Paths;
 use crate::target::Target;
 use crate::title;
 
-/// Run `open-prompts ask`.
 pub async fn run(config: &Config, paths: &Paths, args: AskArgs) -> anyhow::Result<()> {
     let AskArgs {
         model,
@@ -49,7 +45,6 @@ pub async fn run(config: &Config, paths: &Paths, args: AskArgs) -> anyhow::Resul
     }
 }
 
-/// Import images and collect the input the chosen path needs.
 async fn inputs(
     paths: &Paths,
     target: Target,
@@ -72,7 +67,6 @@ async fn inputs(
     })
 }
 
-/// Print the masked request without sending it.
 async fn preview(config: &Config, inputs: request::Inputs) -> anyhow::Result<()> {
     let config = config.clone();
     let preview = tokio::task::spawn_blocking(move || request::dry_run_preview(&config, inputs))
@@ -82,7 +76,6 @@ async fn preview(config: &Config, inputs: request::Inputs) -> anyhow::Result<()>
     Ok(())
 }
 
-/// Create the chat and send its first prompt, saving the reply and exchange.
 async fn save_chat(config: &Config, paths: &Paths, inputs: request::Inputs) -> anyhow::Result<()> {
     let prepare_config = config.clone();
     let data_dir = paths.data_dir.clone();
@@ -94,7 +87,6 @@ async fn save_chat(config: &Config, paths: &Paths, inputs: request::Inputs) -> a
     send::send_saved(config.clone(), prepared).await
 }
 
-/// Send without saving the chat or exchange.
 async fn send_unsaved(
     config: &Config,
     inputs: request::Inputs,
@@ -108,7 +100,6 @@ async fn send_unsaved(
     send::send_unsaved(&provider, &chat, &wire, body).await
 }
 
-/// The prompt from the argument, or from stdin when it is omitted.
 async fn read_prompt(prompt: Option<String>) -> anyhow::Result<String> {
     let Some(prompt) = prompt else {
         return tokio::task::spawn_blocking(read_stdin)
@@ -118,7 +109,6 @@ async fn read_prompt(prompt: Option<String>) -> anyhow::Result<String> {
     Ok(prompt)
 }
 
-/// Read all of stdin as the prompt.
 fn read_stdin() -> anyhow::Result<String> {
     let mut text = String::new();
     std::io::stdin()
@@ -130,7 +120,6 @@ fn read_stdin() -> anyhow::Result<String> {
     Ok(text)
 }
 
-/// Parse `-p` as a JSON object of provider-native body fields.
 fn parse_params(text: Option<&str>) -> anyhow::Result<Map<String, Value>> {
     let Some(text) = text else {
         return Ok(Map::new());
@@ -142,8 +131,6 @@ fn parse_params(text: Option<&str>) -> anyhow::Result<Map<String, Value>> {
     }
 }
 
-/// The provider's default params with `-p` merged on top.
-///
 /// The merge is one level deep, like the config loader's: a key given on the
 /// command line replaces the default key entirely.
 fn merge_params(

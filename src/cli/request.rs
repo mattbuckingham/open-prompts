@@ -1,7 +1,5 @@
 //! Request preparation for `ask`: images, previews and the saved chat record.
-//!
-//! This module performs no HTTP. It assembles requests through the engine and
-//! uses storage on a blocking thread, exactly as the TUI does.
+//! Performs no HTTP; assembles requests through the engine, using storage on a blocking thread.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -22,7 +20,6 @@ pub(super) struct PendingImage {
     filename: String,
 }
 
-/// Everything a saved send needs after the request is assembled.
 pub(super) struct SavedSend {
     pub(super) store: Store,
     pub(super) chat: Chat,
@@ -32,7 +29,6 @@ pub(super) struct SavedSend {
     pub(super) secrets: Vec<String>,
 }
 
-/// The parsed input shared by the preview, send and save paths.
 pub(super) struct Inputs {
     pub(super) target: Target,
     pub(super) prompt: String,
@@ -43,7 +39,6 @@ pub(super) struct Inputs {
     pub(super) attachments_dir: PathBuf,
 }
 
-/// Import images into the content-addressed attachment store.
 pub(super) async fn import_images(
     sources: Vec<PathBuf>,
     attachments_dir: PathBuf,
@@ -56,7 +51,6 @@ pub(super) async fn import_images(
         .context("waiting for the images to import")?
 }
 
-/// Import images on a blocking thread.
 fn import_images_blocking(
     sources: &[PathBuf],
     attachments_dir: &Path,
@@ -75,7 +69,6 @@ fn import_images_blocking(
     Ok(images)
 }
 
-/// The neutral image references a draft carries.
 fn draft_images(images: &[PendingImage]) -> Vec<DraftImage> {
     images
         .iter()
@@ -86,7 +79,6 @@ fn draft_images(images: &[PendingImage]) -> Vec<DraftImage> {
         .collect()
 }
 
-/// Assemble the exact request and format the masked preview.
 pub(super) fn dry_run_preview(config: &Config, inputs: Inputs) -> anyhow::Result<String> {
     let Inputs {
         target,
@@ -107,7 +99,6 @@ pub(super) fn dry_run_preview(config: &Config, inputs: Inputs) -> anyhow::Result
     preview_text(&wire)
 }
 
-/// Build the chat record a preview or unsaved send uses.
 fn draft_chat(
     target: &Target,
     title: String,
@@ -129,7 +120,7 @@ fn draft_chat(
     }
 }
 
-/// The masked request in the same shape the TUI preview shows.
+/// The masked request in the shape the TUI preview shows.
 fn preview_text(wire: &WireRequest) -> anyhow::Result<String> {
     let masked = wire.masked();
     let mut text = format!("{} {}\n", masked.method, masked.url);
@@ -142,7 +133,6 @@ fn preview_text(wire: &WireRequest) -> anyhow::Result<String> {
     Ok(text)
 }
 
-/// Prepare an unsaved send: an in-memory store, a draft turn and expanded body.
 pub(super) fn prepare_unsaved(
     config: &Config,
     inputs: Inputs,
@@ -167,7 +157,6 @@ pub(super) fn prepare_unsaved(
     Ok((chat, wire, body))
 }
 
-/// Prepare a saved send: chat, user message, attachments and the exchange row.
 pub(super) fn prepare_saved(
     config: &Config,
     data_dir: &Path,
@@ -228,7 +217,6 @@ pub(super) fn prepare_saved(
     })
 }
 
-/// Assemble the saved send's request from the draft, before any rows exist.
 fn assemble_saved(
     config: &Config,
     target: &Target,
@@ -248,7 +236,6 @@ fn assemble_saved(
     Ok(wire)
 }
 
-/// Record and link each imported image to the user's message.
 fn link_images(store: &mut Store, message_id: i64, images: &[PendingImage]) -> anyhow::Result<()> {
     for (ordinal, image) in images.iter().enumerate() {
         let imported = &image.imported;
@@ -270,7 +257,6 @@ fn link_images(store: &mut Store, message_id: i64, images: &[PendingImage]) -> a
     Ok(())
 }
 
-/// The image bytes a request's placeholders expand to.
 fn attachment_bytes(
     images: &[PendingImage],
     attachments_dir: &Path,

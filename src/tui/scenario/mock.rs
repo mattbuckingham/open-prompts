@@ -1,7 +1,5 @@
-//! Mock providers for a scenario.
-//!
-//! wiremock answers complete replies; the slow socket writes the fixture in two
-//! halves so a test can act while a reply is still arriving.
+//! Mock providers for a scenario: wiremock answers complete replies; the slow
+//! socket writes the fixture in halves so a test can act during a reply.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -16,11 +14,9 @@ use super::Scenario;
 
 /// Connections a slow stream server accepts, so one mock serves several sends.
 const SLOW_CONNECTIONS: usize = 4;
-/// The pause between the two halves of a slow stream.
 const SLOW_PAUSE: Duration = Duration::from_millis(500);
 
 impl Scenario {
-    /// Answer every POST for this provider type with a complete SSE fixture.
     pub(crate) async fn mock_stream(&self, provider_type: ProviderType, fixture: &'static str) {
         Mock::given(method("POST"))
             .and(path_regex(request_path(provider_type)))
@@ -33,7 +29,6 @@ impl Scenario {
             .await;
     }
 
-    /// Answer every POST with an error status and its body.
     pub(crate) async fn mock_error(&self, status: u16, body: &str) {
         Mock::given(method("POST"))
             .respond_with(ResponseTemplate::new(status).set_body_string(body))
@@ -41,8 +36,6 @@ impl Scenario {
             .await;
     }
 
-    /// Serve this provider type from a socket that pauses mid-reply.
-    ///
     /// wiremock sends a response body in one write, so a test cannot act while a
     /// reply is still arriving; this server writes the fixture's second half
     /// after a pause.
@@ -61,7 +54,6 @@ impl Scenario {
     }
 }
 
-/// The request path a provider type streams on.
 fn request_path(provider_type: ProviderType) -> &'static str {
     match provider_type {
         ProviderType::Anthropic => r"^/v1/messages$",
@@ -70,10 +62,8 @@ fn request_path(provider_type: ProviderType) -> &'static str {
     }
 }
 
-/// Split a fixture at the event boundary nearest its middle.
-///
-/// The boundary is the first one after the middle, so the first reply text is
-/// in the head and a test can act while the rest is still to arrive.
+/// Splits at the first event boundary after the middle, so the first reply text
+/// is in the head and a test can act while the rest is still to arrive.
 fn split_fixture(fixture: &'static str) -> (&'static str, &'static str) {
     let middle = fixture.len() / 2;
     let boundaries: Vec<usize> = fixture
@@ -93,7 +83,6 @@ fn split_fixture(fixture: &'static str) -> (&'static str, &'static str) {
     (&fixture[..split], &fixture[split..])
 }
 
-/// A socket that serves `head`, pauses, then serves `tail` on each connection.
 fn slow_server(head: &'static str, tail: &'static str) -> String {
     let listener = match TcpListener::bind("127.0.0.1:0") {
         Ok(listener) => listener,

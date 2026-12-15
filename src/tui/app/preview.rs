@@ -1,7 +1,6 @@
 //! Opening the request preview, sending from it, and keeping its body as params.
 //!
-//! The preview is assembled on the UI loop from the same `assemble_request`
-//! path that sends. This module must not perform HTTP or render anything.
+//! Assembled on the UI loop by the same `assemble_request` path that sends. No HTTP or rendering.
 
 use serde_json::{Map, Value};
 
@@ -72,7 +71,6 @@ impl App {
         Vec::new()
     }
 
-    /// Show the assembled request over the app.
     pub(super) fn open_preview(
         &mut self,
         chat: &Chat,
@@ -105,8 +103,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Send the preview's body once, leaving the chat params alone.
-    ///
     /// A preview opened for a rewind becomes a confirmation first; the
     /// deletion happens only if the user confirms.
     pub(super) fn send_previewed(
@@ -131,7 +127,6 @@ impl App {
         }
     }
 
-    /// Keep the preview's non-reserved body fields as the chat params.
     pub(super) fn keep_preview_params(&mut self, params: Map<String, Value>) {
         let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status(super::no_chat_status());

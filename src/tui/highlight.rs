@@ -1,9 +1,6 @@
 //! Lazily loaded syntect support for fenced code blocks.
-//!
-//! Syntax definitions and themes are large, so they are loaded on a background
-//! thread the first time a fenced block is rendered. Until the load finishes,
-//! code blocks render as plain text. The event loop asks `take_ready_notice`
-//! for the one-shot transition so the frame is redrawn with colours.
+//! Assets load on a background thread; until then code blocks render plain.
+//! The event loop asks `take_ready_notice` for the one-shot redraw.
 
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,19 +14,15 @@ use syntect::util::LinesWithEndings;
 
 use super::theme::Theme;
 
-/// Everything highlighting needs, loaded together off the startup path.
 struct Highlighter {
-    /// Bundled syntax definitions.
     syntaxes: SyntaxSet,
-    /// Every bundled syntect theme, so the app theme can pick one at draw time.
     themes: ThemeSet,
 }
 
-/// The vendored themes, embedded so the binary has no runtime theme files.
+// The vendored themes are embedded so the binary has no runtime theme files.
 const GRUVBOX_DARK: &[u8] = include_bytes!("themes/gruvbox-dark.tmTheme");
 const CATPPUCCIN_MOCHA: &[u8] = include_bytes!("themes/catppuccin-mocha.tmTheme");
 
-/// The syntect theme code blocks use under this app theme.
 fn theme_name(theme: Theme) -> &'static str {
     match theme {
         Theme::Dark => "base16-ocean.dark",
@@ -42,13 +35,9 @@ fn theme_name(theme: Theme) -> &'static str {
 
 /// The loaded highlighter, or `None` while the background load is running.
 static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
-/// Guards the one background load per process.
 static LOAD_STARTED: Once = Once::new();
-/// Whether the "assets are ready" redraw has already been reported.
 static READY_REPORTED: AtomicBool = AtomicBool::new(false);
 
-/// Start loading the highlighting assets if this is the first call.
-///
 /// The load runs on a plain thread because Markdown rendering happens inside
 /// the synchronous draw path and must not wait for it.
 pub(crate) fn start_loading() {
@@ -59,16 +48,13 @@ pub(crate) fn start_loading() {
     });
 }
 
-/// Whether the assets have just become available.
-///
-/// Returns `true` once per process. The event loop uses this to request one
-/// redraw after the background load finishes.
+/// Returns `true` once per process, so the event loop requests one redraw
+/// after the background load finishes.
 pub(crate) fn take_ready_notice() -> bool {
     HIGHLIGHTER.get().is_some() && !READY_REPORTED.swap(true, Ordering::SeqCst)
 }
 
-/// Highlight `code` as `language`, or return `None` while assets are loading or
-/// when the language is unknown.
+/// Returns `None` while assets are loading or when the language is unknown.
 pub(crate) fn highlight_code(
     language: &str,
     code: &str,
@@ -111,7 +97,6 @@ pub(crate) fn highlight_code(
     Some(highlighted)
 }
 
-/// Build the highlighter from syntect's bundled assets and the vendored themes.
 fn load() -> Highlighter {
     let mut themes = ThemeSet::load_defaults();
     for (name, bytes) in [
@@ -128,7 +113,6 @@ fn load() -> Highlighter {
     }
 }
 
-/// Convert a syntect style to a ratatui style on the app background.
 fn style_for(style: syntect::highlighting::Style, background: (u8, u8, u8)) -> Style {
     let colour = blend(style.foreground, background);
     let mut converted =
@@ -147,7 +131,6 @@ fn style_for(style: syntect::highlighting::Style, background: (u8, u8, u8)) -> S
     converted
 }
 
-/// Composite a syntect colour over the app background, honouring its alpha.
 fn blend(foreground: SyntectColor, background: (u8, u8, u8)) -> Color {
     let alpha = u32::from(foreground.a);
     let channel = |value: u8, base: u8| {

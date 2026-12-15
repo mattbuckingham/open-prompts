@@ -7,7 +7,6 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::action::Action;
 use super::app::Focus;
 
-/// Which pane or focus a binding belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope {
     Global,
@@ -28,7 +27,6 @@ impl Scope {
     }
 }
 
-/// One key binding shown in the help screen and used by the footer.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Binding {
     pub(crate) scope: Scope,
@@ -38,7 +36,7 @@ pub(crate) struct Binding {
     pub(crate) label: &'static str,
 }
 
-/// Every key binding in the app, in help and label order.
+/// In help and label order.
 pub(crate) const BINDINGS: &[Binding] = &[
     // Global bindings.
     Binding {
@@ -390,7 +388,7 @@ pub(crate) const BINDINGS: &[Binding] = &[
     },
 ];
 
-/// The action bound to `key`, or `None` when the key does nothing here.
+/// `None` when the key does nothing in this focus.
 pub(crate) fn action_for_key(key: KeyEvent, focus: Focus) -> Option<Action> {
     if let Some(action) = action_in_scope(key, Scope::Global) {
         return Some(action);
@@ -405,7 +403,7 @@ fn action_in_scope(key: KeyEvent, scope: Scope) -> Option<Action> {
         .map(|binding| binding.action)
 }
 
-/// Every label bound to `action`, in table order and without duplicates.
+/// In table order and without duplicates.
 pub(crate) fn labels(action: Action) -> String {
     let mut seen: Vec<&'static str> = Vec::new();
     for binding in BINDINGS.iter().filter(|binding| binding.action == action) {
@@ -420,7 +418,6 @@ pub(crate) fn labels(action: Action) -> String {
     }
 }
 
-/// The first label bound to `action`, for a one-line footer hint.
 pub(crate) fn first_label(action: Action) -> &'static str {
     BINDINGS
         .iter()

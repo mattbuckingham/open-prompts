@@ -1,7 +1,5 @@
 //! The starter config file written by `open-prompts init`.
-//!
-//! The file is created privately and never replaces a user's existing config
-//! unless forced. This module must not parse configuration or perform HTTP.
+//! Created privately and never replaces an existing config unless forced; never parses or performs HTTP.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -9,8 +7,7 @@ use std::path::Path;
 
 use super::ConfigError;
 
-/// The `open-prompts init` starter file. Keys come from environment variables,
-/// so the file never contains a secret.
+/// Keys come from environment variables, so the file never contains a secret.
 const SAMPLE_CONFIG: &str = r#"# open-prompts configuration.
 #
 # Every field you leave out keeps its built-in default (see docs/PROVIDERS.md),
@@ -55,24 +52,21 @@ default_model = "llama3.3"
 # default_model = "openrouter/auto"
 "#;
 
-/// The starter system prompt copied next to the sample config.
 const DEFAULT_PROMPT: &str = "You are a helpful assistant.\n";
 
-/// Write the commented starter config and a `default.md` system prompt.
+/// Performs blocking file I/O, so callers on the async runtime (the CLI's `init`) must
+/// run it under `spawn_blocking`.
 ///
-/// This performs blocking file I/O, so callers on the async runtime (the CLI's
-/// `init`) must run it under `spawn_blocking`.
-///
-/// The config file is created with mode 0600 on Unix and is never replaced
-/// unless `force` is set. `default.md` is created only when missing, so `init`
-/// cannot throw away a prompt the user has edited.
+/// The config file is created with mode 0600 on Unix and is never replaced unless
+/// `force` is set. `default.md` is created only when missing, so `init` cannot throw
+/// away a prompt the user has edited.
 pub fn write_sample_config(
     config_file: &Path,
     prompts_dir: &Path,
     force: bool,
 ) -> Result<(), ConfigError> {
     // Refuse before touching the filesystem: a failed init must not leave a
-    // prompt directory behind. `create_config_file` still checks again to cover
+    // prompt directory behind. `open_config_file` still checks again to cover
     // a file that appears between this check and its `create_new`.
     if !force && config_file.exists() {
         return Err(ConfigError::Exists {
@@ -85,7 +79,7 @@ pub fn write_sample_config(
     write_config_file(config_file, force)
 }
 
-/// Create or replace the config file (mode 0600 on Unix).
+/// Mode 0600 on Unix.
 fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError> {
     create_parent(config_file)?;
     let mut file = open_config_file(config_file, force)?;
@@ -96,11 +90,8 @@ fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError>
         })
 }
 
-/// Open the config file for writing.
-///
-/// A forced init truncates the file in place and tightens it to mode 0600 on
-/// Unix even when the old file was readable by others. Without `force`, the
-/// file must not exist yet.
+/// A forced init truncates the file in place and tightens it to mode 0600 on Unix even
+/// when the old file was readable by others. Without `force`, the file must not exist yet.
 fn open_config_file(config_file: &Path, force: bool) -> Result<fs::File, ConfigError> {
     if !force {
         return create_private_file(config_file).map_err(|source| match source.kind() {
@@ -134,7 +125,6 @@ fn open_config_file(config_file: &Path, force: bool) -> Result<fs::File, ConfigE
     Ok(file)
 }
 
-/// Open a new file that no one else can read, on every platform.
 fn create_private_file(path: &Path) -> Result<fs::File, io::Error> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -146,7 +136,7 @@ fn create_private_file(path: &Path) -> Result<fs::File, io::Error> {
     options.open(path)
 }
 
-/// Create `prompts_dir/default.md`, leaving an existing file untouched.
+/// Leaves an existing file untouched.
 fn write_default_prompt(prompts_dir: &Path) -> Result<(), ConfigError> {
     let prompt_file = prompts_dir.join("default.md");
     create_parent(&prompt_file)?;
@@ -230,7 +220,6 @@ mod tests {
         let prompt_file = prompts_dir.join("default.md");
         assert!(prompt_file.exists());
 
-        // A second init refuses the config file but never touches the prompt.
         fs::write(&prompt_file, "my own prompt")?;
         let error = match write_sample_config(&config_file, &prompts_dir, false) {
             Ok(()) => panic!("a second init should refuse to overwrite"),
