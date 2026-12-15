@@ -151,8 +151,8 @@ impl SseParser {
     }
 }
 
-/// A trailing `\r` is held back because the next chunk may start with `\n`;
-/// the pair must count as one terminator.
+/// Finds the next line terminator (`\n`, `\r` or `\r\n`). A trailing `\r` is held
+/// back because the next chunk may start with `\n`; the pair is one terminator.
 fn next_line_end(bytes: &[u8]) -> Option<(usize, usize)> {
     for (index, byte) in bytes.iter().enumerate() {
         match byte {

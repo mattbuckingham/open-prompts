@@ -64,7 +64,8 @@ pub struct CreatedPrompt {
 
 /// Creates `<prompts_dir>/<chat_id>-<slug>.md` as a copy of `default_file`, or
 /// blank when that file is missing. Never overwrites an existing chat file, so
-/// the user's edits are safe (F4.4); an invalid chat ID touches nothing.
+/// the user's edits are safe (F4.4); an invalid chat ID touches nothing. The
+/// result's `created` flag says whether this call actually created the file.
 pub fn create_for_chat(
     prompts_dir: &Path,
     default_file: &Path,
