@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+" Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
+"┌ Chats ─────────────────┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││• middle 091                                                                                │"
+"│   Test chat            ││• middle 092                                                                                │"
+"│   claude-opus-5-5      ││• middle 093                                                                                │"
+"│                        ││• middle 094                                                                                │"
+"│                        ││• middle 095                                                                                │"
+"│                        ││• middle 096                                                                                │"
+"│                        ││• middle 097                                                                                │"
+"│                        ││• middle 098                                                                                │"
+"│                        ││• middle 099                                                                                │"
+"│                        ││• middle 100                                                                                │"
+"│                        ││• middle 101                                                                                │"
+"│                        ││• middle 102                                                                                │"
+"│                        ││• middle 103                                                                                │"
+"│                        ││• middle 104                                                                                │"
+"│                        ││• middle 105                                                                                │"
+"│                        ││• middle 106                                                                                │"
+"│                        ││• middle 107                                                                                │"
+"│                        ││• middle 108                                                                                │"
+"│                        ││• middle 109                                                                                │"
+"│                        ││• middle 110                                                                                │"
+"│                        ││• middle 111                                                                                │"
+"│                        ││• middle 112                                                                                │"
+"│                        ││• middle 113                                                                                │"
+"│                        ││• middle 114                                                                                │"
+"│                        ││• middle 115                                                                                │"
+"│                        ││• middle 116                                                                                │"
+"│                        ││• middle 117                                                                                │"
+"│                        ││• middle 118                                                                                │"
+"│                        ││• middle 119                                                                                │"
+"│                        ││• middle end                                                                                │"
+"│                        ││                                                                                            │"
+"│                        ││▌ You                                                                                       │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" ↑/↓ scroll/select · Alt+↑/↓ select · PgUp/PgDn scroll · Tab focus · Ctrl+P palette · Ctrl+Q quit                       "
+
+cursor: hidden
+focus: Conversation
+status: none

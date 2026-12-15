@@ -86,23 +86,35 @@ impl App {
         Vec::new()
     }
 
-    /// Move the message selection by `delta`, starting at the nearest end.
-    ///
-    /// With a tall message selected, repeated arrows first scroll through it
-    /// before moving the selection to its neighbour.
+    /// Move up from the selected message, scrolling through it when it is tall.
+    pub(super) fn step_previous_message(&mut self) -> Vec<Effect> {
+        self.scroll_or_step_message(-1);
+        Vec::new()
+    }
+
+    /// Move down from the selected message, scrolling through it when it is tall.
+    pub(super) fn step_next_message(&mut self) -> Vec<Effect> {
+        self.scroll_or_step_message(1);
+        Vec::new()
+    }
+
+    /// Step the message selection by `delta`, starting at the nearest end.
     fn move_message_selection(&mut self, delta: isize) {
-        let Some(conversation) = &self.view.conversation else {
-            self.set_status("No chat open".to_string());
+        if !self.ensure_messages() {
             return;
-        };
-        if conversation.messages.is_empty() {
-            self.set_status("This chat has no messages".to_string());
+        }
+        self.view.move_message_selection(delta);
+        self.scroll_selected_into_view();
+        self.needs_redraw = true;
+    }
+
+    /// Plain arrows scroll through a tall selected message before stepping.
+    fn scroll_or_step_message(&mut self, delta: isize) {
+        if !self.ensure_messages() {
             return;
         }
         let Some(span) = self.selected_span() else {
-            self.view.move_message_selection(delta);
-            self.scroll_selected_into_view();
-            self.needs_redraw = true;
+            self.move_message_selection(delta);
             return;
         };
         let max_back = usize::from(self.view.max_scroll_back.get());
@@ -132,6 +144,19 @@ impl App {
             ArrowMove::Stay => {}
         }
         self.needs_redraw = true;
+    }
+
+    /// Whether the open chat has messages to select.
+    fn ensure_messages(&mut self) -> bool {
+        let Some(conversation) = &self.view.conversation else {
+            self.set_status("No chat open".to_string());
+            return false;
+        };
+        if conversation.messages.is_empty() {
+            self.set_status("This chat has no messages".to_string());
+            return false;
+        }
+        true
     }
 
     /// The selected message's display lines, once the view has drawn it.

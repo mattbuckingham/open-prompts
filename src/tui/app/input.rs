@@ -305,6 +305,8 @@ impl App {
             Action::FocusSearch => self.focus_search(),
             Action::SelectPreviousMessage => self.select_previous_message(),
             Action::SelectNextMessage => self.select_next_message(),
+            Action::StepPreviousMessage => self.step_previous_message(),
+            Action::StepNextMessage => self.step_next_message(),
             Action::EditMessage => self.edit_selected_message(),
             Action::RegenerateMessage => self.regenerate_selected_message(),
             Action::DeleteMessage => self.delete_selected_message(),

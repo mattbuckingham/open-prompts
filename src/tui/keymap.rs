@@ -155,8 +155,8 @@ fn scrolling_action(key: KeyEvent) -> Option<Action> {
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
     {
         match key.code {
-            KeyCode::Up => return Some(Action::SelectPreviousMessage),
-            KeyCode::Down => return Some(Action::SelectNextMessage),
+            KeyCode::Up => return Some(Action::StepPreviousMessage),
+            KeyCode::Down => return Some(Action::StepNextMessage),
             KeyCode::Char('e' | 'E') => return Some(Action::EditMessage),
             KeyCode::Char('r' | 'R') => return Some(Action::RegenerateMessage),
             KeyCode::Char('d' | 'D') => return Some(Action::DeleteMessage),
@@ -243,8 +243,8 @@ mod tests {
     #[test]
     fn message_keys_are_mapped_in_the_conversation() {
         let cases = [
-            (KeyCode::Up, Action::SelectPreviousMessage),
-            (KeyCode::Down, Action::SelectNextMessage),
+            (KeyCode::Up, Action::StepPreviousMessage),
+            (KeyCode::Down, Action::StepNextMessage),
             (KeyCode::Char('e'), Action::EditMessage),
             (KeyCode::Char('r'), Action::RegenerateMessage),
             (KeyCode::Char('d'), Action::DeleteMessage),

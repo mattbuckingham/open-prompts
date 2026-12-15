@@ -1044,6 +1044,37 @@ async fn alt_down_from_the_prompt_selects_the_next_message() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn alt_down_on_a_tall_message_selects_the_next_message_at_once() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    let chat_id = scenario.chat_id(0);
+    let middle = long_list("middle", 120, "middle end");
+    scenario.app_mut().seed_conversation_for_test(
+        chat_id,
+        &[
+            crate::storage::NewMessage::user("top message".to_string()),
+            crate::storage::NewMessage::assistant(
+                middle,
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            ),
+            crate::storage::NewMessage::user("bottom message".to_string()),
+        ],
+    );
+    scenario.redraw();
+
+    scenario.keys("ctrl+up alt+up");
+    let middle_id = conversation_messages(&scenario)[1].id;
+    assert_eq!(scenario.app().selected_message_id(), Some(middle_id));
+
+    scenario.keys("alt+down");
+    let bottom_id = conversation_messages(&scenario)[2].id;
+    assert_eq!(scenario.app().selected_message_id(), Some(bottom_id));
+    let screen = scenario.screen();
+    assert!(screen.contains("▌ You"), "screen:\n{screen}");
+    insta::assert_snapshot!("alt_down_selects_past_tall", screen);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn up_scrolls_through_a_tall_middle_message_before_selecting_the_one_above() {
     let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
     let chat_id = scenario.chat_id(0);
