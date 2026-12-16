@@ -39,6 +39,8 @@ fn exchange() -> Exchange {
             "event: message_start\ndata: {\"type\":\"message_start\"}\n\n".to_string(),
         ),
         outcome: Some(Outcome::Ok),
+        first_token_at: Some(1_100),
+        cost_usd: Some(0.01),
     }
 }
 

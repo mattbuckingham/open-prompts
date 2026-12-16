@@ -1535,3 +1535,123 @@ async fn deleting_a_streaming_chat_cancels_its_generation() {
     assert!(scenario.app().chats().is_empty());
     assert_eq!(scenario.app().status(), Some("Chat deleted"));
 }
+
+async fn context_scenario(width: u16, height: u16) -> Scenario {
+    let mut scenario =
+        Scenario::with_size_and_chats(width, height, &[("Chat", "anthropic", "claude-opus-5-5")])
+            .await;
+    let chat_id = scenario.chat_id(0);
+    let mut reply = crate::storage::NewMessage::assistant(
+        "Answer".to_string(),
+        "anthropic".to_string(),
+        "claude-opus-5-5".to_string(),
+    );
+    reply.stop_reason = Some("end_turn".to_string());
+    reply.input_tokens = Some(30_000);
+    reply.cached_tokens = Some(10_000);
+    reply.output_tokens = Some(11_230);
+    reply.reasoning_tokens = Some(512);
+    reply.cost_usd = Some(0.0042);
+    scenario.app_mut().seed_conversation_for_test(
+        chat_id,
+        &[crate::storage::NewMessage::user("hello".to_string()), reply],
+    );
+    scenario.app_mut().set_spent_for_test(Some(0.05));
+    scenario
+        .app_mut()
+        .set_reply_timing_for_test(1_000, 4_200, 1_200);
+    scenario.keep_reply_timings();
+    scenario.redraw();
+    scenario
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn context_panel_and_footer_snapshots_at_80_and_130_columns() {
+    for width in [80, 130] {
+        let scenario = context_scenario(width, 40).await;
+        assert!(scenario.screen().contains("Context"));
+        let name = format!("context_panel_and_footer_{width}_columns");
+        insta::assert_snapshot!(name, scenario.screen());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hidden_sidebar_header_summary_snapshots_at_80_and_130_columns() {
+    for width in [80, 130] {
+        let mut scenario = context_scenario(width, 40).await;
+        scenario.keys("ctrl+b");
+        assert!(!scenario.app().sidebar_visible());
+        let screen = scenario.screen();
+        assert!(screen.contains("41.2k · 4% · $0.05"), "screen:\n{screen}");
+        let name = format!("context_header_summary_{width}_columns");
+        insta::assert_snapshot!(name, screen);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_context_panel_hides_when_the_chat_list_would_drop_below_five_rows() {
+    let tall = context_scenario(120, 24).await;
+    assert!(tall.app().context_panel_visible());
+    let five_rows = context_scenario(120, 22).await;
+    assert!(five_rows.app().context_panel_visible());
+    let short = context_scenario(120, 21).await;
+    assert!(!short.app().context_panel_visible());
+    let screen = short.screen();
+    assert!(!screen.contains("Context"), "screen:\n{screen}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_priced_replies_show_the_second_context_and_total_spend() {
+    let mut scenario = Scenario::with_chats(&[("Chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_TEXT)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("first");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+    scenario.type_text("second");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    let screen = scenario.screen();
+    assert!(screen.contains("37 tokens"), "screen:\n{screen}");
+    assert!(screen.contains("0% of 1M"), "screen:\n{screen}");
+    assert!(screen.contains("$0.0006 spent (est.)"), "screen:\n{screen}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unpriced_model_says_no_prices_in_the_context_panel() {
+    let mut scenario =
+        Scenario::with_size_and_chats(130, 40, &[("Chat", "openai", "gpt-6.2-astra")]).await;
+    let chat_id = scenario.chat_id(0);
+    let mut reply = crate::storage::NewMessage::assistant(
+        "Answer".to_string(),
+        "openai".to_string(),
+        "gpt-6.2-astra".to_string(),
+    );
+    reply.input_tokens = Some(100);
+    reply.output_tokens = Some(20);
+    scenario.app_mut().seed_conversation_for_test(
+        chat_id,
+        &[crate::storage::NewMessage::user("hello".to_string()), reply],
+    );
+    scenario.redraw();
+    let screen = scenario.screen();
+    assert!(
+        screen.contains("no prices for openai:gpt"),
+        "screen:\n{screen}"
+    );
+    assert!(!screen.contains("$0.00"), "screen:\n{screen}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_header_drops_the_context_summary_before_the_prompt_path() {
+    let mut scenario = context_scenario(60, 40).await;
+    scenario.keys("ctrl+b");
+    let screen = scenario.screen();
+    let header = screen.lines().next().unwrap_or_default();
+    assert!(header.contains("prompt: none"), "header:\n{header}");
+    assert!(!header.contains("41.2k"), "header:\n{header}");
+}

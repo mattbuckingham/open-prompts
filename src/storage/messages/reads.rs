@@ -15,10 +15,18 @@ impl Store {
         let raw = self
             .conn
             .query_row(
-                "SELECT id, chat_id, position, role, content, provider, model, native,
-                        thinking, status, stop_reason, input_tokens, output_tokens,
-                        edited, created_at
-                 FROM messages WHERE id = ?1",
+                "SELECT m.id, m.chat_id, m.position, m.role, m.content, m.provider,
+                        m.model, m.native, m.thinking, m.status, m.stop_reason,
+                        m.input_tokens, m.cached_tokens, m.cache_write_tokens,
+                        m.cache_write_1h_tokens, m.output_tokens, m.reasoning_tokens,
+                        m.cost_usd, m.edited, m.created_at,
+                        (SELECT started_at FROM exchanges WHERE message_id = m.id
+                         ORDER BY id DESC LIMIT 1),
+                        (SELECT finished_at FROM exchanges WHERE message_id = m.id
+                         ORDER BY id DESC LIMIT 1),
+                        (SELECT first_token_at FROM exchanges WHERE message_id = m.id
+                         ORDER BY id DESC LIMIT 1)
+                 FROM messages m WHERE m.id = ?1",
                 [id],
                 raw_message,
             )
@@ -36,10 +44,18 @@ impl Store {
     /// than being skipped, so the caller does not silently lose a message.
     pub fn messages(&self, chat_id: ChatId) -> Result<Vec<Message>> {
         let mut statement = self.conn.prepare(
-            "SELECT id, chat_id, position, role, content, provider, model, native,
-                    thinking, status, stop_reason, input_tokens, output_tokens,
-                    edited, created_at
-             FROM messages WHERE chat_id = ?1 ORDER BY position",
+            "SELECT m.id, m.chat_id, m.position, m.role, m.content, m.provider,
+                    m.model, m.native, m.thinking, m.status, m.stop_reason,
+                    m.input_tokens, m.cached_tokens, m.cache_write_tokens,
+                    m.cache_write_1h_tokens, m.output_tokens, m.reasoning_tokens,
+                    m.cost_usd, m.edited, m.created_at,
+                    (SELECT started_at FROM exchanges WHERE message_id = m.id
+                     ORDER BY id DESC LIMIT 1),
+                    (SELECT finished_at FROM exchanges WHERE message_id = m.id
+                     ORDER BY id DESC LIMIT 1),
+                    (SELECT first_token_at FROM exchanges WHERE message_id = m.id
+                     ORDER BY id DESC LIMIT 1)
+             FROM messages m WHERE m.chat_id = ?1 ORDER BY m.position",
         )?;
         let rows = statement.query_map([chat_id], raw_message)?;
         let mut messages = Vec::new();
@@ -111,9 +127,17 @@ struct RawMessage {
     status: String,
     stop_reason: Option<String>,
     input_tokens: Option<u32>,
+    cached_tokens: Option<u32>,
+    cache_write_tokens: Option<u32>,
+    cache_write_1h_tokens: Option<u32>,
     output_tokens: Option<u32>,
+    reasoning_tokens: Option<u32>,
+    cost_usd: Option<f64>,
     edited: bool,
     created_at: i64,
+    started_at: Option<i64>,
+    finished_at: Option<i64>,
+    first_token_at: Option<i64>,
 }
 
 fn raw_message(row: &Row<'_>) -> rusqlite::Result<RawMessage> {
@@ -130,9 +154,17 @@ fn raw_message(row: &Row<'_>) -> rusqlite::Result<RawMessage> {
         status: row.get(9)?,
         stop_reason: row.get(10)?,
         input_tokens: row.get(11)?,
-        output_tokens: row.get(12)?,
-        edited: row.get(13)?,
-        created_at: row.get(14)?,
+        cached_tokens: row.get(12)?,
+        cache_write_tokens: row.get(13)?,
+        cache_write_1h_tokens: row.get(14)?,
+        output_tokens: row.get(15)?,
+        reasoning_tokens: row.get(16)?,
+        cost_usd: row.get(17)?,
+        edited: row.get(18)?,
+        created_at: row.get(19)?,
+        started_at: row.get(20)?,
+        finished_at: row.get(21)?,
+        first_token_at: row.get(22)?,
     })
 }
 
@@ -155,9 +187,17 @@ impl RawMessage {
             status: MessageStatus::parse(&self.status)?,
             stop_reason: self.stop_reason,
             input_tokens: self.input_tokens,
+            cached_tokens: self.cached_tokens,
+            cache_write_tokens: self.cache_write_tokens,
+            cache_write_1h_tokens: self.cache_write_1h_tokens,
             output_tokens: self.output_tokens,
+            reasoning_tokens: self.reasoning_tokens,
+            cost_usd: self.cost_usd,
             edited: self.edited,
             created_at: self.created_at,
+            started_at: self.started_at,
+            finished_at: self.finished_at,
+            first_token_at: self.first_token_at,
             attachments: Vec::new(),
         })
     }

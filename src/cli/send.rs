@@ -87,6 +87,8 @@ pub(super) async fn send_saved(config: Config, mut prepared: SavedSend) -> anyho
     let chat_id = prepared.chat.id;
     let outcome = wait_for_outcome(&mut receiver, &generations, chat_id).await?;
     let result = outcome.result.clone();
+    let target = format!("{}:{}", prepared.chat.provider, prepared.chat.model);
+    let model = config.models.get(&target).cloned();
     tokio::task::spawn_blocking(move || {
         generations.finish(
             &mut prepared.store,
@@ -94,6 +96,7 @@ pub(super) async fn send_saved(config: Config, mut prepared: SavedSend) -> anyho
             prepared.exchange_id,
             outcome,
             &prepared.secrets,
+            model.as_ref(),
         )
     })
     .await
@@ -112,7 +115,7 @@ async fn wait_for_outcome(
 ) -> anyhow::Result<SendOutcome> {
     loop {
         match receiver.recv().await {
-            Some(AppEvent::Finished { outcome, .. }) => return Ok(outcome),
+            Some(AppEvent::Finished { outcome, .. }) => return Ok(*outcome),
             Some(event) => {
                 if let Err(error) = report_event(event) {
                     generations.cancel(chat_id);

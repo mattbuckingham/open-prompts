@@ -79,6 +79,17 @@ pub(crate) struct Conversation {
     pub(crate) chat: Chat,
     pub(crate) messages: Vec<Message>,
     pub(crate) prompt: PromptState,
+    pub(crate) spent_usd: Option<f64>,
+}
+
+/// Figures for the sidebar context panel and the hidden-sidebar header summary.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ContextSummary {
+    pub(crate) tokens: Option<u64>,
+    pub(crate) context_window: Option<u64>,
+    pub(crate) spent_usd: Option<f64>,
+    pub(crate) has_prices: bool,
+    pub(crate) target: String,
 }
 
 pub(crate) struct Composer {
@@ -452,6 +463,32 @@ impl App {
         self.view.conversation.as_ref()
     }
 
+    /// The open chat's last finished reply and its stored spend, when there is a reply.
+    pub(crate) fn context_summary(&self) -> Option<ContextSummary> {
+        let conversation = self.view.conversation.as_ref()?;
+        let last = conversation
+            .messages
+            .iter()
+            .rev()
+            .find(|message| message.role == Role::Assistant)?;
+        let tokens = match (last.input_tokens, last.output_tokens) {
+            (None, None) => None,
+            (input, output) => Some(u64::from(input.unwrap_or(0)) + u64::from(output.unwrap_or(0))),
+        };
+        let target = format!("{}:{}", conversation.chat.provider, conversation.chat.model);
+        let model = self.config.models.get(&target);
+        let context_window = model.and_then(|model| model.context_window);
+        let has_prices = model
+            .is_some_and(|model| model.prices.input.is_some() && model.prices.output.is_some());
+        Some(ContextSummary {
+            tokens,
+            context_window,
+            spent_usd: conversation.spent_usd,
+            has_prices,
+            target,
+        })
+    }
+
     pub(crate) fn selected_message_id(&self) -> Option<MessageId> {
         self.view.selected_message
     }
@@ -632,6 +669,19 @@ impl App {
 
     pub(crate) fn sidebar_visible(&self) -> bool {
         self.sidebar_visible
+    }
+
+    /// The context panel needs three lines and the chat list keeps at least five rows.
+    pub(crate) fn context_panel_visible(&self) -> bool {
+        if self.context_summary().is_none() {
+            return false;
+        }
+        let rows = chat_list::chat_list_rows_for(
+            self.screen_height,
+            self.prompt_box_height(),
+            chat_list::CONTEXT_PANEL_LINES,
+        );
+        rows / chat_list::CHAT_ROW_LINES >= chat_list::MIN_PANEL_CHAT_ROWS
     }
 
     pub(crate) fn prompt(&self) -> &TextArea<'static> {

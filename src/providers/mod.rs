@@ -61,8 +61,15 @@ pub struct BuiltRequest {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Usage {
+    /// The whole prompt, including cached tokens and cache writes.
     pub input_tokens: Option<u64>,
+    pub cached_tokens: Option<u64>,
+    /// Five-minute cache writes (or the total when no breakdown is given).
+    pub cache_write_tokens: Option<u64>,
+    pub cache_write_1h_tokens: Option<u64>,
+    /// Everything billed as output, including reasoning.
     pub output_tokens: Option<u64>,
+    pub reasoning_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,7 +78,11 @@ pub enum StreamEvent {
     ThinkingDelta(String),
     Usage {
         input_tokens: Option<u64>,
+        cached_tokens: Option<u64>,
+        cache_write_tokens: Option<u64>,
+        cache_write_1h_tokens: Option<u64>,
         output_tokens: Option<u64>,
+        reasoning_tokens: Option<u64>,
     },
     Stop {
         reason: String,

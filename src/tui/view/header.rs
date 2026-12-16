@@ -7,7 +7,8 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::super::app::{App, PromptState};
+use super::super::app::{App, ContextSummary, PromptState};
+use super::{format_compact_tokens, format_cost, format_percent};
 
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     if app.sidebar_visible() {
@@ -55,7 +56,22 @@ fn draw_chat_header(frame: &mut Frame, area: Rect, app: &App) {
     };
     let prefix = format!(" {} · ", chat.title);
     let target = format!("{}:{}", chat.provider, chat.model);
-    let suffix = format!(" · {prompt}");
+    let prompt_suffix = format!(" · {prompt}");
+    let summary = if app.sidebar_visible() {
+        None
+    } else {
+        app.context_summary().as_ref().and_then(header_summary_text)
+    };
+    let mut suffix = prompt_suffix.clone();
+    if let Some(summary) = summary {
+        let with_summary = format!("{prompt_suffix} · {summary}");
+        let base_width = Span::raw(prefix.as_str()).width()
+            + Span::raw(target.as_str()).width()
+            + Span::raw(with_summary.as_str()).width();
+        if base_width <= usize::from(area.width) {
+            suffix = with_summary;
+        }
+    }
     let prefix_width = u16::try_from(Span::raw(prefix.as_str()).width()).unwrap_or(u16::MAX);
     let target_width = u16::try_from(Span::raw(target.as_str()).width()).unwrap_or(u16::MAX);
     let start = area.x.saturating_add(prefix_width);
@@ -74,6 +90,27 @@ fn draw_chat_header(frame: &mut Frame, area: Rect, app: &App) {
         Span::raw(suffix),
     ]);
     frame.render_widget(Paragraph::new(line).style(theme.base()), area);
+}
+
+fn header_summary_text(summary: &ContextSummary) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(tokens) = summary.tokens {
+        parts.push(format_compact_tokens(tokens));
+        if let Some(window) = summary.context_window {
+            parts.push(format_percent(tokens, window));
+        }
+    }
+    if summary.has_prices {
+        parts.push(format!(
+            "${}",
+            format_cost(summary.spent_usd.unwrap_or_default())
+        ));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" · "))
+    }
 }
 
 fn changed_label(modified: Option<SystemTime>) -> String {

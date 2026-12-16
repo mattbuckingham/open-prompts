@@ -1182,7 +1182,7 @@ does when a stream fails.
 From comparing OpenCode's terminal UI with ours (2026-12-16). Both tasks are TUI work, so as in
 T28–T31 each UI change comes with a scenario test that fails before the change.
 
-### [ ] T41. Token usage, estimated cost and the context panel (F1, F1.9, F3, F3.11–F3.13, F10.15)
+### [x] T41. Token usage, estimated cost and the context panel (F1, F1.9, F3, F3.11–F3.13, F10.15)
 - **Model facts in config** (new `config/models.rs`): parse `[models."provider:model"]`
   (`context_window`, `input`, `output`, `cache_read`, `cache_write`, `cache_write_1h`, and a
   `long_prompt` table with `over` and the same price keys). Unknown keys are errors naming the
@@ -1400,3 +1400,4 @@ scenario test that fails before the change.
 - T39 — 2026-12-16 — PR #66 — Help paging by scroll body height, wrapped KEY CLASHES and aligned headings/rows, palette key-column gap, wrapped pop-up hints with reserved height, singular confirm counts and one-indent confirm bodies.
 - T40 — 2026-12-17 — PR #70 — `models` exits 1 when a provider fails and prints one heading with the error under it; `toml` keeps `default_params` key order; two tmux smoke tests wait for first-frame content.
 - T43 — 2026-12-17 — PR #71 — Mouse clicks redraw and clear status at once, scenario harness draws only when dirty, wheel scrolls lists without moving selection, selected messages mark every line, textarea clicks place the cursor, outside clicks close list pop-ups, header target and footer keys are clickable, help Mouse note updated.
+- T41 — 2026-12-17 — PR #72 — Model prices and context windows in `[models]`, cache/reasoning usage from every adapter, migration 2 for usage/cost/first-token timing, cost estimates, reply usage footer, sidebar context panel, hidden-sidebar header summary and help prices note.

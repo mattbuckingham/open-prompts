@@ -43,7 +43,7 @@ const KEY_SECTIONS: &[(&str, &[(&str, &str)])] = &[
     ("Confirm dialogs", confirm::KEYS),
 ];
 
-const NOTE_ROWS: u16 = 7;
+const NOTE_ROWS: u16 = 8;
 
 const MOUSE_LINES: [&str; 5] = [
     " Click a pane to focus it; the wheel scrolls the pane or pop-up under it.",
@@ -144,6 +144,10 @@ fn draw_notes(frame: &mut Frame, area: Rect, theme: Theme) {
             theme.muted(),
         ),
     ]));
+    lines.push(Line::from(Span::styled(
+        " Estimates from built-in or [models] prices; see PROVIDERS.md.",
+        theme.muted(),
+    )));
     frame.render_widget(Paragraph::new(lines).style(theme.base()), area);
 }
 

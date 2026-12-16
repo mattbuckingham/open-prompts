@@ -4,7 +4,6 @@ expression: screen
 ---
 "┌ Help · F1 or Esc closes · PgUp/PgDn scroll · copy: terminal must allow OSC 52 ───────────────────────────────────────┐"
 "│ The footer shows the keys for where you are. Ctrl+P runs any command by name.                                        │"
-"│ Esc  focus prompt                                          type  filter commands                                     │"
 "│ MODEL PICKER                                               Backspace  delete a character                             │"
 "│ type  filter                                               ↑/↓  move selection                                       │"
 "│ Backspace  delete                                          Enter  run the command                                    │"
@@ -41,6 +40,7 @@ expression: screen
 "│ select text; mouse = false turns capture off; edit pop-ups ignore                                                    │"
 "│ outside clicks.                                                                                                      │"
 "│ THEME dark · change with theme in [settings] in the config file                                                      │"
+"│ Estimates from built-in or [models] prices; see PROVIDERS.md.                                                        │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
 
 cursor: hidden

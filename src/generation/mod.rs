@@ -7,11 +7,12 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use crate::config::ModelInfo;
 use crate::engine::{self, AppEvent, SendOutcome, SendResult};
 use crate::providers::{Accumulator, StreamEvent};
 use crate::storage::{
     Chat, ChatId, ExchangeId, ExchangeUpdate, MessageId, MessageStatus, NewMessage, Outcome,
-    StorageError, Store,
+    StorageError, Store, now_millis,
 };
 use crate::wire::WireRequest;
 
@@ -23,6 +24,8 @@ pub struct Generation {
     pub cancel: CancellationToken,
     pub text: String,
     pub thinking: String,
+    /// Unix milliseconds of the first text or thinking delta.
+    first_token_at: Option<i64>,
     /// Kept so a task that ends without reporting can be noticed instead of locking the chat.
     task: JoinHandle<()>,
 }
@@ -60,8 +63,18 @@ impl Generations {
             return;
         };
         match event {
-            StreamEvent::TextDelta(text) => generation.text.push_str(text),
-            StreamEvent::ThinkingDelta(text) => generation.thinking.push_str(text),
+            StreamEvent::TextDelta(text) => {
+                if generation.first_token_at.is_none() {
+                    generation.first_token_at = Some(now_millis());
+                }
+                generation.text.push_str(text);
+            }
+            StreamEvent::ThinkingDelta(text) => {
+                if generation.first_token_at.is_none() {
+                    generation.first_token_at = Some(now_millis());
+                }
+                generation.thinking.push_str(text);
+            }
             StreamEvent::Usage { .. }
             | StreamEvent::Stop { .. }
             | StreamEvent::ProviderError(_) => {}
@@ -97,9 +110,18 @@ impl Generations {
         exchange_id: ExchangeId,
         outcome: SendOutcome,
         secrets: &[String],
+        model: Option<&ModelInfo>,
     ) -> Result<MessageId, StorageError> {
-        self.remove(chat.id);
-        persist_finished(store, chat, exchange_id, outcome, secrets)
+        let first_token_at = self.remove(chat.id).and_then(|g| g.first_token_at);
+        persist_finished(
+            store,
+            chat,
+            exchange_id,
+            outcome,
+            secrets,
+            model,
+            first_token_at,
+        )
     }
 
     fn insert(&mut self, generation: Generation) -> bool {
@@ -144,6 +166,7 @@ pub fn start(task: GenerationTask, generations: &mut Generations) -> Result<(), 
         cancel,
         text: String::new(),
         thinking: String::new(),
+        first_token_at: None,
         task,
     });
     Ok(())
@@ -164,7 +187,7 @@ fn spawn(task: GenerationTask, cancel: CancellationToken) -> JoinHandle<()> {
         let _ = task.events.send(AppEvent::Finished {
             chat_id: task.chat_id,
             exchange_id: task.exchange_id,
-            outcome,
+            outcome: Box::new(outcome),
         });
     })
 }
@@ -176,6 +199,8 @@ fn persist_finished(
     exchange_id: ExchangeId,
     outcome: SendOutcome,
     secrets: &[String],
+    model: Option<&ModelInfo>,
+    first_token_at: Option<i64>,
 ) -> Result<MessageId, StorageError> {
     let SendOutcome {
         finished,
@@ -197,12 +222,18 @@ fn persist_finished(
             (MessageStatus::Error, content)
         }
     };
+    let cost_usd = model.and_then(|info| engine::cost(&finished.usage, info));
 
     let mut message = NewMessage::assistant(content, chat.provider.clone(), chat.model.clone());
     message.status = status;
     message.stop_reason = finished.stop_reason;
     message.input_tokens = token_count(finished.usage.input_tokens);
+    message.cached_tokens = token_count(finished.usage.cached_tokens);
+    message.cache_write_tokens = token_count(finished.usage.cache_write_tokens);
+    message.cache_write_1h_tokens = token_count(finished.usage.cache_write_1h_tokens);
     message.output_tokens = token_count(finished.usage.output_tokens);
+    message.reasoning_tokens = token_count(finished.usage.reasoning_tokens);
+    message.cost_usd = cost_usd;
     if !finished.thinking.is_empty() {
         message.thinking = Some(finished.thinking);
     }
@@ -216,6 +247,8 @@ fn persist_finished(
         response_headers,
         response_raw: Some(response_raw),
         outcome: exchange_outcome,
+        first_token_at,
+        cost_usd,
     };
     store.record_generation(chat.id, &message, exchange_id, &update, secrets)
 }

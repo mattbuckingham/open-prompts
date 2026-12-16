@@ -138,7 +138,9 @@ pub struct OpenAiAccumulator {
     text: String,
     thinking: String,
     input_tokens: Option<u64>,
+    cached_tokens: Option<u64>,
     output_tokens: Option<u64>,
+    reasoning_tokens: Option<u64>,
     stop_reason: Option<String>,
     stop_reported: bool,
 }
@@ -176,7 +178,11 @@ impl OpenAiAccumulator {
             native: None,
             usage: Usage {
                 input_tokens: self.input_tokens,
+                cached_tokens: self.cached_tokens,
+                cache_write_tokens: None,
+                cache_write_1h_tokens: None,
                 output_tokens: self.output_tokens,
+                reasoning_tokens: self.reasoning_tokens,
             },
             stop_reason: self.stop_reason,
         }
@@ -220,19 +226,44 @@ impl OpenAiAccumulator {
         let Some(usage) = data.get("usage").and_then(Value::as_object) else {
             return;
         };
-        let input_tokens = usage.get("prompt_tokens").and_then(Value::as_u64);
-        let output_tokens = usage.get("completion_tokens").and_then(Value::as_u64);
-        if input_tokens.is_some() {
-            self.input_tokens = input_tokens;
+        if let Some(tokens) = usage.get("prompt_tokens").and_then(Value::as_u64) {
+            self.input_tokens = Some(tokens);
         }
-        if output_tokens.is_some() {
-            self.output_tokens = output_tokens;
+        let cached = usage
+            .get("prompt_tokens_details")
+            .and_then(|details| details.get("cached_tokens"))
+            .and_then(Value::as_u64)
+            .or_else(|| usage.get("prompt_cache_hit_tokens").and_then(Value::as_u64));
+        if cached.is_some() {
+            self.cached_tokens = cached;
+        }
+        if let Some(tokens) = usage.get("completion_tokens").and_then(Value::as_u64) {
+            self.output_tokens = Some(tokens);
+        }
+        let reasoning = usage
+            .get("completion_tokens_details")
+            .and_then(|details| details.get("reasoning_tokens"))
+            .and_then(Value::as_u64);
+        if reasoning.is_some() {
+            self.reasoning_tokens = reasoning;
         }
         // A usage object with no counts would show an empty usage line.
-        if input_tokens.is_some() || output_tokens.is_some() {
+        let current = Usage {
+            input_tokens: self.input_tokens,
+            cached_tokens: self.cached_tokens,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
+            output_tokens: self.output_tokens,
+            reasoning_tokens: self.reasoning_tokens,
+        };
+        if current != Usage::default() {
             events.push(StreamEvent::Usage {
-                input_tokens: self.input_tokens,
-                output_tokens: self.output_tokens,
+                input_tokens: current.input_tokens,
+                cached_tokens: current.cached_tokens,
+                cache_write_tokens: current.cache_write_tokens,
+                cache_write_1h_tokens: current.cache_write_1h_tokens,
+                output_tokens: current.output_tokens,
+                reasoning_tokens: current.reasoning_tokens,
             });
         }
     }

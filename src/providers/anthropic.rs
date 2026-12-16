@@ -145,7 +145,13 @@ pub struct AnthropicAccumulator {
     blocks: BTreeMap<usize, Value>,
     text: String,
     thinking: String,
-    input_tokens: Option<u64>,
+    base_input_tokens: Option<u64>,
+    cached_tokens: Option<u64>,
+    cache_creation_total: Option<u64>,
+    cache_write_tokens: Option<u64>,
+    cache_write_1h_tokens: Option<u64>,
+    cache_write_reported: bool,
+    cache_write_1h_reported: bool,
     output_tokens: Option<u64>,
     stop_reason: Option<String>,
     stop_details: Option<Value>,
@@ -183,6 +189,7 @@ impl AnthropicAccumulator {
     }
 
     pub fn finish(self) -> Finished {
+        let usage = self.usage();
         let native = if self.blocks.is_empty() {
             None
         } else {
@@ -192,20 +199,85 @@ impl AnthropicAccumulator {
             text: self.text,
             thinking: self.thinking,
             native,
-            usage: Usage {
-                input_tokens: self.input_tokens,
-                output_tokens: self.output_tokens,
-            },
+            usage,
             stop_reason: self.stop_reason,
+        }
+    }
+
+    fn usage(&self) -> Usage {
+        let cached = self.cached_tokens.unwrap_or(0);
+        let creation_total = self.cache_creation_total.or_else(|| {
+            if self.cache_write_reported || self.cache_write_1h_reported {
+                Some(self.cache_write_tokens.unwrap_or(0) + self.cache_write_1h_tokens.unwrap_or(0))
+            } else {
+                None
+            }
+        });
+        let input_tokens = if self.base_input_tokens.is_some()
+            || self.cached_tokens.is_some()
+            || creation_total.is_some()
+        {
+            Some(self.base_input_tokens.unwrap_or(0) + cached + creation_total.unwrap_or(0))
+        } else {
+            None
+        };
+        let cache_write_tokens = self.cache_write_tokens.or({
+            if !self.cache_write_1h_reported {
+                self.cache_creation_total
+            } else {
+                None
+            }
+        });
+        Usage {
+            input_tokens,
+            cached_tokens: self.cached_tokens,
+            cache_write_tokens,
+            cache_write_1h_tokens: self.cache_write_1h_tokens,
+            output_tokens: self.output_tokens,
+            reasoning_tokens: None,
+        }
+    }
+
+    fn apply_usage(&mut self, usage: &Value) {
+        if let Some(value) = usage.get("input_tokens").and_then(Value::as_u64) {
+            self.base_input_tokens = Some(value);
+        }
+        if let Some(value) = usage.get("cache_read_input_tokens").and_then(Value::as_u64) {
+            self.cached_tokens = Some(value);
+        }
+        if let Some(value) = usage
+            .get("cache_creation_input_tokens")
+            .and_then(Value::as_u64)
+        {
+            self.cache_creation_total = Some(value);
+        }
+        if let Some(creation) = usage.get("cache_creation") {
+            if let Some(value) = creation
+                .get("ephemeral_5m_input_tokens")
+                .and_then(Value::as_u64)
+            {
+                self.cache_write_tokens = Some(value);
+                self.cache_write_reported = true;
+            }
+            if let Some(value) = creation
+                .get("ephemeral_1h_input_tokens")
+                .and_then(Value::as_u64)
+            {
+                self.cache_write_1h_tokens = Some(value);
+                self.cache_write_1h_reported = true;
+            }
+        }
+        if let Some(value) = usage.get("output_tokens").and_then(Value::as_u64) {
+            self.output_tokens = Some(value);
         }
     }
 
     /// `message_start` also carries a placeholder output count, which the real one
     /// in `message_delta` replaces.
     fn start_message(&mut self, data: &Value) {
-        self.input_tokens = data
-            .pointer("/message/usage/input_tokens")
-            .and_then(Value::as_u64);
+        if let Some(usage) = data.pointer("/message/usage") {
+            self.apply_usage(usage);
+        }
     }
 
     fn start_block(&mut self, data: &Value) {
@@ -273,16 +345,21 @@ impl AnthropicAccumulator {
             // Details describe the reason, so they are kept only with one.
             self.stop_details = data.pointer("/delta/stop_details").cloned();
         }
-        if let Some(output_tokens) = data.pointer("/usage/output_tokens").and_then(Value::as_u64) {
-            self.output_tokens = Some(output_tokens);
+        if let Some(usage) = data.get("usage") {
+            self.apply_usage(usage);
         }
 
         let mut events = Vec::new();
+        let usage = self.usage();
         // A usage object with no counts would show an empty usage line.
-        if self.input_tokens.is_some() || self.output_tokens.is_some() {
+        if usage != Usage::default() {
             events.push(StreamEvent::Usage {
-                input_tokens: self.input_tokens,
-                output_tokens: self.output_tokens,
+                input_tokens: usage.input_tokens,
+                cached_tokens: usage.cached_tokens,
+                cache_write_tokens: usage.cache_write_tokens,
+                cache_write_1h_tokens: usage.cache_write_1h_tokens,
+                output_tokens: usage.output_tokens,
+                reasoning_tokens: usage.reasoning_tokens,
             });
         }
         // Anthropic sends one `message_delta`, but a repeated frame must not

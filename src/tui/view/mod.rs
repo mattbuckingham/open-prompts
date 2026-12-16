@@ -104,6 +104,62 @@ pub(crate) fn focus_block(block: Block<'static>, theme: Theme) -> Block<'static>
         .title_style(theme.accent().add_modifier(Modifier::BOLD))
 }
 
+/// Group digits with commas: `12345` → `12,345`.
+pub(crate) fn format_tokens(count: u64) -> String {
+    let digits = count.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, character) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(character);
+    }
+    out
+}
+
+/// Four decimals under a cent so small estimates stay visible, otherwise two.
+pub(crate) fn format_cost(cost: f64) -> String {
+    if cost < 0.01 {
+        format!("{cost:.4}")
+    } else {
+        format!("{cost:.2}")
+    }
+}
+
+/// Short token figure for the hidden-sidebar header: `41230` → `41.2k`.
+pub(crate) fn format_compact_tokens(tokens: u64) -> String {
+    if tokens >= 1_000_000 {
+        return format!("{}M", trimmed_decimal(tokens as f64 / 1_000_000.0));
+    }
+    if tokens >= 1_000 {
+        return format!("{}k", trimmed_decimal(tokens as f64 / 1_000.0));
+    }
+    tokens.to_string()
+}
+
+/// Context window in readable units: `1000000` → `1M`, `200000` → `200k`.
+pub(crate) fn format_context_window(window: u64) -> String {
+    if window >= 1_000_000 {
+        format!("{}M", trimmed_decimal(window as f64 / 1_000_000.0))
+    } else if window >= 1_000 {
+        format!("{}k", trimmed_decimal(window as f64 / 1_000.0))
+    } else {
+        window.to_string()
+    }
+}
+
+fn trimmed_decimal(value: f64) -> String {
+    let text = format!("{value:.1}");
+    text.trim_end_matches(".0").to_string()
+}
+
+pub(crate) fn format_percent(tokens: u64, window: u64) -> String {
+    if window == 0 {
+        return "0%".to_string();
+    }
+    format!("{:.0}%", tokens as f64 * 100.0 / window as f64)
+}
+
 #[cfg(test)]
 pub(crate) fn style_summary(buffer: &ratatui::buffer::Buffer) -> String {
     use std::collections::BTreeMap;
@@ -189,6 +245,19 @@ mod tests {
     #[test]
     fn chat_list_snapshot_at_80x24() {
         insta::assert_snapshot!("chat_list_80x24", render_app(&chat_list_app(), 80, 24));
+    }
+
+    #[test]
+    fn figures_are_grouped_and_formatted_for_the_panel_and_header() {
+        assert_eq!(format_tokens(12_345), "12,345");
+        assert_eq!(format_tokens(999), "999");
+        assert_eq!(format_compact_tokens(41_230), "41.2k");
+        assert_eq!(format_compact_tokens(1_000_000), "1M");
+        assert_eq!(format_context_window(1_000_000), "1M");
+        assert_eq!(format_context_window(200_000), "200k");
+        assert_eq!(format_percent(41_230, 1_000_000), "4%");
+        assert_eq!(format_cost(0.0042), "0.0042");
+        assert_eq!(format_cost(0.05), "0.05");
     }
 
     #[test]

@@ -17,10 +17,21 @@ pub(super) const CHAT_ROW_LINES: u16 = 2;
 /// counted in `non_conversation_rows`.
 const SIDEBAR_CHROME_ROWS: u16 = 1;
 
+/// The context panel is three lines tall (Context, tokens, spent).
+pub(super) const CONTEXT_PANEL_LINES: u16 = 3;
+
+/// The chat list keeps at least five chats before the context panel is shown.
+pub(super) const MIN_PANEL_CHAT_ROWS: u16 = 5;
+
+pub(super) fn chat_list_rows_for(screen_height: u16, prompt_height: u16, panel_lines: u16) -> u16 {
+    screen_height
+        .saturating_sub(non_conversation_rows(prompt_height) + SIDEBAR_CHROME_ROWS)
+        .saturating_sub(panel_lines)
+}
+
 /// How many chats the sidebar can show at the current height.
 pub(crate) fn visible_chat_rows_for(screen_height: u16, prompt_height: u16) -> usize {
-    let rows =
-        screen_height.saturating_sub(non_conversation_rows(prompt_height) + SIDEBAR_CHROME_ROWS);
+    let rows = chat_list_rows_for(screen_height, prompt_height, 0);
     usize::from((rows / CHAT_ROW_LINES).max(1))
 }
 
@@ -56,7 +67,16 @@ impl App {
     }
 
     pub(crate) fn visible_chat_rows(&self) -> usize {
-        visible_chat_rows_for(self.screen_height, self.prompt_box_height())
+        if self.context_panel_visible() {
+            let rows = chat_list_rows_for(
+                self.screen_height,
+                self.prompt_box_height(),
+                CONTEXT_PANEL_LINES,
+            );
+            usize::from((rows / CHAT_ROW_LINES).max(1))
+        } else {
+            visible_chat_rows_for(self.screen_height, self.prompt_box_height())
+        }
     }
 
     pub(super) fn clamp_list_top(&mut self) {
@@ -118,11 +138,19 @@ impl App {
                 return;
             }
         };
+        let spent_usd = match self.store.chat_spent_usd(chat_id) {
+            Ok(spent) => spent,
+            Err(error) => {
+                self.status = Some(format!("Cannot read the chat's spend: {error}"));
+                return;
+            }
+        };
         let prompt = prompt_state(chat.prompt_path.as_deref());
         self.view.conversation = Some(Conversation {
             chat,
             messages,
             prompt,
+            spent_usd,
         });
         self.view.selected_message = None;
         self.view.expanded_thinking.clear();
