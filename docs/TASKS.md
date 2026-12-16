@@ -63,6 +63,12 @@ can run in parallel; each still starts from the latest `main`.
   touches `providers/`, `config/`, `storage/`, `generation/` and the sidebar, header and
   conversation views, so it can run alongside T40 but shares `tui/view/` with T39: whichever
   merges second rebases. T42 needs T41 (both draw in the sidebar and the chat list).
+- **Mouse fixes:** T43 needs nothing open and should go **before T41 and T42**: it fixes clicks
+  that look like they do nothing, and it touches `tui/app/mouse.rs`, `tui/app/chat_list.rs`,
+  `tui/view/sidebar.rs`, `tui/view/conversation.rs`, `tui/view/header.rs` and the list pop-ups
+  in `tui/screens/`, which T41 and T42 also change. If they are already in flight, whichever
+  merges second rebases. It can run alongside T40 (CLI files and `tests/tmux.rs`; if both add
+  tmux tests, the second rebases).
 
 ---
 
@@ -1225,6 +1231,84 @@ T28–T31 each UI change comes with a scenario test that fails before the change
   chat leaves no mark. Picker: after chats on two targets, they are the first two rows, newest
   first, not repeated below (F5.5); filtering keeps the recent match first. Palette lists "Next
   unread chat"; help lists **u**.
+
+## Mouse fixes (from the 2026-12-16 mouse test)
+
+Bucky found clicking in the app "does nothing" in places. A full mouse test of main (0a5f782,
+write-up in the project files, `open-prompts-bugs/mouse-test-2026-12-16.md`) found T32's
+handlers mostly right but three bugs and some gaps. As in T28–T31, each change comes with a
+scenario test that fails before the change.
+
+### [ ] T43. Mouse: clicks redraw at once, the wheel scrolls lists, pop-ups close on an outside click (F10, F10.4–F10.6, F10.16–F10.18)
+- **Clicks that only select or focus must redraw** (`tui/app/mouse.rs`). Today
+  `click_conversation`, `click_chips` and the focus-only path of `click_sidebar` (a click on the
+  border or an empty row) change state but never set `needs_redraw`, so the screen keeps the
+  old frame until the next key press or resize: clicking a message seems to do nothing. Set
+  `needs_redraw` once at the top of `handle_mouse` for every `Down` event, rather than in each
+  branch, so a new click target can't forget it. Wheel and move events keep setting it only
+  when something changed. In the same place, clear `status` on a click, as `handle_key` does
+  for a key press.
+- **The harness must catch a missing redraw** (`tui/scenario.rs`). The scenario draws after
+  every event, which hid this bug. Make `feed`'s callers draw only when `app.needs_redraw` is
+  set, then clear it, as `draw_pending` in `tui/mod.rs` does; keep `redraw()` for tests that
+  want a forced frame. Fix any snapshot test that relied on the forced draw by setting
+  `needs_redraw` in the code it tests, not by forcing a draw in the test.
+- **The wheel scrolls lists; the highlight stays** (F10.6, F10.17). Over the chat list, the
+  wheel now moves the selection by 3 chats, and the list only scrolls once the highlight hits
+  the edge. Change it to move `list_top` by 3 rows, clamped to the list, without changing
+  `selected` (the highlight may scroll out of view). A later ↑/↓ or Enter works from the
+  highlight and scrolls it back into view, as now. Do the same in the palette, model picker
+  and exchange log lists: each already records its drawn offset (`list_offset`,
+  `entries_offset`, `drawn_top`); add a scroll offset the wheel moves and the draw uses, and
+  keep the keyboard's "keep the selection visible" rule for key moves only.
+- **A selected message is always visibly selected** (`tui/view/conversation.rs`). The `▌` mark
+  is only on the message's header line, so clicking the lower half of a long reply whose header
+  is scrolled off selects it with no visible change. Draw the mark in the left column of every
+  line of the selected message (same style). Don't scroll the view on a click.
+- **Click to place the cursor in the request preview and params editor**
+  (`tui/screens/request_preview.rs`, `params_editor.rs`). They scroll with the wheel but a click
+  inside the text does nothing. Reuse the prompt's click-to-cell code: move `prompt_cell` out of
+  `tui/app/mouse.rs` into a small shared function (for example `tui/screens/textarea_click.rs`
+  or beside `centred_popup`) that takes the textarea and its inner area, and call it from both
+  screens and the prompt.
+- **Exchange log detail: click a pane to make it active** (`tui/screens/exchange_log.rs`). A
+  click inside the Request or Response pane sets it as the active pane (the `▸` mark and where
+  PgUp/PgDn go), as Tab does.
+- **Click outside a list pop-up closes it** (F10.18). Today a click outside any pop-up is
+  ignored. For the palette, the model picker, the F1 help and the exchange log (list and detail
+  view), a left click outside the pop-up's rectangle does what Esc does there. The request
+  preview, params editor, text inputs (rename, attach path) and every confirm dialog keep
+  ignoring outside clicks, because closing those can lose an edit. Update the T32 help line and
+  the spec text that said a click outside never closes a pop-up.
+- **Click the target in the header to change it** (`tui/view/header.rs`). Record the target
+  text's rectangle when the header draws it (as the "+ New" label is recorded in
+  `new_chat_rects`) and make a click on it run `Action::ChangeTarget` (same as Ctrl+O). Only
+  when a chat is open. Draw it in `theme.accent()` so it reads as clickable.
+- **Help:** update the Mouse section: clicking outside a list pop-up closes it, and the header
+  target is clickable.
+- **Scenario tests** (with the harness change above, so each one fails on main):
+  - clicking a message changes the screen on that click (the `▌` mark and the footer's
+    `e edit` hints appear) with no key press after it; same for clicking a chip and clicking
+    the chat list's border (F10.16);
+  - after a status message, a click clears it;
+  - the wheel over a 30-chat list scrolls the rows: the open chat stays highlighted and the
+    header still names it; a following ↓ moves the highlight from the open chat (F10.17);
+    the same over the model picker with 12 targets;
+  - clicking the fifth line of a long reply whose header is off-screen selects it and the mark
+    is on the visible lines;
+  - clicking inside the request preview's body and typing inserts at the clicked cell; same in
+    the params editor;
+  - in the exchange log detail view, clicking the Response pane moves `▸` there;
+  - a click outside the palette, model picker, help and exchange log closes each; a click
+    outside the request preview (with an edit made) and outside a delete confirm changes
+    nothing (F10.18);
+  - clicking the header's target opens the change-target picker; with no chat open it does
+    nothing.
+- **tmux smoke test** (`tests/tmux.rs`): an SGR click on a message line (coordinates from
+  `capture-pane`) changes the captured footer to the selected-message hints within one
+  capture, with no key sent after the click.
+- **Checks:** CI checks pass. No new crate. The PR lists which scenario covers each of
+  F10.16–F10.18.
 
 ## Done log
 
