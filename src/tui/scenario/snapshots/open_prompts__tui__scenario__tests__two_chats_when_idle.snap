@@ -9,7 +9,7 @@ expression: scenario.screen()
 "│   claude-opus-5-5      ││                                                                                            │"
 "│   First chat           ││Assistant · anthropic:claude-opus-5-5                                                       │"
 "│   claude-opus-5-5      ││Hello, world                                                                                │"
-"│                        ││stop: end_turn · 25 in (10 cached) · 12 out · 0.5s · 24 tok/s · $0.0003 est.                │"
+"│                        ││stop: end_turn · 25 in (10 cached) · 12 out · 0.0s · $0.0003 est.                           │"
 "│                        ││                                                                                            │"
 "│                        ││                                                                                            │"
 "│                        ││                                                                                            │"

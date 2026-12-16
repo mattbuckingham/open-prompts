@@ -1560,6 +1560,7 @@ async fn context_scenario(width: u16, height: u16) -> Scenario {
     scenario
         .app_mut()
         .set_reply_timing_for_test(1_000, 4_200, 1_200);
+    scenario.keep_reply_timings();
     scenario.redraw();
     scenario
 }

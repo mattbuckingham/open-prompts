@@ -47,6 +47,7 @@ pub(crate) struct Scenario {
     pending: Vec<Effect>,
     recorded: Vec<Effect>,
     chat_ids: Vec<ChatId>,
+    freeze_reply_timings: bool,
     // Keeps the prompts and export directories alive for the whole test.
     _directory: TempDir,
 }
@@ -150,6 +151,7 @@ impl Scenario {
             pending: Vec::new(),
             recorded: Vec::new(),
             chat_ids,
+            freeze_reply_timings: true,
             _directory: directory,
         };
         scenario.draw_pending();
@@ -258,6 +260,12 @@ impl Scenario {
         self.draw();
     }
 
+    /// Keep real reply timings in screenshots instead of the stable `0.0s` used
+    /// by the harness. Only tests that snapshot explicit timing values need this.
+    pub(crate) fn keep_reply_timings(&mut self) {
+        self.freeze_reply_timings = false;
+    }
+
     /// Pump background reports until `condition` holds.
     pub(crate) async fn wait_until(&mut self, condition: impl Fn(&App) -> bool) {
         let deadline = tokio::time::Instant::now() + WAIT_TIMEOUT;
@@ -332,6 +340,9 @@ impl Scenario {
     }
 
     fn draw(&mut self) {
+        if self.freeze_reply_timings {
+            self.app.freeze_reply_timings_for_test();
+        }
         let app = &self.app;
         if let Err(error) = self.terminal.draw(|frame| view::draw(frame, app)) {
             panic!("failed to draw the scenario frame: {error}");

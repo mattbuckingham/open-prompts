@@ -54,6 +54,22 @@ impl App {
         }
     }
 
+    /// Scenario snapshots use a stable duration instead of real wall-clock timings.
+    pub(crate) fn freeze_reply_timings_for_test(&mut self) {
+        if let Some(conversation) = &mut self.view.conversation {
+            for message in &mut conversation.messages {
+                if message.started_at.is_some()
+                    || message.finished_at.is_some()
+                    || message.first_token_at.is_some()
+                {
+                    message.started_at = Some(0);
+                    message.finished_at = Some(0);
+                    message.first_token_at = None;
+                }
+            }
+        }
+    }
+
     pub(crate) fn set_reply_timing_for_test(
         &mut self,
         started_at: i64,
