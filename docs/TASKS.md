@@ -1157,7 +1157,7 @@ does when a stream fails.
   palette snapshot has a gap after every key; model picker and palette snapshots at 80 and
   130 columns show the whole hint; delete-chat dialog text for 1 message and 1 exchange.
 
-### [ ] T40. CLI exit codes, config key order and the tmux smoke tests (F6, F11.5)
+### [x] T40. CLI exit codes, config key order and the tmux smoke tests (F6, F11.5)
 - **`models` exits 0 when providers fail** and prints each failing provider twice
   (`anthropic:` and then `anthropic: request to … failed: …`; `cli/mod.rs` or
   `cli/report.rs`). Print one heading per provider with its error under it, and exit 1 if
@@ -1397,3 +1397,5 @@ scenario test that fails before the change.
 - T36 — 2026-12-15 — PR #61 — Single keymap binding table and labels, footer hints from the table and `KEYS` consts, Ctrl+N empty states and shared status, complete F1 help with key-clash/mouse notes and Esc close, and missing T32 `+ New` labels with clicks.
 - T34b — 2026-12-15 — PR #62 — Cut restating comments and trimmed module docs in the TUI, CLI, wire, message storage and sample config (comment lines 1983 → 886); no code or snapshot changes.
 - T38 — 2026-12-16 — PR #65 — In-stream provider errors and cut streams save partial text plus the error (F3.8); network errors include their source chain; Ctrl+Q while streaming confirms and drains stopped replies before exit (F3.9); deleting a streaming chat cancels it (F3.10); `ask` exits 1 on error events on a new line.
+- T39 — 2026-12-16 — PR #66 — Help paging by scroll body height, wrapped KEY CLASHES and aligned headings/rows, palette key-column gap, wrapped pop-up hints with reserved height, singular confirm counts and one-indent confirm bodies.
+- T40 — 2026-12-17 — PR #70 — `models` exits 1 when a provider fails and prints one heading with the error under it; `toml` keeps `default_params` key order; two tmux smoke tests wait for first-frame content.
