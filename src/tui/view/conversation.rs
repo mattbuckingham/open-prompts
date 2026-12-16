@@ -19,7 +19,7 @@ use super::super::keymap;
 use super::super::markdown;
 use super::super::screens::key_label;
 use super::super::theme::Theme;
-use super::focus_block;
+use super::{focus_block, format_cost, format_tokens};
 
 /// Draw the conversation, scrolled to `App::scroll_back` lines from the end.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
@@ -338,13 +338,36 @@ fn status_line(message: &Message, theme: Theme) -> Option<Line<'static>> {
     if let Some(reason) = &message.stop_reason {
         parts.push(format!("stop: {reason}"));
     }
-    match (message.input_tokens, message.output_tokens) {
-        (Some(input), Some(output)) => {
-            parts.push(format!("{input} in / {output} out"));
+    if let Some(input) = message.input_tokens {
+        let mut text = format!("{} in", format_tokens(u64::from(input)));
+        if let Some(cached) = message.cached_tokens {
+            text.push_str(&format!(" ({} cached)", format_tokens(u64::from(cached))));
         }
-        (Some(input), None) => parts.push(format!("{input} in")),
-        (None, Some(output)) => parts.push(format!("{output} out")),
-        (None, None) => {}
+        parts.push(text);
+    }
+    if let Some(output) = message.output_tokens {
+        let mut text = format!("{} out", format_tokens(u64::from(output)));
+        if let Some(reasoning) = message.reasoning_tokens {
+            text.push_str(&format!(
+                " ({} reasoning)",
+                format_tokens(u64::from(reasoning))
+            ));
+        }
+        parts.push(text);
+    }
+    if let (Some(started), Some(finished)) = (message.started_at, message.finished_at) {
+        let elapsed = finished.saturating_sub(started).max(0);
+        parts.push(format!("{:.1}s", elapsed as f64 / 1000.0));
+        if let (Some(first_token), Some(output)) = (message.first_token_at, message.output_tokens) {
+            let span = finished.saturating_sub(first_token).max(0);
+            if span >= 500 {
+                let speed = output as f64 / (span as f64 / 1000.0);
+                parts.push(format!("{} tok/s", speed.round() as u64));
+            }
+        }
+    }
+    if let Some(cost) = message.cost_usd {
+        parts.push(format!("${} est.", format_cost(cost)));
     }
     if parts.is_empty() {
         return None;
@@ -381,9 +404,17 @@ mod tests {
             status: MessageStatus::Ok,
             stop_reason: None,
             input_tokens: None,
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: None,
+            reasoning_tokens: None,
+            cost_usd: None,
             edited: false,
             created_at: 0,
+            started_at: None,
+            finished_at: None,
+            first_token_at: None,
             attachments: Vec::new(),
         }
     }
@@ -402,9 +433,17 @@ mod tests {
             status: MessageStatus::Ok,
             stop_reason: Some("end_turn".to_string()),
             input_tokens: Some(12),
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: Some(34),
+            reasoning_tokens: None,
+            cost_usd: None,
             edited: false,
             created_at: 0,
+            started_at: None,
+            finished_at: None,
+            first_token_at: None,
             attachments: Vec::new(),
         }
     }
@@ -437,7 +476,7 @@ mod tests {
         assert!(screen.contains("Assistant · anthropic:claude-opus-5-5"));
         assert!(screen.contains("Thinking · 2 lines (collapsed)"));
         assert!(screen.contains("• no garbage collector"));
-        assert!(screen.contains("stop: end_turn · 12 in / 34 out"));
+        assert!(screen.contains("stop: end_turn · 12 in · 34 out"));
         assert!(!screen.contains("**safe**"), "markdown should be rendered");
     }
 
@@ -454,6 +493,41 @@ mod tests {
         assert!(screen.contains("**safe**"), "screen:\n{screen}");
         assert!(screen.contains("# Answers"), "screen:\n{screen}");
         assert!(screen.contains("- no data races"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn the_status_line_shows_cached_reasoning_timing_speed_and_cost() {
+        let mut reply = assistant(3, "answer");
+        reply.input_tokens = Some(12_345);
+        reply.cached_tokens = Some(10_000);
+        reply.output_tokens = Some(678);
+        reply.reasoning_tokens = Some(512);
+        reply.cost_usd = Some(0.0042);
+        reply.started_at = Some(1_000);
+        reply.finished_at = Some(4_200);
+        reply.first_token_at = Some(1_200);
+        let app = App::with_conversation(vec![user(1, "hello"), reply]);
+        let screen = render(&app, 140, 24);
+        assert!(
+            screen.contains(
+                "stop: end_turn · 12,345 in (10,000 cached) · 678 out (512 reasoning) · 3.2s"
+            ),
+            "screen:\n{screen}"
+        );
+        assert!(screen.contains("tok/s"), "screen:\n{screen}");
+        assert!(screen.contains("$0.0042 est."), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn speed_is_left_out_when_the_stream_finished_within_half_a_second() {
+        let mut reply = assistant(3, "answer");
+        reply.started_at = Some(1_000);
+        reply.finished_at = Some(1_300);
+        reply.first_token_at = Some(1_000);
+        let app = App::with_conversation(vec![user(1, "hello"), reply]);
+        let screen = render(&app, 140, 24);
+        assert!(screen.contains("0.3s"), "screen:\n{screen}");
+        assert!(!screen.contains("tok/s"), "screen:\n{screen}");
     }
 
     #[test]

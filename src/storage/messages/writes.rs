@@ -25,8 +25,11 @@ pub(crate) fn insert_message(
     conn.execute(
         "INSERT INTO messages
            (chat_id, position, role, content, provider, model, native, thinking,
-            status, stop_reason, input_tokens, output_tokens, edited, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            status, stop_reason, input_tokens, cached_tokens, cache_write_tokens,
+            cache_write_1h_tokens, output_tokens, reasoning_tokens, cost_usd,
+            edited, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                 ?15, ?16, ?17, ?18, ?19)",
         params![
             chat_id,
             position,
@@ -39,7 +42,12 @@ pub(crate) fn insert_message(
             new.status.as_str(),
             new.stop_reason,
             new.input_tokens,
+            new.cached_tokens,
+            new.cache_write_tokens,
+            new.cache_write_1h_tokens,
             new.output_tokens,
+            new.reasoning_tokens,
+            new.cost_usd,
             new.edited,
             now
         ],
@@ -265,9 +273,13 @@ pub(crate) fn copy_history(tx: &rusqlite::Transaction<'_>, from: ChatId, to: Cha
     tx.execute(
         "INSERT INTO messages
            (chat_id, position, role, content, provider, model, native, thinking,
-            status, stop_reason, input_tokens, output_tokens, edited, created_at)
+            status, stop_reason, input_tokens, cached_tokens, cache_write_tokens,
+            cache_write_1h_tokens, output_tokens, reasoning_tokens, cost_usd,
+            edited, created_at)
          SELECT ?2, position, role, content, provider, model, native, thinking,
-                status, stop_reason, input_tokens, output_tokens, edited, created_at
+                status, stop_reason, input_tokens, cached_tokens, cache_write_tokens,
+                cache_write_1h_tokens, output_tokens, reasoning_tokens, cost_usd,
+                edited, created_at
          FROM messages WHERE chat_id = ?1 ORDER BY position",
         params![from, to],
     )?;

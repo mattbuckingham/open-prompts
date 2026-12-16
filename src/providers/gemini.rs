@@ -155,7 +155,10 @@ pub struct GeminiAccumulator {
     text: String,
     thinking: String,
     input_tokens: Option<u64>,
+    cached_tokens: Option<u64>,
+    candidates_tokens: Option<u64>,
     output_tokens: Option<u64>,
+    reasoning_tokens: Option<u64>,
     /// The usage last reported, so an unchanged count is not repeated.
     reported_usage: Usage,
     /// The first finish reason; later chunks may repeat it.
@@ -213,7 +216,11 @@ impl GeminiAccumulator {
             native,
             usage: Usage {
                 input_tokens: self.input_tokens,
+                cached_tokens: self.cached_tokens,
+                cache_write_tokens: None,
+                cache_write_1h_tokens: None,
                 output_tokens: self.output_tokens,
+                reasoning_tokens: self.reasoning_tokens,
             },
             stop_reason: self.stop_reason,
         }
@@ -261,25 +268,53 @@ impl GeminiAccumulator {
             .get("promptTokenCount")
             .and_then(Value::as_u64)
             .or(self.input_tokens);
-        let output_tokens = metadata
+        let cached_tokens = metadata
+            .get("cachedContentTokenCount")
+            .and_then(Value::as_u64)
+            .or(self.cached_tokens);
+        let candidates = metadata
             .get("candidatesTokenCount")
             .and_then(Value::as_u64)
-            .or(self.output_tokens);
+            .or(self.candidates_tokens);
+        let thoughts = metadata
+            .get("thoughtsTokenCount")
+            .and_then(Value::as_u64)
+            .or(self.reasoning_tokens);
+        let reasoning_tokens = thoughts;
+        let output_tokens = match (candidates, thoughts) {
+            (None, None) => self.output_tokens,
+            (candidates, thoughts) => Some(candidates.unwrap_or(0) + thoughts.unwrap_or(0)),
+        };
         // A usage object with no counts would show an empty usage line.
-        if input_tokens.is_none() && output_tokens.is_none() {
+        if input_tokens.is_none()
+            && cached_tokens.is_none()
+            && output_tokens.is_none()
+            && reasoning_tokens.is_none()
+        {
             return;
         }
         self.input_tokens = input_tokens;
+        self.cached_tokens = cached_tokens;
+        self.candidates_tokens = candidates;
         self.output_tokens = output_tokens;
+        self.reasoning_tokens = reasoning_tokens;
         let usage = Usage {
             input_tokens,
+            cached_tokens,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens,
+            reasoning_tokens,
         };
         if usage != self.reported_usage {
             self.reported_usage = usage;
             events.push(StreamEvent::Usage {
                 input_tokens,
+                cached_tokens,
+                cache_write_tokens: None,
+                cache_write_1h_tokens: None,
                 output_tokens,
+                reasoning_tokens,
             });
         }
     }

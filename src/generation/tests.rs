@@ -57,7 +57,7 @@ async fn next_finished(
             outcome,
         } = event
         {
-            return Ok((chat_id, exchange_id, outcome));
+            return Ok((chat_id, exchange_id, *outcome));
         }
     }
 }
@@ -103,7 +103,7 @@ async fn two_chats_stream_at_the_same_time() -> Result<(), Box<dyn Error>> {
     for _ in 0..2 {
         let (chat_id, exchange_id, outcome) = next_finished(&mut receiver).await?;
         let chat = if chat_id == first.id { &first } else { &second };
-        generations.finish(&mut store, chat, exchange_id, outcome, &[])?;
+        generations.finish(&mut store, chat, exchange_id, outcome, &[], None)?;
         exchange_ids.push(exchange_id);
     }
 
@@ -156,7 +156,7 @@ async fn a_cancelled_send_is_saved_as_stopped() -> Result<(), Box<dyn Error>> {
             .unwrap_or(false)
     );
 
-    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[])?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[], None)?;
     let message = store
         .message(message_id)?
         .ok_or("the reply was not saved")?;
@@ -195,7 +195,7 @@ fn a_partial_reply_is_saved_as_stopped() -> Result<(), Box<dyn Error>> {
         result: SendResult::Stopped,
     };
 
-    let message_id = persist_finished(&mut store, &chat, exchange_id, outcome, &[])?;
+    let message_id = persist_finished(&mut store, &chat, exchange_id, outcome, &[], None, None)?;
     let message = store
         .message(message_id)?
         .ok_or("the reply was not saved")?;
@@ -229,7 +229,7 @@ async fn the_exchange_keeps_the_masked_request_and_the_raw_stream() -> Result<()
     let exchange_id = task.exchange_id;
     start(task, &mut generations)?;
     let (_, _, outcome) = next_finished(&mut receiver).await?;
-    persist_finished(&mut store, &chat, exchange_id, outcome, &[])?;
+    persist_finished(&mut store, &chat, exchange_id, outcome, &[], None, None)?;
 
     let exchange = store
         .exchange(exchange_id)?
@@ -279,7 +279,7 @@ async fn an_http_error_is_saved_with_the_provider_body() -> Result<(), Box<dyn E
     );
 
     let secrets = ["test-key-0123456789".to_string()];
-    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &secrets)?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &secrets, None)?;
     let message = store
         .message(message_id)?
         .ok_or("the error reply was not saved")?;
@@ -308,6 +308,7 @@ fn generation(chat_id: ChatId) -> Generation {
         cancel: CancellationToken::new(),
         text: String::new(),
         thinking: String::new(),
+        first_token_at: None,
         task: tokio::spawn(async {}),
     }
 }
@@ -333,7 +334,11 @@ async fn streamed_text_accumulates_in_the_live_buffers() {
         1,
         &StreamEvent::Usage {
             input_tokens: Some(1),
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: Some(2),
+            reasoning_tokens: None,
         },
     );
 
@@ -392,7 +397,7 @@ async fn an_error_event_saves_the_partial_text_and_the_provider_error() -> Resul
     start(task, &mut generations)?;
 
     let (_, _, outcome) = next_finished(&mut receiver).await?;
-    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[])?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[], None)?;
 
     let message = store
         .message(message_id)?
@@ -439,7 +444,7 @@ async fn an_openai_error_chunk_saves_the_partial_text_and_the_error() -> Result<
     start(task, &mut generations)?;
 
     let (_, _, outcome) = next_finished(&mut receiver).await?;
-    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[])?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[], None)?;
 
     let message = store
         .message(message_id)?
@@ -477,7 +482,7 @@ async fn a_cut_stream_saves_the_partial_text_and_the_error() -> Result<(), Box<d
     start(task, &mut generations)?;
 
     let (_, _, outcome) = next_finished(&mut receiver).await?;
-    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[])?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[], None)?;
 
     let message = store
         .message(message_id)?
@@ -492,5 +497,135 @@ async fn a_cut_stream_saves_the_partial_text_and_the_error() -> Result<(), Box<d
         .exchange(exchange_id)?
         .ok_or("the exchange is missing")?;
     assert_eq!(exchange.outcome, Some(Outcome::Error));
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_first_text_or_thinking_delta_sets_the_first_token_time() {
+    let mut generations = Generations::new();
+    let mut first = generation(1);
+    first.first_token_at = None;
+    assert!(generations.insert(first));
+    generations.apply(1, &StreamEvent::TextDelta("hi".to_string()));
+    assert!(
+        generations
+            .get(1)
+            .is_some_and(|g| g.first_token_at.is_some())
+    );
+
+    let mut already_set = generation(2);
+    already_set.first_token_at = Some(123);
+    assert!(generations.insert(already_set));
+    generations.apply(2, &StreamEvent::ThinkingDelta("hmm".to_string()));
+    assert_eq!(
+        generations.get(2).and_then(|g| g.first_token_at),
+        Some(123),
+        "later deltas must not overwrite the first token time"
+    );
+}
+
+#[test]
+fn a_priced_reply_stores_its_cost_usage_and_first_token_time() -> Result<(), Box<dyn Error>> {
+    let mut store = Store::open_in_memory()?;
+    let chat = anthropic_chat(&mut store);
+    let exchange_id = store.start_exchange(&NewExchange {
+        chat_id: chat.id,
+        message_id: None,
+        request: "{}".to_string(),
+        edited: false,
+    })?;
+    let outcome = SendOutcome {
+        finished: Finished {
+            text: "priced".to_string(),
+            thinking: String::new(),
+            native: None,
+            usage: Usage {
+                input_tokens: Some(1_000_000),
+                cached_tokens: Some(250_000),
+                cache_write_tokens: Some(50_000),
+                cache_write_1h_tokens: Some(10_000),
+                output_tokens: Some(1_000_000),
+                reasoning_tokens: Some(100),
+            },
+            stop_reason: Some("end_turn".to_string()),
+        },
+        status_code: Some(200),
+        response_headers: None,
+        response_raw: String::new(),
+        result: SendResult::Completed,
+    };
+    let config = Config::with_defaults(std::path::Path::new("/nonexistent"));
+    let model = config.models.get("anthropic:claude-opus-5-5");
+    let message_id = persist_finished(
+        &mut store,
+        &chat,
+        exchange_id,
+        outcome,
+        &[],
+        model,
+        Some(1_234),
+    )?;
+    let message = store
+        .message(message_id)?
+        .ok_or("the reply was not saved")?;
+    assert_eq!(message.cached_tokens, Some(250_000));
+    assert_eq!(message.cache_write_tokens, Some(50_000));
+    assert_eq!(message.cache_write_1h_tokens, Some(10_000));
+    assert_eq!(message.reasoning_tokens, Some(100));
+    let cost = message.cost_usd.ok_or("the priced reply needs a cost")?;
+    let expected =
+        (690_000.0 * 4.0 + 250_000.0 * 0.20 + 50_000.0 * 5.0 + 10_000.0 * 8.0 + 1_000_000.0 * 20.0)
+            / 1_000_000.0;
+    assert!((cost - expected).abs() < 1e-12, "cost {cost}");
+    let exchange = store
+        .exchange(exchange_id)?
+        .ok_or("the exchange is missing")?;
+    assert_eq!(exchange.first_token_at, Some(1_234));
+    assert_eq!(exchange.cost_usd, Some(cost));
+    Ok(())
+}
+
+#[test]
+fn a_stopped_reply_with_usage_still_stores_a_cost() -> Result<(), Box<dyn Error>> {
+    let mut store = Store::open_in_memory()?;
+    let chat = anthropic_chat(&mut store);
+    let exchange_id = store.start_exchange(&NewExchange {
+        chat_id: chat.id,
+        message_id: None,
+        request: "{}".to_string(),
+        edited: false,
+    })?;
+    let outcome = SendOutcome {
+        finished: Finished {
+            text: "partial".to_string(),
+            thinking: String::new(),
+            native: None,
+            usage: Usage {
+                input_tokens: Some(1_000_000),
+                cached_tokens: Some(0),
+                cache_write_tokens: Some(0),
+                cache_write_1h_tokens: Some(0),
+                output_tokens: Some(1_000_000),
+                reasoning_tokens: None,
+            },
+            stop_reason: None,
+        },
+        status_code: Some(200),
+        response_headers: None,
+        response_raw: String::new(),
+        result: SendResult::Stopped,
+    };
+    let config = Config::with_defaults(std::path::Path::new("/nonexistent"));
+    let model = config.models.get("anthropic:claude-opus-5-5");
+    let message_id = persist_finished(&mut store, &chat, exchange_id, outcome, &[], model, None)?;
+    let message = store
+        .message(message_id)?
+        .ok_or("the stopped reply was not saved")?;
+    assert_eq!(message.status, MessageStatus::Stopped);
+    assert_eq!(message.cost_usd, Some(24.0));
+    let exchange = store
+        .exchange(exchange_id)?
+        .ok_or("the exchange is missing")?;
+    assert_eq!(exchange.cost_usd, Some(24.0));
     Ok(())
 }

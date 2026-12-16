@@ -14,12 +14,15 @@ use thiserror::Error;
 use crate::target::TargetError;
 
 mod load;
+mod models;
 mod providers;
 mod sample;
 
 // Re-exported so callers keep using `config::write_sample_config`.
+pub use models::{LongPrompt, ModelInfo, Prices};
 pub use sample::write_sample_config;
 
+use models::builtin_models;
 use providers::builtin_providers;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +216,7 @@ impl Settings {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub providers: BTreeMap<String, ProviderConfig>,
+    pub models: BTreeMap<String, ModelInfo>,
     pub settings: Settings,
 }
 
@@ -220,6 +224,7 @@ impl Config {
     pub fn with_defaults(config_dir: &Path) -> Config {
         Config {
             providers: builtin_providers(),
+            models: builtin_models(),
             settings: Settings::with_defaults(config_dir),
         }
     }

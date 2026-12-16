@@ -375,7 +375,12 @@ mod tests {
                 "input_tokens",
                 "output_tokens",
                 "edited",
-                "created_at"
+                "created_at",
+                "cached_tokens",
+                "cache_write_tokens",
+                "cache_write_1h_tokens",
+                "reasoning_tokens",
+                "cost_usd"
             ]
         );
         assert_eq!(
@@ -399,7 +404,9 @@ mod tests {
                 "status_code",
                 "response_headers",
                 "response_raw",
-                "outcome"
+                "outcome",
+                "first_token_at",
+                "cost_usd"
             ]
         );
 
@@ -427,6 +434,106 @@ mod tests {
             names.push(row?);
         }
         Ok(names)
+    }
+
+    #[test]
+    fn migration_one_to_two_keeps_existing_rows() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let database = temp.path().join("chats.db");
+        {
+            let conn = Connection::open(&database)?;
+            conn.execute_batch(schema::MIGRATIONS[0])?;
+            conn.execute_batch(
+                "INSERT INTO chats (title, provider, model, created_at, updated_at)
+                 VALUES ('Old chat', 'anthropic', 'claude-opus-5-5', 1, 1);
+                 INSERT INTO messages
+                   (chat_id, position, role, content, status, input_tokens,
+                    output_tokens, created_at)
+                 VALUES (1, 0, 'assistant', 'old reply', 'ok', 12, 34, 1);
+                 INSERT INTO exchanges
+                   (chat_id, message_id, started_at, request, outcome)
+                 VALUES (1, 1, 1, '{}', 'ok');
+                 PRAGMA user_version = 1;",
+            )?;
+        }
+        let store = Store::open(&database)?;
+        let message = store
+            .message(1)?
+            .unwrap_or_else(|| panic!("the old message should survive"));
+        assert_eq!(message.content, "old reply");
+        assert_eq!(message.input_tokens, Some(12));
+        assert_eq!(message.cached_tokens, None);
+        assert_eq!(message.cost_usd, None);
+        let exchange = store
+            .exchange(1)?
+            .unwrap_or_else(|| panic!("the old exchange should survive"));
+        assert_eq!(exchange.outcome, Some(Outcome::Ok));
+        assert_eq!(exchange.first_token_at, None);
+        assert_eq!(exchange.cost_usd, None);
+        assert_eq!(store.chat_spent_usd(1)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn usage_cost_and_spent_round_trip_and_survive_rewind() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let chat = store.create_chat(&NewChat::default())?;
+        let mut costs: Vec<f64> = Vec::new();
+        for index in 0u32..2 {
+            let exchange = store.start_exchange(&crate::storage::NewExchange {
+                chat_id: chat,
+                message_id: None,
+                request: "{}".to_string(),
+                edited: false,
+            })?;
+            let mut message = NewMessage::assistant(
+                format!("reply {index}"),
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            );
+            message.input_tokens = Some(100 + index);
+            message.cached_tokens = Some(20);
+            message.cache_write_tokens = Some(5);
+            message.cache_write_1h_tokens = Some(2);
+            message.output_tokens = Some(50);
+            message.reasoning_tokens = Some(10);
+            message.cost_usd = Some(0.0125);
+            let update = crate::storage::ExchangeUpdate {
+                status_code: Some(200),
+                response_headers: None,
+                response_raw: Some(String::new()),
+                outcome: Outcome::Ok,
+                first_token_at: Some(i64::from(2_000 + index)),
+                cost_usd: Some(0.0125),
+            };
+            let id = store.record_generation(chat, &message, exchange, &update, &[])?;
+            let loaded = store
+                .message(id)?
+                .unwrap_or_else(|| panic!("the message should exist"));
+            assert_eq!(loaded.input_tokens, Some(100 + index));
+            assert_eq!(loaded.cached_tokens, Some(20));
+            assert_eq!(loaded.cache_write_tokens, Some(5));
+            assert_eq!(loaded.cache_write_1h_tokens, Some(2));
+            assert_eq!(loaded.output_tokens, Some(50));
+            assert_eq!(loaded.reasoning_tokens, Some(10));
+            assert_eq!(loaded.cost_usd, Some(0.0125));
+            let loaded_exchange = store
+                .exchange(exchange)?
+                .unwrap_or_else(|| panic!("exchange should exist"));
+            assert_eq!(
+                loaded_exchange.first_token_at,
+                Some(i64::from(2_000 + index))
+            );
+            assert_eq!(loaded_exchange.cost_usd, Some(0.0125));
+            costs.push(loaded.cost_usd.unwrap_or_default());
+        }
+        let spent = store.chat_spent_usd(chat)?.unwrap_or_default();
+        assert!((spent - costs.iter().sum::<f64>()).abs() < 1e-12);
+        assert_eq!(store.rewind_from(chat, 0, None, &[])?, 2);
+        assert!(store.messages(chat)?.is_empty());
+        let spent_after = store.chat_spent_usd(chat)?.unwrap_or_default();
+        assert!((spent_after - spent).abs() < 1e-12);
+        Ok(())
     }
 
     #[test]

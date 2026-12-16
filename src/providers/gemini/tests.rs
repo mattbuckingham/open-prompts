@@ -234,7 +234,11 @@ fn a_text_stream_merges_parts_and_keeps_the_signature() {
             StreamEvent::TextDelta("lo".to_string()),
             StreamEvent::Usage {
                 input_tokens: Some(25),
+                cached_tokens: Some(10),
+                cache_write_tokens: None,
+                cache_write_1h_tokens: None,
                 output_tokens: Some(12),
+                reasoning_tokens: Some(5),
             },
             StreamEvent::Stop {
                 reason: "STOP".to_string(),
@@ -248,7 +252,11 @@ fn a_text_stream_merges_parts_and_keeps_the_signature() {
         finished.usage,
         Usage {
             input_tokens: Some(25),
+            cached_tokens: Some(10),
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: Some(12),
+            reasoning_tokens: Some(5),
         }
     );
     assert_eq!(finished.stop_reason.as_deref(), Some("STOP"));
@@ -431,14 +439,22 @@ fn an_unchanged_usage_count_is_not_reported_twice() {
         events,
         vec![StreamEvent::Usage {
             input_tokens: Some(10),
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: Some(2),
+            reasoning_tokens: None,
         }]
     );
     assert_eq!(
         finished.usage,
         Usage {
             input_tokens: Some(10),
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: Some(2),
+            reasoning_tokens: None,
         }
     );
 }

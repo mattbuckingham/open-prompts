@@ -66,4 +66,14 @@ pub const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_exchanges_chat ON exchanges(chat_id, id);
     "#,
+    // 2: token usage details, cost estimates and first-token timing (T41).
+    r#"
+    ALTER TABLE messages ADD COLUMN cached_tokens INTEGER;
+    ALTER TABLE messages ADD COLUMN cache_write_tokens INTEGER;
+    ALTER TABLE messages ADD COLUMN cache_write_1h_tokens INTEGER;
+    ALTER TABLE messages ADD COLUMN reasoning_tokens INTEGER;
+    ALTER TABLE messages ADD COLUMN cost_usd REAL;
+    ALTER TABLE exchanges ADD COLUMN first_token_at INTEGER;
+    ALTER TABLE exchanges ADD COLUMN cost_usd REAL;
+    "#,
 ];

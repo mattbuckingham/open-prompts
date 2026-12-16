@@ -58,6 +58,10 @@ pub struct ExchangeUpdate {
     /// Raw SSE text or error body.
     pub response_raw: Option<String>,
     pub outcome: Outcome,
+    /// Unix milliseconds of the first text or thinking delta.
+    pub first_token_at: Option<i64>,
+    /// Estimated cost in US dollars, `None` when unpriced.
+    pub cost_usd: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +99,8 @@ pub struct Exchange {
     pub response_raw: Option<String>,
     /// `None` while it is running.
     pub outcome: Option<Outcome>,
+    pub first_token_at: Option<i64>,
+    pub cost_usd: Option<f64>,
 }
 
 impl Store {
@@ -152,7 +158,8 @@ impl Store {
             .conn
             .query_row(
                 "SELECT id, chat_id, message_id, started_at, finished_at, request,
-                        edited, status_code, response_headers, response_raw, outcome
+                        edited, status_code, response_headers, response_raw, outcome,
+                        first_token_at, cost_usd
                  FROM exchanges WHERE id = ?1",
                 [id],
                 raw_exchange,
@@ -189,6 +196,17 @@ impl Store {
         }
         Ok(exchanges)
     }
+
+    /// Total estimated spend across every exchange the chat sent, including
+    /// rewound, deleted and regenerated replies. `None` when no exchange has a cost.
+    pub fn chat_spent_usd(&self, chat_id: ChatId) -> Result<Option<f64>> {
+        let spent: Option<f64> = self.conn.query_row(
+            "SELECT SUM(cost_usd) FROM exchanges WHERE chat_id = ?1",
+            [chat_id],
+            |row| row.get(0),
+        )?;
+        Ok(spent)
+    }
 }
 
 /// Takes a `Connection` so it can run inside the caller's transaction.
@@ -209,7 +227,7 @@ fn finish_exchange_row(
     let changed = conn.execute(
         "UPDATE exchanges
          SET finished_at = ?2, status_code = ?3, response_headers = ?4,
-             response_raw = ?5, outcome = ?6
+             response_raw = ?5, outcome = ?6, first_token_at = ?7, cost_usd = ?8
          WHERE id = ?1",
         params![
             id,
@@ -217,7 +235,9 @@ fn finish_exchange_row(
             update.status_code,
             response_headers,
             response_raw,
-            update.outcome.as_str()
+            update.outcome.as_str(),
+            update.first_token_at,
+            update.cost_usd
         ],
     )?;
     Ok(changed > 0)
@@ -265,6 +285,8 @@ struct RawExchange {
     response_headers: Option<String>,
     response_raw: Option<String>,
     outcome: Option<String>,
+    first_token_at: Option<i64>,
+    cost_usd: Option<f64>,
 }
 
 fn raw_exchange(row: &Row<'_>) -> rusqlite::Result<RawExchange> {
@@ -280,6 +302,8 @@ fn raw_exchange(row: &Row<'_>) -> rusqlite::Result<RawExchange> {
         response_headers: row.get(8)?,
         response_raw: row.get(9)?,
         outcome: row.get(10)?,
+        first_token_at: row.get(11)?,
+        cost_usd: row.get(12)?,
     })
 }
 
@@ -301,6 +325,8 @@ impl RawExchange {
             response_headers: self.response_headers,
             response_raw: self.response_raw,
             outcome,
+            first_token_at: self.first_token_at,
+            cost_usd: self.cost_usd,
         })
     }
 }
@@ -434,6 +460,8 @@ mod tests {
                     ),
                     response_raw: Some("data: echo abcdefghijklmnop\n\n".to_string()),
                     outcome: Outcome::Ok,
+                    first_token_at: None,
+                    cost_usd: None,
                 },
                 &["abcdefghijklmnop".to_string()]
             )?
@@ -445,6 +473,8 @@ mod tests {
                 response_headers: None,
                 response_raw: None,
                 outcome: Outcome::Error,
+                first_token_at: None,
+                cost_usd: None,
             },
             &[]
         )?);

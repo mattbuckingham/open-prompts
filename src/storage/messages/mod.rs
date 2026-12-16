@@ -85,7 +85,12 @@ pub struct NewMessage {
     pub status: MessageStatus,
     pub stop_reason: Option<String>,
     pub input_tokens: Option<u32>,
+    pub cached_tokens: Option<u32>,
+    pub cache_write_tokens: Option<u32>,
+    pub cache_write_1h_tokens: Option<u32>,
     pub output_tokens: Option<u32>,
+    pub reasoning_tokens: Option<u32>,
+    pub cost_usd: Option<f64>,
     pub edited: bool,
 }
 
@@ -101,7 +106,12 @@ impl NewMessage {
             status: MessageStatus::Ok,
             stop_reason: None,
             input_tokens: None,
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: None,
+            reasoning_tokens: None,
+            cost_usd: None,
             edited: false,
         }
     }
@@ -117,7 +127,12 @@ impl NewMessage {
             status: MessageStatus::Ok,
             stop_reason: None,
             input_tokens: None,
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: None,
+            reasoning_tokens: None,
+            cost_usd: None,
             edited: false,
         }
     }
@@ -141,10 +156,22 @@ pub struct Message {
     pub status: MessageStatus,
     pub stop_reason: Option<String>,
     pub input_tokens: Option<u32>,
+    pub cached_tokens: Option<u32>,
+    pub cache_write_tokens: Option<u32>,
+    pub cache_write_1h_tokens: Option<u32>,
     pub output_tokens: Option<u32>,
+    pub reasoning_tokens: Option<u32>,
+    pub cost_usd: Option<f64>,
     pub edited: bool,
     /// Unix milliseconds.
     pub created_at: i64,
+    /// Timing of the exchange that produced this reply, when it has one.
+    #[serde(skip_serializing)]
+    pub started_at: Option<i64>,
+    #[serde(skip_serializing)]
+    pub finished_at: Option<i64>,
+    #[serde(skip_serializing)]
+    pub first_token_at: Option<i64>,
     /// Ordered by ordinal.
     pub attachments: Vec<MessageAttachment>,
 }

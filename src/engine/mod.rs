@@ -3,12 +3,14 @@
 //! `list_models` are the only code that performs HTTP. Never renders or persists.
 
 mod assemble;
+mod cost;
 mod models;
 mod secrets;
 mod send;
 
 pub(crate) use assemble::assemble_request_from_messages;
 pub use assemble::{DraftImage, SendBlocked, UserDraft, assemble_request};
+pub use cost::cost;
 pub use models::{ModelListError, list_models};
 pub use secrets::secrets_for;
 pub use send::{AppEvent, SendOutcome, SendResult, new_client, send};

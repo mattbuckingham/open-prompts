@@ -43,8 +43,35 @@ impl App {
             chat: test_chat(),
             messages,
             prompt: PromptState::None,
+            spent_usd: None,
         });
         app
+    }
+
+    pub(crate) fn set_spent_for_test(&mut self, spent: Option<f64>) {
+        if let Some(conversation) = &mut self.view.conversation {
+            conversation.spent_usd = spent;
+        }
+    }
+
+    pub(crate) fn set_reply_timing_for_test(
+        &mut self,
+        started_at: i64,
+        finished_at: i64,
+        first_token_at: i64,
+    ) {
+        if let Some(conversation) = &mut self.view.conversation
+            && let Some(message) = conversation
+                .messages
+                .iter_mut()
+                .rev()
+                .find(|message| message.role == crate::storage::Role::Assistant)
+        {
+            message.started_at = Some(started_at);
+            message.finished_at = Some(finished_at);
+            message.first_token_at = Some(first_token_at);
+        }
+        self.needs_redraw = true;
     }
 
     pub(crate) fn cached_entries(&self) -> usize {

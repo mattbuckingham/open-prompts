@@ -221,7 +221,11 @@ fn a_text_stream_sets_text_native_usage_and_stop_reason() {
             StreamEvent::TextDelta(", world".to_string()),
             StreamEvent::Usage {
                 input_tokens: Some(25),
+                cached_tokens: Some(10),
+                cache_write_tokens: Some(3),
+                cache_write_1h_tokens: Some(2),
                 output_tokens: Some(12),
+                reasoning_tokens: None,
             },
             StreamEvent::Stop {
                 reason: "end_turn".to_string(),
@@ -235,7 +239,11 @@ fn a_text_stream_sets_text_native_usage_and_stop_reason() {
         finished.usage,
         Usage {
             input_tokens: Some(25),
+            cached_tokens: Some(10),
+            cache_write_tokens: Some(3),
+            cache_write_1h_tokens: Some(2),
             output_tokens: Some(12),
+            reasoning_tokens: None,
         }
     );
     assert_eq!(finished.stop_reason.as_deref(), Some("end_turn"));
@@ -257,7 +265,11 @@ fn a_thinking_stream_keeps_the_block_and_its_signature() {
             StreamEvent::TextDelta("The answer is 4.".to_string()),
             StreamEvent::Usage {
                 input_tokens: Some(30),
+                cached_tokens: Some(6),
+                cache_write_tokens: Some(4),
+                cache_write_1h_tokens: None,
                 output_tokens: Some(20),
+                reasoning_tokens: None,
             },
             StreamEvent::Stop {
                 reason: "end_turn".to_string(),
@@ -556,5 +568,32 @@ fn the_app_owns_the_anthropic_body_keys() {
     assert_eq!(
         AnthropicAdapter.reserved_body_keys(),
         &["model", "messages", "system", "stream"]
+    );
+}
+
+#[test]
+fn cache_creation_total_without_a_breakdown_counts_as_five_minute_writes() {
+    let stream = concat!(
+        "event: message_start\n",
+        "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,",
+        "\"cache_read_input_tokens\":3,\"cache_creation_input_tokens\":4}}}\n\n",
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},",
+        "\"usage\":{\"input_tokens\":8,\"cache_read_input_tokens\":4,",
+        "\"cache_creation_input_tokens\":3,\"output_tokens\":5}}\n\n",
+    );
+
+    let (_, finished) = run(stream);
+
+    assert_eq!(
+        finished.usage,
+        Usage {
+            input_tokens: Some(15),
+            cached_tokens: Some(4),
+            cache_write_tokens: Some(3),
+            cache_write_1h_tokens: None,
+            output_tokens: Some(5),
+            reasoning_tokens: None,
+        }
     );
 }

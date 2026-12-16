@@ -91,6 +91,7 @@ mod tests {
             PathBuf::from("/nonexistent"),
         );
         app.view.conversation = Some(Conversation {
+            spent_usd: app.store.chat_spent_usd(chat_id).unwrap_or_default(),
             chat,
             messages: Vec::new(),
             prompt: PromptState::None,

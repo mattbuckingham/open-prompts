@@ -717,6 +717,8 @@ mod tests {
                 response_headers: None,
                 response_raw: Some("data: [DONE]\n\n".to_string()),
                 outcome: Outcome::Ok,
+                first_token_at: None,
+                cost_usd: None,
             },
             &[],
         )?;

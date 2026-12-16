@@ -33,7 +33,6 @@ expression: scenario.screen()
 "│ PROMPT BOX                                                 ↑/↓  select                                               │"
 "│ ↑  select message when empty                               Enter  open                                               │"
 "│ ATTACHMENT CHIPS                                           Esc  clear/leave                                          │"
-"│ ←/→  select                                                Backspace  delete a character                             │"
 "│ MOUSE                                                                                                                │"
 "│ Click a pane to focus it; the wheel scrolls the pane or pop-up under it.                                             │"
 "│ Click outside a list pop-up to close it; the header target changes it.                                               │"
@@ -41,6 +40,7 @@ expression: scenario.screen()
 "│ select text; mouse = false turns capture off; edit pop-ups ignore                                                    │"
 "│ outside clicks.                                                                                                      │"
 "│ THEME dark · change with theme in [settings] in the config file                                                      │"
+"│ Estimates from built-in or [models] prices; see PROVIDERS.md.                                                        │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
 
 cursor: hidden

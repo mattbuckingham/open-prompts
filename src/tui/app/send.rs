@@ -330,7 +330,7 @@ impl App {
                 // A deleted chat's generation was removed before its cancellation
                 // could report back.
                 if self.generations.is_streaming(chat_id) {
-                    self.finish_generation(chat_id, exchange_id, outcome);
+                    self.finish_generation(chat_id, exchange_id, *outcome);
                 }
             }
         }
@@ -366,10 +366,16 @@ impl App {
             },
         };
         let secrets = engine::secrets_for(&self.config, &chat);
-        if let Err(error) =
-            self.generations
-                .finish(&mut self.store, &chat, exchange_id, outcome, &secrets)
-        {
+        let target = format!("{}:{}", chat.provider, chat.model);
+        let model = self.config.models.get(&target).cloned();
+        if let Err(error) = self.generations.finish(
+            &mut self.store,
+            &chat,
+            exchange_id,
+            outcome,
+            &secrets,
+            model.as_ref(),
+        ) {
             self.set_status(format!("Cannot save the reply: {error}"));
             return;
         }
@@ -403,8 +409,16 @@ impl App {
                     self.composer.edit = None;
                     self.composer.prompt = super::new_prompt(&super::placeholder(true));
                 }
+                let spent_usd = match self.store.chat_spent_usd(chat_id) {
+                    Ok(spent) => spent,
+                    Err(error) => {
+                        self.set_status(format!("Cannot read the chat's spend: {error}"));
+                        None
+                    }
+                };
                 if let Some(conversation) = &mut self.view.conversation {
                     conversation.messages = messages;
+                    conversation.spent_usd = spent_usd;
                 }
                 self.needs_redraw = true;
             }

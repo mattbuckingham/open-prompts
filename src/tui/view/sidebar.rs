@@ -9,10 +9,10 @@ use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph};
 use crate::storage::ChatSummary;
 
 use super::super::action::Action;
-use super::super::app::{App, Focus};
+use super::super::app::{App, ContextSummary, Focus};
 use super::super::keymap;
 use super::super::theme::Theme;
-use super::focus_block;
+use super::{focus_block, format_context_window, format_cost, format_percent, format_tokens};
 
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let theme = app.theme();
@@ -42,7 +42,62 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     if inner.height < 2 {
         return;
     }
-    draw_list(frame, list_area(inner), app, theme);
+    let content = list_area(inner);
+    let summary = app
+        .context_panel_visible()
+        .then(|| app.context_summary())
+        .flatten();
+    if let Some(summary) = summary {
+        let panel_height = 3.min(content.height);
+        let list_height = content.height.saturating_sub(panel_height);
+        let list_rect = Rect {
+            height: list_height,
+            ..content
+        };
+        let panel_rect = Rect {
+            y: content.y + list_height,
+            height: panel_height,
+            ..content
+        };
+        draw_list(frame, list_rect, app, theme);
+        draw_context_panel(frame, panel_rect, &summary, theme);
+    } else {
+        draw_list(frame, content, app, theme);
+    }
+}
+
+fn draw_context_panel(frame: &mut Frame, area: Rect, summary: &ContextSummary, theme: Theme) {
+    let mut lines = vec![Line::styled(
+        "Context",
+        theme.accent().add_modifier(Modifier::BOLD),
+    )];
+    let token_line = match summary.tokens {
+        Some(tokens) => {
+            let mut text = format!("{} tokens", format_tokens(tokens));
+            if let Some(window) = summary.context_window {
+                text.push_str(&format!(
+                    " · {} of {}",
+                    format_percent(tokens, window),
+                    format_context_window(window)
+                ));
+            }
+            text
+        }
+        None => String::new(),
+    };
+    if !token_line.is_empty() {
+        lines.push(Line::styled(token_line, theme.muted()));
+    }
+    let spent_line = if summary.has_prices {
+        format!(
+            "${} spent (est.)",
+            format_cost(summary.spent_usd.unwrap_or_default())
+        )
+    } else {
+        format!("no prices for {}", summary.target)
+    };
+    lines.push(Line::styled(spent_line, theme.muted()));
+    frame.render_widget(Paragraph::new(lines).style(theme.base()), area);
 }
 
 fn search_area(inner: Rect) -> Rect {

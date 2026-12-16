@@ -22,7 +22,7 @@ pub enum AppEvent {
     Finished {
         chat_id: ChatId,
         exchange_id: ExchangeId,
-        outcome: SendOutcome,
+        outcome: Box<SendOutcome>,
     },
 }
 

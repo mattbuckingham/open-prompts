@@ -50,6 +50,16 @@ default_model = "llama3.3"
 # base_url = "https://openrouter.ai/api/v1"
 # api_key_env = "OPENROUTER_API_KEY"
 # default_model = "openrouter/auto"
+
+# Model facts override the built-in values in docs/PROVIDERS.md. Prices are US
+# dollars per million tokens; context_window and every price are optional.
+# [models."anthropic:claude-opus-5-5"]
+# input = 4
+# output = 20
+# [models."anthropic:claude-haiku-5-5".long_prompt]
+# over = 100000
+# input = 0.50
+# output = 2.50
 "#;
 
 const DEFAULT_PROMPT: &str = "You are a helpful assistant.\n";

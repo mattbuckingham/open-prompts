@@ -319,9 +319,17 @@ mod tests {
             status: MessageStatus::Ok,
             stop_reason: None,
             input_tokens: None,
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: None,
+            reasoning_tokens: None,
+            cost_usd: None,
             edited: false,
             created_at: 0,
+            started_at: None,
+            finished_at: None,
+            first_token_at: None,
             attachments: if image {
                 vec![MessageAttachment {
                     sha256: "abc".to_string(),

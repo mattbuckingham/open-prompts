@@ -270,7 +270,11 @@ fn a_stream_with_reasoning_and_usage_keeps_both() {
             },
             StreamEvent::Usage {
                 input_tokens: Some(25),
+                cached_tokens: Some(8),
+                cache_write_tokens: None,
+                cache_write_1h_tokens: None,
                 output_tokens: Some(12),
+                reasoning_tokens: Some(5),
             },
         ]
     );
@@ -280,7 +284,11 @@ fn a_stream_with_reasoning_and_usage_keeps_both() {
         finished.usage,
         Usage {
             input_tokens: Some(25),
+            cached_tokens: Some(8),
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: Some(12),
+            reasoning_tokens: Some(5),
         }
     );
     assert_eq!(finished.stop_reason.as_deref(), Some("length"));
@@ -302,7 +310,11 @@ fn a_deepseek_stream_keeps_thinking_and_text_apart() {
             },
             StreamEvent::Usage {
                 input_tokens: Some(25),
+                cached_tokens: Some(4),
+                cache_write_tokens: None,
+                cache_write_1h_tokens: None,
                 output_tokens: Some(40),
+                reasoning_tokens: Some(28),
             },
         ]
     );
@@ -312,7 +324,11 @@ fn a_deepseek_stream_keeps_thinking_and_text_apart() {
         finished.usage,
         Usage {
             input_tokens: Some(25),
+            cached_tokens: Some(4),
+            cache_write_tokens: None,
+            cache_write_1h_tokens: None,
             output_tokens: Some(40),
+            reasoning_tokens: Some(28),
         }
     );
     assert_eq!(finished.stop_reason.as_deref(), Some("stop"));

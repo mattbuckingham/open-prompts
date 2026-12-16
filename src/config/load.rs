@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 
 use crate::target::Target;
 
+use super::models::model_from;
 use super::providers::blank_provider;
 use super::{Config, ConfigError, ProviderConfig, ProviderType, Settings};
 
@@ -20,7 +21,7 @@ impl Config {
 
         // A typo in a section name must not silently do nothing.
         for field in document.keys() {
-            if field != "settings" && field != "providers" {
+            if field != "settings" && field != "providers" && field != "models" {
                 return Err(unknown_field("configuration", field));
             }
         }
@@ -40,6 +41,21 @@ impl Config {
                     })?;
                 let provider = provider_from(name, fields, config.providers.get(name))?;
                 config.providers.insert(name.clone(), provider);
+            }
+        }
+
+        if let Some(models) = document.get("models") {
+            let table = models.as_table().ok_or_else(|| ConfigError::InvalidField {
+                context: "models".to_string(),
+                problem: "must be a table".to_string(),
+            })?;
+            for (name, value) in table {
+                let fields = value.as_table().ok_or_else(|| ConfigError::InvalidField {
+                    context: "configuration".to_string(),
+                    problem: format!("model `{name}` must be a table"),
+                })?;
+                let model = model_from(name, fields, config.models.get(name))?;
+                config.models.insert(name.clone(), model);
             }
         }
 

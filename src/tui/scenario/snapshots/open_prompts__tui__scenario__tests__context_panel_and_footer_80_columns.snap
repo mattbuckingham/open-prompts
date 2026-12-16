@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/tests.rs
+expression: scenario.screen()
+---
+" Chat · anthropic:claude-opus-5-5 · prompt: none                                "
+"┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────┐"
+"│> search…               ││You                                                 │"
+"│   Chat                 ││hello                                               │"
+"│   claude-opus-5-5      ││                                                    │"
+"│                        ││Assistant · anthropic:claude-opus-5-5               │"
+"│                        ││Answer                                              │"
+"│                        ││stop: end_turn · 30,000 in (10,000 cached) · 11,230 │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│                        ││                                                    │"
+"│Context                 ││                                                    │"
+"│41,230 tokens · 4% of 1M││                                                    │"
+"│$0.05 spent (est.)      ││                                                    │"
+"└────────────────────────┘└────────────────────────────────────────────────────┘"
+"                                                                                "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                        │"
+"└──────────────────────────────────────────────────────────────────────────────┘"
+" ↑/↓ select · PgUp/PgDn scroll · Ctrl+N new · Ctrl+P palette · F1 all keys      "
+
+cursor: hidden
+focus: Conversation
+status: none

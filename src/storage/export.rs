@@ -281,6 +281,13 @@ mod tests {
             "claude-opus-5-5".to_string(),
         );
         assistant.native = Some(json!({"content": [{"type": "text", "text": "native-only"}]}));
+        assistant.input_tokens = Some(1200);
+        assistant.cached_tokens = Some(400);
+        assistant.cache_write_tokens = Some(50);
+        assistant.cache_write_1h_tokens = Some(10);
+        assistant.output_tokens = Some(300);
+        assistant.reasoning_tokens = Some(40);
+        assistant.cost_usd = Some(0.0123);
         store.append_message(chat_id, &assistant, &[])?;
         let chat = match store.chat(chat_id)? {
             Some(chat) => chat,
@@ -358,6 +365,11 @@ mod tests {
         );
         assert_eq!(parsed["messages"][1]["role"], "assistant");
         assert_eq!(parsed["messages"][1]["content"], "Try Lisbon.");
+        assert_eq!(parsed["messages"][1]["cached_tokens"], 400);
+        assert_eq!(parsed["messages"][1]["cache_write_tokens"], 50);
+        assert_eq!(parsed["messages"][1]["cache_write_1h_tokens"], 10);
+        assert_eq!(parsed["messages"][1]["reasoning_tokens"], 40);
+        assert_eq!(parsed["messages"][1]["cost_usd"], 0.0123);
         assert!(parsed["messages"][1].get("native").is_none());
         Ok(())
     }
