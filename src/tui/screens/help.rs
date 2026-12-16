@@ -43,12 +43,14 @@ const KEY_SECTIONS: &[(&str, &[(&str, &str)])] = &[
     ("Confirm dialogs", confirm::KEYS),
 ];
 
-const NOTE_ROWS: u16 = 5;
+const NOTE_ROWS: u16 = 7;
 
-const MOUSE_LINES: [&str; 3] = [
+const MOUSE_LINES: [&str; 5] = [
     " Click a pane to focus it; the wheel scrolls the pane or pop-up under it.",
-    " Hold Shift (Option on macOS terminals) to select text with the terminal;",
-    " mouse = false turns mouse capture off.",
+    " Click outside a list pop-up to close it; the header target changes it.",
+    " Footer keys are buttons. Hold Shift (Option on macOS terminals) to",
+    " select text; mouse = false turns capture off; edit pop-ups ignore",
+    " outside clicks.",
 ];
 
 /// How far the help body scrolls and how many lines a page moves it.

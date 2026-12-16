@@ -271,6 +271,54 @@ fn exchange_detail_snapshot_at_80x24() {
 }
 
 #[test]
+fn the_wheel_scrolls_the_list_without_moving_the_selection() {
+    let exchanges = (1..=30)
+        .map(|id| summary(id, Some(Outcome::Ok), Some(200)))
+        .collect();
+    let mut log = ExchangeLog::new("Test chat", exchanges);
+    render(&log, 100, 12);
+    let before = log.drawn_top.get();
+
+    let event = log.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 50,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        },
+        Rect::new(0, 0, 100, 12),
+    );
+
+    assert_eq!(event, None);
+    assert_eq!(log.selected, 0);
+    render(&log, 100, 12);
+    assert_eq!(log.drawn_top.get(), before + 3);
+    assert_eq!(
+        log.handle_key(key(KeyCode::Enter)),
+        Some(ExchangeLogEvent::Open(1))
+    );
+}
+
+#[test]
+fn a_click_outside_the_log_closes_it_or_returns_from_detail() {
+    let mut log = ExchangeLog::new("Test chat", vec![summary(1, Some(Outcome::Ok), Some(200))]);
+    let area = Rect::new(0, 0, 100, 24);
+    let outside = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 0,
+        row: 0,
+        modifiers: KeyModifiers::NONE,
+    };
+    assert_eq!(
+        log.handle_mouse(outside, area),
+        Some(ExchangeLogEvent::Cancel)
+    );
+    log.show_detail(exchange());
+    assert_eq!(log.handle_mouse(outside, area), None);
+    assert!(!log.detail_open());
+}
+
+#[test]
 fn every_listed_list_key_is_handled() {
     for (label, _) in LIST_KEYS {
         for event in crate::tui::screens::key_events_for_label(label) {

@@ -70,6 +70,24 @@ impl App {
         self.needs_redraw = true;
     }
 
+    /// Scroll the list window without moving the selected chat.
+    pub(super) fn scroll_chat_list(&mut self, delta: isize) {
+        let visible = self.visible_chat_rows();
+        let max_top = self.list.chats.len().saturating_sub(visible);
+        let current = self.list.list_top;
+        let next = if delta < 0 {
+            current.saturating_sub(delta.unsigned_abs())
+        } else {
+            current
+                .saturating_add(usize::try_from(delta).unwrap_or(0))
+                .min(max_top)
+        };
+        if next != current {
+            self.list.list_top = next;
+            self.needs_redraw = true;
+        }
+    }
+
     pub(super) fn selected_chat_id(&self) -> Option<ChatId> {
         self.list.selected_chat_id()
     }

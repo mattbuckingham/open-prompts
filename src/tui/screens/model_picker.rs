@@ -52,6 +52,10 @@ pub(crate) struct ModelPicker {
     entries: Vec<String>,
     query: String,
     selected: usize,
+    /// The first entry row shown; the wheel moves it without the highlight.
+    scroll: Cell<usize>,
+    /// How many entry rows fit, reported by the latest draw.
+    visible_rows: Cell<usize>,
     error: Option<String>,
     fetch_errors: Vec<String>,
     /// The entry rows as the last draw placed them, for clicks.
@@ -76,6 +80,8 @@ impl ModelPicker {
             entries,
             query: String::new(),
             selected: 0,
+            scroll: Cell::new(0),
+            visible_rows: Cell::new(1),
             error: None,
             fetch_errors: Vec::new(),
             entries_area: Cell::new(Rect::default()),
@@ -120,44 +126,45 @@ impl ModelPicker {
             KeyCode::Char(character) => {
                 self.query.push(character);
                 self.selected = 0;
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Backspace => {
                 self.query.pop();
                 self.selected = 0;
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Up => {
                 self.selected = self.selected.saturating_sub(1);
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Down => {
                 if self.selected + 1 < self.visible().len() {
                     self.selected += 1;
                 }
+                self.keep_selection_visible();
                 None
             }
             _ => None,
         }
     }
 
-    /// The wheel moves the selection; a click selects the entry under the
-    /// pointer and a click on that same entry chooses it, as Enter does.
+    /// The wheel scrolls the rows without moving the highlight; a click selects
+    /// the entry under the pointer and a click on that same entry chooses it, as
+    /// Enter does. A left click outside the pop-up cancels, as Esc does.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PickerEvent> {
         let popup = centred_popup(area, 80, 20);
         let point = Position::new(mouse.column, mouse.row);
         if !popup.contains(point) {
-            return None;
+            return (mouse.kind == MouseEventKind::Down(MouseButton::Left))
+                .then_some(PickerEvent::Cancel);
         }
         self.error = None;
         match mouse.kind {
-            MouseEventKind::ScrollUp => {
-                self.selected = self.selected.saturating_sub(WHEEL_ROWS);
-            }
-            MouseEventKind::ScrollDown => {
-                let last = self.visible().len().saturating_sub(1);
-                self.selected = self.selected.saturating_add(WHEEL_ROWS).min(last);
-            }
+            MouseEventKind::ScrollUp => self.scroll_rows(-(WHEEL_ROWS as isize)),
+            MouseEventKind::ScrollDown => self.scroll_rows(WHEEL_ROWS as isize),
             MouseEventKind::Down(MouseButton::Left) => {
                 let index = self.row_at(point)?;
                 if index == self.selected {
@@ -168,6 +175,32 @@ impl ModelPicker {
             _ => {}
         }
         None
+    }
+
+    fn scroll_rows(&self, delta: isize) {
+        let visible = self.visible_rows.get().max(1);
+        let max_top = self.visible().len().saturating_sub(visible);
+        let current = self.scroll.get();
+        let next = if delta < 0 {
+            current.saturating_sub(delta.unsigned_abs())
+        } else {
+            current
+                .saturating_add(usize::try_from(delta).unwrap_or(0))
+                .min(max_top)
+        };
+        self.scroll.set(next);
+    }
+
+    fn keep_selection_visible(&self) {
+        let visible = self.visible_rows.get().max(1);
+        let mut top = self.scroll.get();
+        if self.selected < top {
+            top = self.selected;
+        }
+        if self.selected >= top.saturating_add(visible) {
+            top = self.selected + 1 - visible;
+        }
+        self.scroll.set(top);
     }
 
     fn row_at(&self, point: Position) -> Option<usize> {
@@ -273,14 +306,28 @@ impl ModelPicker {
     fn draw_entries(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         self.entries_area.set(area);
         let visible = self.visible();
-        let items = visible
-            .iter()
-            .map(|entry| ListItem::new((*entry).clone()))
-            .collect::<Vec<_>>();
+        let rows = usize::from(area.height).max(1);
+        self.visible_rows.set(rows);
+        let (items, selected) = if visible.is_empty() {
+            self.scroll.set(0);
+            self.entries_offset.set(0);
+            (Vec::new(), None)
+        } else {
+            let max_top = visible.len().saturating_sub(rows);
+            let top = self.scroll.get().min(max_top);
+            self.scroll.set(top);
+            self.entries_offset.set(top);
+            let items = visible
+                .iter()
+                .skip(top)
+                .take(rows)
+                .map(|entry| ListItem::new((*entry).clone()))
+                .collect::<Vec<_>>();
+            let selected = self.selected.checked_sub(top).filter(|index| *index < rows);
+            (items, selected)
+        };
         let mut state = ListState::default();
-        if !visible.is_empty() {
-            state.select(Some(self.selected.min(visible.len() - 1)));
-        }
+        state.select(selected);
         frame.render_stateful_widget(
             List::new(items)
                 .style(theme.base())
@@ -289,7 +336,6 @@ impl ModelPicker {
             area,
             &mut state,
         );
-        self.entries_offset.set(state.offset());
     }
 }
 

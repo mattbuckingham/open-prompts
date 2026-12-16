@@ -105,7 +105,19 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Con
         {
             thinking_starts.push((message.id, start + 1));
         }
-        append_message(app, message, width, &mut lines);
+        let selected = app.selected_message_id() == Some(message.id);
+        let content_width = if selected {
+            width.saturating_sub(2)
+        } else {
+            width
+        };
+        append_message(app, message, content_width, &mut lines);
+        if selected {
+            let style = app.theme().warning().add_modifier(Modifier::BOLD);
+            for line in &mut lines[start..] {
+                line.spans.insert(0, Span::styled("▌ ", style));
+            }
+        }
         spans.push(MessageSpan {
             id: message.id,
             start,
@@ -124,8 +136,7 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Con
 
 fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line<'static>>) {
     let theme = app.theme();
-    let selected = app.selected_message_id() == Some(message.id);
-    lines.push(role_line(message, selected, theme));
+    lines.push(role_line(message, theme));
 
     if let Some(thinking) = &message.thinking
         && !thinking.trim().is_empty()
@@ -231,8 +242,8 @@ fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>
     lines
 }
 
-fn role_line(message: &Message, selected: bool, theme: Theme) -> Line<'static> {
-    let mut line = match message.role {
+fn role_line(message: &Message, theme: Theme) -> Line<'static> {
+    match message.role {
         Role::User => Line::from(Span::styled(
             "You",
             theme.accent().add_modifier(Modifier::BOLD),
@@ -254,14 +265,7 @@ fn role_line(message: &Message, selected: bool, theme: Theme) -> Line<'static> {
             }
             Line::from(spans)
         }
-    };
-    if selected {
-        line.spans.insert(
-            0,
-            Span::styled("▌ ", theme.warning().add_modifier(Modifier::BOLD)),
-        );
     }
-    line
 }
 
 fn append_thinking(

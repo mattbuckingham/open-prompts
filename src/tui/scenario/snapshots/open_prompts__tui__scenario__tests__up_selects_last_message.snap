@@ -8,7 +8,7 @@ expression: scenario.screen()
 "│   Test chat            ││first message                                                                               │"
 "│   claude-opus-5-5      ││                                                                                            │"
 "│                        ││▌ You                                                                                       │"
-"│                        ││second message                                                                              │"
+"│                        ││▌ second message                                                                            │"
 "│                        ││                                                                                            │"
 "│                        ││                                                                                            │"
 "│                        ││                                                                                            │"

@@ -40,6 +40,10 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
 pub(crate) struct Palette {
     query: String,
     selected: usize,
+    /// The first command row shown; the wheel moves it without the highlight.
+    scroll: Cell<usize>,
+    /// How many command rows fit, reported by the latest draw.
+    visible_rows: Cell<usize>,
     /// The command rows as the last draw placed them, for clicks.
     list_area: Cell<Rect>,
     list_offset: Cell<usize>,
@@ -50,6 +54,8 @@ impl Palette {
         Palette {
             query: String::new(),
             selected: 0,
+            scroll: Cell::new(0),
+            visible_rows: Cell::new(1),
             list_area: Cell::new(Rect::default()),
             list_offset: Cell::new(0),
         }
@@ -85,42 +91,43 @@ impl Palette {
             KeyCode::Char(character) => {
                 self.query.push(character);
                 self.selected = 0;
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Backspace => {
                 self.query.pop();
                 self.selected = 0;
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Up => {
                 self.selected = self.selected.saturating_sub(1);
+                self.keep_selection_visible();
                 None
             }
             KeyCode::Down => {
                 let last = self.visible().len().saturating_sub(1);
                 self.selected = self.selected.saturating_add(1).min(last);
+                self.keep_selection_visible();
                 None
             }
             _ => None,
         }
     }
 
-    /// The wheel moves the selection; a click selects the row under the pointer
-    /// and a click on that same row runs it, as Enter does.
+    /// The wheel scrolls the rows without moving the highlight; a click selects
+    /// the row under the pointer and a click on that same row runs it, as Enter
+    /// does. A left click outside the pop-up cancels, as Esc does.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PaletteEvent> {
         let popup = centred_popup(area, 70, 24);
         let point = Position::new(mouse.column, mouse.row);
         if !popup.contains(point) {
-            return None;
+            return (mouse.kind == MouseEventKind::Down(MouseButton::Left))
+                .then_some(PaletteEvent::Cancel);
         }
         match mouse.kind {
-            MouseEventKind::ScrollUp => {
-                self.selected = self.selected.saturating_sub(WHEEL_ROWS);
-            }
-            MouseEventKind::ScrollDown => {
-                let last = self.visible().len().saturating_sub(1);
-                self.selected = self.selected.saturating_add(WHEEL_ROWS).min(last);
-            }
+            MouseEventKind::ScrollUp => self.scroll_rows(-(WHEEL_ROWS as isize)),
+            MouseEventKind::ScrollDown => self.scroll_rows(WHEEL_ROWS as isize),
             MouseEventKind::Down(MouseButton::Left) => {
                 let index = self.row_at(point)?;
                 if index == self.selected {
@@ -131,6 +138,32 @@ impl Palette {
             _ => {}
         }
         None
+    }
+
+    fn scroll_rows(&self, delta: isize) {
+        let visible = self.visible_rows.get().max(1);
+        let max_top = self.visible().len().saturating_sub(visible);
+        let current = self.scroll.get();
+        let next = if delta < 0 {
+            current.saturating_sub(delta.unsigned_abs())
+        } else {
+            current
+                .saturating_add(usize::try_from(delta).unwrap_or(0))
+                .min(max_top)
+        };
+        self.scroll.set(next);
+    }
+
+    fn keep_selection_visible(&self) {
+        let visible = self.visible_rows.get().max(1);
+        let mut top = self.scroll.get();
+        if self.selected < top {
+            top = self.selected;
+        }
+        if self.selected >= top.saturating_add(visible) {
+            top = self.selected + 1 - visible;
+        }
+        self.scroll.set(top);
     }
 
     fn row_at(&self, point: Position) -> Option<usize> {
@@ -182,6 +215,8 @@ impl Palette {
         self.list_area.set(area);
         let visible = self.visible();
         if visible.is_empty() {
+            self.scroll.set(0);
+            self.visible_rows.set(1);
             self.list_offset.set(0);
             frame.render_widget(
                 Paragraph::new("No matching commands").style(theme.muted()),
@@ -189,6 +224,12 @@ impl Palette {
             );
             return;
         }
+        let rows = usize::from(area.height).max(1);
+        self.visible_rows.set(rows);
+        let max_top = visible.len().saturating_sub(rows);
+        let top = self.scroll.get().min(max_top);
+        self.scroll.set(top);
+        self.list_offset.set(top);
         let key_width = visible
             .iter()
             .map(|action| Span::raw(keymap::labels(*action)).width())
@@ -196,6 +237,8 @@ impl Palette {
             .unwrap_or(0);
         let items = visible
             .iter()
+            .skip(top)
+            .take(rows)
             .map(|action| {
                 ListItem::new(Line::from(vec![
                     Span::styled(
@@ -207,7 +250,8 @@ impl Palette {
             })
             .collect::<Vec<_>>();
         let mut state = ListState::default();
-        state.select(Some(self.selected.min(visible.len() - 1)));
+        let selected = self.selected.checked_sub(top).filter(|index| *index < rows);
+        state.select(selected);
         frame.render_stateful_widget(
             List::new(items)
                 .style(theme.base())
@@ -215,7 +259,6 @@ impl Palette {
             area,
             &mut state,
         );
-        self.list_offset.set(state.offset());
     }
 }
 
@@ -335,6 +378,40 @@ mod tests {
         type_text(&mut palette, "zzzzzz");
         assert!(palette.visible().is_empty());
         assert_eq!(palette.handle_key(key(KeyCode::Enter)), None);
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_commands_without_moving_the_selection() {
+        let mut palette = Palette::new();
+        render(&palette, 100, 24);
+        palette.handle_mouse(
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 50,
+                row: 10,
+                modifiers: KeyModifiers::NONE,
+            },
+            Rect::new(0, 0, 100, 24),
+        );
+        render(&palette, 100, 24);
+        assert_eq!(palette.selected, 0);
+        assert_eq!(palette.scroll.get(), WHEEL_ROWS);
+        assert_eq!(palette.list_offset.get(), WHEEL_ROWS);
+    }
+
+    #[test]
+    fn a_click_outside_closes_the_palette() {
+        let mut palette = Palette::new();
+        let event = palette.handle_mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 0,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            },
+            Rect::new(0, 0, 100, 24),
+        );
+        assert_eq!(event, Some(PaletteEvent::Cancel));
     }
 
     #[test]

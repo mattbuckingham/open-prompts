@@ -94,8 +94,12 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &App, theme: Theme) {
         .collect::<Vec<_>>();
 
     let mut state = ListState::default();
-    let selected = app.selected().saturating_sub(app.list_top());
-    state.select(Some(selected));
+    let top = app.list_top();
+    let selected = app
+        .selected()
+        .checked_sub(top)
+        .filter(|index| *index < visible);
+    state.select(selected);
     frame.render_stateful_widget(
         List::new(items)
             .style(theme.base())

@@ -818,20 +818,18 @@ async fn the_wheel_scrolls_a_long_request_preview() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_click_outside_a_popup_or_in_a_confirm_dialog_changes_nothing() {
+async fn clicking_outside_the_palette_closes_it_and_a_confirm_ignores_clicks() {
     let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
 
     scenario.keys("ctrl+p");
-    let before = scenario.screen();
-    scenario.click(0, 0);
-    assert_eq!(scenario.screen(), before);
     assert!(matches!(scenario.app().screen(), Some(Screen::Palette(_))));
-    scenario.keys("esc");
+    scenario.click(0, 0);
+    assert!(scenario.app().screen().is_none());
 
     scenario.keys("d");
     assert!(matches!(scenario.app().screen(), Some(Screen::Confirm(_))));
     let before = scenario.screen();
-    scenario.click_text("Delete chat");
+    scenario.click(0, 0);
     assert_eq!(scenario.screen(), before);
     assert!(matches!(scenario.app().screen(), Some(Screen::Confirm(_))));
 }

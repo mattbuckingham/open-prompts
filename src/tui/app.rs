@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 use ratatui::text::Text;
 use ratatui::widgets::Block;
@@ -378,6 +379,8 @@ pub(crate) struct App {
     help_max_scroll: Cell<u16>,
     help_page_rows: Cell<u16>,
     new_chat_rects: RefCell<Vec<Rect>>,
+    target_rect: RefCell<Option<Rect>>,
+    footer_keys: RefCell<Vec<(Rect, KeyEvent)>>,
 }
 
 impl App {
@@ -411,6 +414,8 @@ impl App {
             help_max_scroll: Cell::new(0),
             help_page_rows: Cell::new(1),
             new_chat_rects: RefCell::new(Vec::new()),
+            target_rect: RefCell::new(None),
+            footer_keys: RefCell::new(Vec::new()),
         };
         app.reload_chats();
         let mut notices = Vec::new();
@@ -658,6 +663,40 @@ impl App {
             .borrow()
             .iter()
             .any(|rect| rect.contains(point))
+    }
+
+    pub(crate) fn clear_target_rect(&self) {
+        *self.target_rect.borrow_mut() = None;
+    }
+
+    pub(crate) fn set_target_rect(&self, rect: Rect) {
+        if rect.width > 0 && rect.height > 0 {
+            *self.target_rect.borrow_mut() = Some(rect);
+        }
+    }
+
+    pub(crate) fn target_at(&self, point: ratatui::layout::Position) -> bool {
+        self.target_rect
+            .borrow()
+            .is_some_and(|rect| rect.contains(point))
+    }
+
+    pub(crate) fn clear_footer_keys(&self) {
+        self.footer_keys.borrow_mut().clear();
+    }
+
+    pub(crate) fn record_footer_key(&self, rect: Rect, key: KeyEvent) {
+        if rect.width > 0 && rect.height > 0 {
+            self.footer_keys.borrow_mut().push((rect, key));
+        }
+    }
+
+    pub(crate) fn footer_key_at(&self, point: ratatui::layout::Position) -> Option<KeyEvent> {
+        self.footer_keys
+            .borrow()
+            .iter()
+            .find(|(rect, _)| rect.contains(point))
+            .map(|(_, key)| *key)
     }
 
     pub(crate) fn live_reply(&self, chat_id: ChatId) -> Option<&Generation> {

@@ -49,7 +49,6 @@ pub(crate) fn key_label(
         .unwrap_or("")
 }
 
-#[cfg(test)]
 pub(crate) fn key_events_for_label(label: &str) -> Vec<ratatui::crossterm::event::KeyEvent> {
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -87,17 +86,24 @@ pub(crate) fn key_events_for_label(label: &str) -> Vec<ratatui::crossterm::event
             "←" => KeyCode::Left,
             "→" => KeyCode::Right,
             other => {
-                let mut characters = other.chars();
-                match (characters.next(), characters.next()) {
-                    (Some(character), None) => {
-                        let character = if modifiers.contains(KeyModifiers::CONTROL) {
-                            character.to_ascii_lowercase()
-                        } else {
-                            character
-                        };
-                        KeyCode::Char(character)
+                if let Some(number) = other
+                    .strip_prefix('F')
+                    .and_then(|number| number.parse::<u8>().ok())
+                {
+                    KeyCode::F(number)
+                } else {
+                    let mut characters = other.chars();
+                    match (characters.next(), characters.next()) {
+                        (Some(character), None) => {
+                            let character = if modifiers.contains(KeyModifiers::CONTROL) {
+                                character.to_ascii_lowercase()
+                            } else {
+                                character
+                            };
+                            KeyCode::Char(character)
+                        }
+                        _ => panic!("unknown key label token `{token}` in `{label}`"),
                     }
-                    _ => panic!("unknown key label token `{token}` in `{label}`"),
                 }
             }
         };
@@ -115,3 +121,4 @@ pub(crate) mod palette;
 pub(crate) mod params_editor;
 pub(crate) mod request_preview;
 pub(crate) mod text_input;
+pub(crate) mod textarea_click;

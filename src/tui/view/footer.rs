@@ -1,8 +1,9 @@
 //! The status line and key-hint footer.
 
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::storage::Role;
@@ -11,7 +12,7 @@ use super::super::action::Action;
 use super::super::app::keys::{CHIP_KEYS, PROMPT_KEYS, SEARCH_KEYS, SIDEBAR_KEYS};
 use super::super::app::{App, Focus};
 use super::super::keymap;
-use super::super::screens::key_label;
+use super::super::screens::{key_events_for_label, key_label};
 
 type Hint = (&'static str, &'static str);
 
@@ -22,12 +23,78 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(fit_status(status, area.width)).style(theme.warning()),
             area,
         ),
-        None => {
-            frame.render_widget(
-                Paragraph::new(hints(app, area.width)).style(theme.base()),
-                area,
-            );
+        None => draw_hints(frame, area, &fitted_hints(app, area.width), app),
+    }
+}
+
+fn draw_hints(frame: &mut Frame, area: Rect, hints: &[Hint], app: &App) {
+    let theme = app.theme();
+    let mut spans = Vec::new();
+    let mut cursor = area.x;
+    if !hints.is_empty() {
+        spans.push(Span::raw(" "));
+        cursor = cursor.saturating_add(1);
+    }
+    for (index, hint) in hints.iter().enumerate() {
+        let (label, what) = *hint;
+        if index > 0 {
+            spans.push(Span::raw(" · "));
+            cursor = cursor.saturating_add(3);
         }
+        let key_events = if label == "type" {
+            Vec::new()
+        } else {
+            key_events_for_label(label)
+        };
+        if key_events.is_empty() {
+            let text = format!("{label} {what}");
+            cursor = cursor.saturating_add(display_width(&text));
+            spans.push(Span::styled(text, theme.base()));
+            continue;
+        }
+        let start = cursor;
+        let tokens: Vec<&str> = label.split('/').collect();
+        if label.contains('/') && tokens.len() == key_events.len() {
+            for (index, token) in tokens.iter().enumerate() {
+                let width = display_width(token);
+                record_key(app, area, cursor, width, key_events[index]);
+                spans.push(Span::styled((*token).to_string(), theme.accent()));
+                cursor = cursor.saturating_add(width);
+                if index + 1 < tokens.len() {
+                    spans.push(Span::styled("/", theme.accent()));
+                    cursor = cursor.saturating_add(1);
+                }
+            }
+            let word = format!(" {what}");
+            cursor = cursor.saturating_add(display_width(&word));
+            spans.push(Span::styled(word, theme.base()));
+            continue;
+        }
+        let width = display_width(&format!("{label} {what}"));
+        record_key(app, area, start, width, key_events[0]);
+        spans.push(Span::styled(label.to_string(), theme.accent()));
+        spans.push(Span::styled(format!(" {what}"), theme.base()));
+        cursor = cursor.saturating_add(width);
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(theme.base()), area);
+}
+
+fn display_width(text: &str) -> u16 {
+    u16::try_from(Span::raw(text).width()).unwrap_or(u16::MAX)
+}
+
+fn record_key(app: &App, area: Rect, x: u16, width: u16, key: KeyEvent) {
+    let end = x.saturating_add(width).min(area.right());
+    if end > x && area.height > 0 {
+        app.record_footer_key(
+            Rect {
+                x,
+                y: area.y,
+                width: end - x,
+                height: 1,
+            },
+            key,
+        );
     }
 }
 
@@ -55,9 +122,22 @@ fn fit_status(status: &str, width: u16) -> String {
     fitted
 }
 
+#[cfg(test)]
+fn hints(app: &App, width: u16) -> String {
+    let hints = fitted_hints(app, width);
+    if hints.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<String> = hints
+        .iter()
+        .map(|(key, what)| format!("{key} {what}"))
+        .collect();
+    format!(" {}", parts.join(" · "))
+}
+
 /// The three common hints stay at the end; the others drop from the right
 /// until the line fits, so a hint is never cut in half.
-fn hints(app: &App, width: u16) -> String {
+fn fitted_hints(app: &App, width: u16) -> Vec<Hint> {
     let (optional, new_label) = match app.focus() {
         Focus::Sidebar if app.search_focused() => (search_hints(), "new"),
         Focus::Sidebar if app.chats().is_empty() && app.search().is_empty() => (
@@ -179,9 +259,9 @@ fn key_pair(first: &'static str, second: &'static str) -> &'static str {
     }
 }
 
-fn fit_hints(optional: Vec<Hint>, mandatory: &[Hint; 3], width: u16) -> String {
+fn fit_hints(optional: Vec<Hint>, mandatory: &[Hint; 3], width: u16) -> Vec<Hint> {
     if width == 0 {
-        return String::new();
+        return Vec::new();
     }
     let mut optional = optional;
     loop {
@@ -192,7 +272,7 @@ fn fit_hints(optional: Vec<Hint>, mandatory: &[Hint; 3], width: u16) -> String {
             .collect();
         let line = format!(" {}", parts.join(" · "));
         if Span::raw(line.as_str()).width() <= usize::from(width) || optional.is_empty() {
-            return line;
+            return optional.iter().chain(mandatory.iter()).copied().collect();
         }
         optional.pop();
     }

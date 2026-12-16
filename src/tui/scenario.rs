@@ -33,6 +33,7 @@ use super::effects::{self, Context, Effect, UiEvent};
 use super::view;
 
 mod mock;
+mod mouse_tests;
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -151,7 +152,7 @@ impl Scenario {
             chat_ids,
             _directory: directory,
         };
-        scenario.draw();
+        scenario.draw_pending();
         scenario
     }
 
@@ -243,14 +244,17 @@ impl Scenario {
         }));
     }
 
-    /// Run every effect the last `update` returned, then draw a frame.
+    /// Run every effect the last `update` returned, then draw a frame if the
+    /// app asked for one.
     pub(crate) fn run_effects(&mut self) {
         let effects = std::mem::take(&mut self.pending);
         effects::perform_recording(effects, &mut self.app, &self.context, &mut self.recorded);
-        self.draw();
+        self.draw_pending();
     }
 
+    /// Draw a frame even when the app did not ask for one.
     pub(crate) fn redraw(&mut self) {
+        self.app.needs_redraw = false;
         self.draw();
     }
 
@@ -266,9 +270,9 @@ impl Scenario {
                 Arrived::Stream(event) => self.app.handle_stream_event(event),
                 Arrived::Ui(event) => self.apply_ui_event(event),
             }
-            self.draw();
+            self.draw_pending();
         }
-        self.draw();
+        self.draw_pending();
     }
 
     pub(crate) async fn wait_idle(&mut self) {
@@ -332,6 +336,16 @@ impl Scenario {
         if let Err(error) = self.terminal.draw(|frame| view::draw(frame, app)) {
             panic!("failed to draw the scenario frame: {error}");
         }
+    }
+
+    /// Draw only when the app marked the frame dirty, then clear the flag, as
+    /// `draw_pending` in `tui/mod.rs` does.
+    fn draw_pending(&mut self) {
+        if !self.app.needs_redraw {
+            return;
+        }
+        self.app.needs_redraw = false;
+        self.draw();
     }
 
     async fn next_event(&mut self) -> Arrived {

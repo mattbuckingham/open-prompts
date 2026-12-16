@@ -4,8 +4,6 @@ expression: screen
 ---
 "┌ Help · F1 or Esc closes · PgUp/PgDn scroll · copy: terminal must allow OSC 52 ───────────────────────────────────────┐"
 "│ The footer shows the keys for where you are. Ctrl+P runs any command by name.                                        │"
-"│ ←/→  select                                                Backspace  delete a character                             │"
-"│ Delete  remove                                             PALETTE                                                   │"
 "│ Esc  focus prompt                                          type  filter commands                                     │"
 "│ MODEL PICKER                                               Backspace  delete a character                             │"
 "│ type  filter                                               ↑/↓  move selection                                       │"
@@ -38,8 +36,10 @@ expression: screen
 "│                                                            prompt. Every command is also in the palette (Ctrl+P).    │"
 "│ MOUSE                                                                                                                │"
 "│ Click a pane to focus it; the wheel scrolls the pane or pop-up under it.                                             │"
-"│ Hold Shift (Option on macOS terminals) to select text with the terminal;                                             │"
-"│ mouse = false turns mouse capture off.                                                                               │"
+"│ Click outside a list pop-up to close it; the header target changes it.                                               │"
+"│ Footer keys are buttons. Hold Shift (Option on macOS terminals) to                                                   │"
+"│ select text; mouse = false turns capture off; edit pop-ups ignore                                                    │"
+"│ outside clicks.                                                                                                      │"
 "│ THEME dark · change with theme in [settings] in the config file                                                      │"
 "└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
 
