@@ -1063,6 +1063,98 @@ T34a's steps and checks, for `tui/`, `cli/`, `wire.rs`, `storage/messages/` and
 config the user sees stay). Start from the latest `main`: by then T26 and T28–T33 have moved
 code, so recount before writing the PR's before/after numbers.
 
+## Bug fixes (from the 2026-12-16 bug hunt)
+
+Found on main 61b6485 by running the release build in tmux against a mock server that sends
+failures (HTTP 400/429, an Anthropic `event: error` inside a 200 stream, a connection dropped
+mid-reply, a slow stream). Each bullet names the file where the problem lives as of 61b6485;
+check it is still there before changing it. As in T28–T31, every TUI fix comes with a scenario
+test that fails before the fix, and the PR says which test covers which bullet.
+
+**Order.** T38 first: it fixes lost and mislabelled replies. T39 touches `tui/screens/`,
+`tui/view/` and the help scroll in `tui/app.rs`, while T38 works in `engine/`, `generation/`,
+`providers/`, `cli/send.rs` and `tui/app/`, so T39 can run alongside T38 (whichever merges
+second rebases). T40 touches `cli/`, `Cargo.toml`
+and `tests/tmux.rs`; it runs alongside T39 but **after T38**, because both change what `ask`
+does when a stream fails.
+
+### [ ] T38. Stream errors and interrupted replies (F3, F3.8–F3.10)
+- **An error event inside a 200 stream is saved as a successful empty reply**
+  (`generation/mod.rs` `Generations::apply` ignores `StreamEvent::ProviderError`;
+  `engine/send.rs` `read_chunks` keeps `SendResult::Completed`). Anthropic's
+  `event: error` (`overloaded_error`) and Gemini's blocked-prompt feedback end up as an empty
+  reply with status `ok` and exchange outcome `ok`. End the send as `SendResult::Error` with
+  the provider's error JSON verbatim (PROVIDERS.md: "end as error"). The OpenAI-compatible
+  adapter should do the same for a `data: {"error": {…}}` chunk.
+- **A dropped connection throws away the partial reply** (`generation/mod.rs`
+  `persist_finished`: on `SendResult::Error` the content is only the error string). Keep the
+  text received so far, then a blank line and the error, with status `error` (F3.8). As today,
+  an error reply is not sent in later requests.
+- **Network errors don't say what failed** (`engine/send.rs`: `error.to_string()` gives
+  "error sending request for url (…)" and "error decoding response body"). Add the source
+  chain, so the user sees "connection refused", "timed out", a DNS or TLS error, or "connection
+  closed before the reply finished". Same text in the TUI, `ask` and the exchange log.
+- **Ctrl+Q mid-stream loses the reply and leaves the exchange `running`**
+  (`tui/app/keys.rs`, `Effect::Quit`). When any chat is streaming, Ctrl+Q opens a confirm
+  dialog ("N replies are still streaming. Stop them and quit?", Enter/y quit, Esc/n cancel).
+  Quitting cancels each stream and saves its partial text as `stopped`, as Esc does, before
+  the terminal is restored (F3.9). With nothing streaming, Ctrl+Q quits at once as today.
+- **Deleting a streaming chat doesn't stop its request** (`tui/app/chat_list.rs`
+  `delete_chat`), so the reply keeps downloading (and costing tokens) and "Chat N
+  disappeared" shows later. Cancel the generation first, then delete (F3.10).
+- **`ask` exits 0 after a provider error event** and prints the error on the same line as the
+  partial reply (`cli/send.rs` `report_event`). Exit 1, and start the error on a new line.
+- **Tests:** a mock stream with `event: error` after one text delta → message status `error`,
+  content has the partial text and the error JSON, exchange outcome `error`; an OpenAI
+  `{"error":…}` chunk does the same; a stream cut after one delta keeps the delta; a refused
+  connection's message mentions the refusal; Ctrl+Q while streaming opens the dialog, `y`
+  saves the partial text as `stopped` and quits, Esc keeps streaming; deleting a streaming
+  chat leaves the mock server with no open request (or the generation cancelled); `ask` exit
+  code 1 on an error event.
+
+### [ ] T39. Pop-up text and help layout (F10.12, F10.13)
+- **F1 help: PgDn skips lines** (`tui/screens/help.rs` draws it, `tui/app.rs` pages it):
+  the page step ignores the Mouse and Theme block pinned at the bottom, so three lines per page
+  are never shown (at 130×38: "Delete remove", the MODEL PICKER and PALETTE headings). Page by
+  the height of the scrolling part only.
+- **F1 help layout:** the KEY CLASHES paragraph has hard line breaks in the middle of
+  sentences ("Windows / Terminal uses / Alt+arrows…"); wrap it to the column width instead.
+  Some rows and headings start one column left of their neighbours ("Tab / Shift+Tab",
+  "CONVERSATION"); align them.
+- **Palette key column overflows** (`tui/screens/palette.rs`): "Tab / Shift+TabNext pane",
+  "Alt+↑ / Ctrl+↑Select previous message". Size the key column to the widest key, or keep a
+  two-space gap.
+- **Pop-up hint lines are cut off** at any width: the model picker ends "Enter choose (or
+  typed text) ·", the palette "↑/↓ move sele". Wrap the hint to two lines, or widen the pop-up
+  up to the screen width before cutting.
+- **Plurals in confirm dialogs:** "This removes 1 messages and 1 exchanges." Use the singular
+  for 1.
+- **Confirm dialog indent:** the first body line is indented one space and the rest not
+  ("Regenerate from this reply?" / "This deletes 1 message: this reply."). Use one indent.
+- **Tests:** help snapshot after each PgDn shows every line exactly once across the pages;
+  palette snapshot has a gap after every key; model picker and palette snapshots at 80 and
+  130 columns show the whole hint; delete-chat dialog text for 1 message and 1 exchange.
+
+### [ ] T40. CLI exit codes, config key order and the tmux smoke tests (F6, F11.5)
+- **`models` exits 0 when providers fail** and prints each failing provider twice
+  (`anthropic:` and then `anthropic: request to … failed: …`; `cli/mod.rs` or
+  `cli/report.rs`). Print one heading per provider with its error under it, and exit 1 if
+  any provider failed, after printing the others (F11.5).
+- **Config `default_params` lose their key order:** `thinking = { type = "enabled",
+  budget_tokens = 4000 }` is sent as `{"budget_tokens":4000,"type":"enabled"}`, because the
+  `toml` crate is built without `preserve_order`. Turn the feature on (`Cargo.toml`) so params
+  keep the order the user wrote, in the preview and on the wire.
+- **Two tmux smoke tests fail on main** (`tests/tmux.rs`:
+  `startup_lists_chats_and_ctrl_q_restores_the_terminal` and
+  `mouse_capture_is_on_until_the_app_exits` wait for "Enter open", which the first frame no
+  longer shows since T31's first-run notice and T36's footer). Wait for something the first
+  frame always draws (for example the "Chats" border and a seeded chat title), and run the
+  whole `--test tmux -- --ignored` suite before opening the PR. (Adding the tmux tests to CI is
+  a `human/` change for Bucky.)
+- **Tests:** `models` with one provider down exits 1 and still lists the other; the failing
+  provider's name appears once; a TOML `default_params` table keeps its key order in
+  `ask --dry-run`; the tmux suite passes.
+
 ## Done log
 
 <!-- One line per task PR: "T<n> — <date> — PR #<n> — <what changed>" -->
