@@ -346,12 +346,24 @@ marked *(manual)*.
     border, at the right of the header while the sidebar is hidden, and in the conversation
     pane while no chat is open.
   - Click a message to select it (then `e r d y l o t` act on it). Click a reply's thinking line
-    to expand or collapse it.
-  - Click in the prompt to put the cursor there. Click an attachment chip to select it.
-  - The scroll wheel scrolls the pane or pop-up under the pointer without moving focus.
+    to expand or collapse it. The selected message is marked on every line it shows, so a
+    reply whose header is scrolled off still looks selected.
+  - Click in the prompt, the request preview or the params editor to put the cursor there.
+    Click an attachment chip to select it. Click the target in the header to change it (same
+    as Ctrl+O).
+  - Every click shows its result at once: focus, borders, selection and footer hints update
+    on the click itself, and a click clears a status message as a key press does.
+  - The scroll wheel scrolls the pane or pop-up under the pointer without moving focus. Over a
+    list (chat list, palette, model picker, exchange log) it scrolls the rows and leaves the
+    highlight where it is; the open chat stays highlighted.
   - In a pop-up list (palette, model picker, exchange log), click a row to highlight it and
-    click it again to choose it (same as Enter, which may close the pop-up). Clicks never
-    confirm a dialog, and a click outside a pop-up never closes it.
+    click it again to choose it (same as Enter, which may close the pop-up). In the exchange
+    log's detail view, click the Request or Response pane to make it the active one.
+  - Click a key in the footer to run it, exactly as pressing it would (`Ctrl+N new`, `e edit`,
+    `F1 all keys`, …). In a paired hint such as `↑/↓ select`, each arrow is its own button.
+  - A click outside the palette, the model picker, the help or the exchange log closes it (same
+    as Esc). Pop-ups that hold an edit (request preview, params editor, text inputs) and
+    confirm dialogs ignore clicks outside them, and no click ever confirms a dialog.
   - Mouse capture hides the terminal's own text selection; most terminals still select text
     with Shift (Option on macOS) held. `mouse = false` turns capture off. The terminal's mouse
     mode is switched off on exit, on a crash, and while `$EDITOR` runs.
@@ -388,6 +400,14 @@ marked *(manual)*.
 - F10.15 After two priced replies, the context panel shows the second reply's input plus
   output tokens, its percentage of the window, and the sum of both costs; after rewinding past
   the second reply, the spent figure is unchanged.
+- F10.16 Each click that changes focus, selection, a chip or the prompt cursor changes the
+  drawn screen on that click, with no other event after it.
+- F10.17 The wheel over the chat list or a pop-up list scrolls the rows without moving the
+  highlight; over the chat list it neither opens a chat nor moves the open chat's highlight.
+- F10.18 A click outside the palette, model picker, help or exchange log closes it; a click
+  outside the request preview, params editor, a text input or a dialog changes nothing.
+- F10.19 Clicking any key shown in the footer has the same result as pressing that key in the
+  same focus; a hint that was dropped to fit, or the footer while a pop-up is open, does nothing.
 
 ### F11. Command-line interface
 
