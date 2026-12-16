@@ -59,6 +59,10 @@ can run in parallel; each still starts from the latest `main`.
   Mouse note and draws the "+ New chat" labels that T36's empty-state text sits beside. T36
   touches `tui/keymap.rs`, `tui/action.rs`, `tui/view/`, `tui/screens/` and `tui/app/`, so it
   runs after T32 but alongside T33 (theme files) and T35 (CLI files).
+- **Ideas from OpenCode:** T41 needs T38 (both change how `generation/` saves a reply). It
+  touches `providers/`, `config/`, `storage/`, `generation/` and the sidebar, header and
+  conversation views, so it can run alongside T40 but shares `tui/view/` with T39: whichever
+  merges second rebases. T42 needs T41 (both draw in the sidebar and the chat list).
 
 ---
 
@@ -1154,6 +1158,73 @@ does when a stream fails.
 - **Tests:** `models` with one provider down exits 1 and still lists the other; the failing
   provider's name appears once; a TOML `default_params` table keeps its key order in
   `ask --dry-run`; the tmux suite passes.
+
+## Ideas from OpenCode
+
+From comparing OpenCode's terminal UI with ours (2026-12-16). Both tasks are TUI work, so as in
+T28–T31 each UI change comes with a scenario test that fails before the change.
+
+### [ ] T41. Token usage, estimated cost and the context panel (F1, F1.9, F3, F3.11–F3.13, F10.15)
+- **Model facts in config** (new `config/models.rs`): parse `[models."provider:model"]`
+  (`context_window`, `input`, `output`, `cache_read`, `cache_write`, `cache_write_1h`, and a
+  `long_prompt` table with `over` and the same price keys). Unknown keys are errors naming the
+  table, as for providers. Built-in values come from PROVIDERS.md § Usage and cost, exactly as
+  listed: leave blanks out. Merge key by key under the user's table. Add a commented example to
+  the sample config (`config/sample.rs`) showing one override and the `long_prompt` table.
+- **Usage from every adapter** (`providers/`): extend `Usage` and `StreamEvent::Usage` with
+  `cached_tokens`, `cache_write_tokens`, `cache_write_1h_tokens` and `reasoning_tokens`, and
+  read them as PROVIDERS.md § Usage and cost says. Two fixes fall out of it: Anthropic's input
+  must include cache reads and writes, and Gemini's output must add `thoughtsTokenCount`.
+  Update the SSE fixtures with cached and reasoning counts.
+- **Storage** (`storage/schema.rs`): migration 2 as ARCHITECTURE §4 says. `record_generation`
+  saves the new counts and the cost on the message and the exchange; the exchange also gets
+  `first_token_at`, set by the generation on its first text or thinking delta. Add a query
+  for the chat's spent total (`SUM(exchanges.cost_usd)`) and include the new fields in the
+  JSON export.
+- **Cost** (one plain function, for example `engine::cost(&Usage, &ModelInfo) -> Option<f64>`,
+  with the formula from PROVIDERS.md): worked out once when the reply is saved, from the config
+  loaded at that moment. Stopped and error replies with usage get a cost too.
+- **Reply footer** (`tui/view/conversation.rs` `status_line`): `stop: end_turn · 12,345 in
+  (10,000 cached) · 678 out (512 reasoning) · 3.2s · 85 tok/s · $0.0123 est.`. Leave out any
+  part whose figure is missing. Time = `finished_at − started_at`; speed = output tokens ÷
+  (`finished_at − first_token_at`), shown only when that span is at least 0.5 s. Costs under a
+  cent show four decimals, otherwise two. Thousands get separators.
+- **Context panel** (`tui/view/sidebar.rs`): three lines at the bottom of the Chats pane for
+  the open chat, as PRODUCT_SPEC F10 says: "Context", `41,230 tokens · 4% of 1M`, `$0.05 spent
+  (est.)` (or "no prices for <target>"). It updates when a reply finishes, and while streaming
+  shows the last finished reply's figures. With no chat open, or no reply yet, it is hidden. The
+  chat list keeps at least five rows: at heights where it can't, hide the panel. With the
+  sidebar hidden, the header ends with `41.2k · 4% · $0.05` and drops it before the prompt path
+  when the line is too narrow.
+- **Help:** add a line under the theme note saying where prices come from ("estimates from
+  built-in or `[models]` prices; see PROVIDERS.md").
+- **Tests:** adapter tests per provider type with cached and reasoning tokens (F3.11); the cost
+  function for each rule (cache read, 5-minute and 1-hour writes, missing cache price falls
+  back to input, `long_prompt` over the line, no price → `None`) (F3.12, F3.13); config merge
+  and unknown-key error (F1.9); storage round trip of the new columns and the spent sum after a
+  rewind; footer and panel snapshots at 80 and 130 columns, sidebar shown and hidden (F10.15);
+  migration 1 → 2 on a database with existing rows.
+
+### [ ] T42. Unread chats and recent models (F2, F2.5, F5, F5.5)
+- **Unread marks** (`tui/app/`, `tui/view/sidebar.rs`): when a generation finishes (ok, error
+  or stopped) for a chat that isn't open, add it to an in-memory unread set on `App` and draw a
+  dot before its title in the chat list, in the theme's accent colour. Opening the chat removes
+  it. Deleting a chat removes it.
+- **Next unread chat:** new `Action::NextUnreadChat`, bound to **u** in the chat list and
+  listed in the palette and the F1 help (through the keymap table, as T36 set up). It opens the
+  next unread chat below the open one in list order, wrapping round; with none, the status says
+  "No unread chats". Add `u next unread` to the chat-list footer hints only while some chat is
+  unread.
+- **Recent targets in the model picker** (`tui/screens/model_picker.rs`): a "Recent" group at
+  the top with the five most recently used distinct targets, from the chats' `provider`,
+  `model` and `updated_at` (a storage query; no new table). The rest of the list keeps its
+  order and doesn't repeat them. With a filter typed, recent matches still come first. Mouse
+  clicks work on the new rows as on the others.
+- **Tests:** scenario: start a stream in chat A, open chat B, finish A's stream → A shows the
+  dot; **u** opens A and clears it; **u** with none unread shows the status; deleting an unread
+  chat leaves no mark. Picker: after chats on two targets, they are the first two rows, newest
+  first, not repeated below (F5.5); filtering keeps the recent match first. Palette lists "Next
+  unread chat"; help lists **u**.
 
 ## Done log
 

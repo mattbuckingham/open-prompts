@@ -42,6 +42,12 @@ marked *(manual)*.
 - Global settings: `default_target`, `prompts_dir`, `default_prompt_file`, `theme` (see F10),
   `preview_before_send` (default false), `log_bodies` (default true), `image_warn_bytes`,
   `mouse` (default true; see F10).
+- Model facts, per target: `[models."provider:model"]` with `context_window` (tokens) and
+  prices in US dollars per million tokens: `input`, `output`, `cache_read`, `cache_write`,
+  `cache_write_1h` (Anthropic's one-hour cache), and an optional `long_prompt` table (`over` =
+  prompt tokens, plus the same price keys) for models that charge more for long prompts. Every
+  key is optional. Built-in values for the suggested models (PROVIDERS.md § Usage and cost)
+  merge key by key under the user's table, as providers do. The app never fetches prices.
 - `open-prompts init` writes a commented starter config (mode `0600`) and creates
   `prompts_dir` with a `default.md`.
 
@@ -55,6 +61,8 @@ marked *(manual)*.
 - F1.7 Local providers (`local = true`) count as configured with no key.
 - F1.8 With no config file and `DEEPSEEK_API_KEY` set, `deepseek` is "ready" and a send goes to
   `https://api.deepseek.com/chat/completions` with the prompt file as a `system` message.
+- F1.9 A `[models."anthropic:claude-opus-5-5"]` table in the user file overrides one price and
+  keeps the built-in values for the rest; an unknown key in it is an error naming the table.
 
 ### F2. Chats and history
 
@@ -68,6 +76,10 @@ marked *(manual)*.
   `default_params`. Title "New chat", auto-titled from the first user message
   (≤ 48 chars, cut at a word, "…"); rename any time.
 - Duplicate chat (copies settings and, optionally, history).
+- **Unread replies.** A reply that finishes (ok, error or stopped) while its chat is not the
+  open one marks the chat unread: a dot before its title in the chat list. Opening the chat
+  clears it. "Next unread chat" (**u** in the chat list, and in the palette) opens the next
+  unread chat below the current one, wrapping round. The mark lasts until the app quits.
 
 **AC**
 - F2.1 Create, rename, pin/unpin, duplicate, delete a chat. Deleting removes its messages,
@@ -76,6 +88,8 @@ marked *(manual)*.
 - F2.3 After restart, all chats, messages, attachments and exchanges are intact and ordered.
 - F2.4 Export a chat to Markdown (title, target, system prompt file path and its current
   contents, messages, image filenames) and to JSON (full fidelity, including params).
+- F2.5 A reply finishing in a background chat marks it unread; opening it clears the mark; **u**
+  opens the next unread chat and does nothing (with a status) when none is unread.
 
 ### F3. Many concurrent chats with streaming
 
@@ -97,7 +111,18 @@ marked *(manual)*.
   keeps the text received so far, followed by the error, saved with the error flag.
 - **Ctrl+Q** while a reply is streaming asks first; quitting stops each stream and saves its
   partial text as stopped. Deleting a chat stops its stream first.
-- Each reply shows input/output tokens and stop reason as reported by the provider.
+- Each reply shows its stop reason and the provider's token counts: input (with how many
+  were cached), output (with how many were reasoning), then how long the reply took, its
+  output speed in tokens per second, and its estimated cost. Input always means the whole
+  prompt, cached tokens included, for every provider.
+- **Estimated cost.** When the reply's target has prices (F1), the app works out the reply's
+  cost from its token counts when the reply is saved and stores it, so a later price change
+  doesn't rewrite history. Cached prompt tokens use `cache_read`, cache writes use
+  `cache_write` (or `cache_write_1h`), and a missing cache price falls back to `input`. A
+  prompt longer than `long_prompt.over` uses the `long_prompt` prices. With no `input` or
+  `output` price, the reply shows tokens only, never a guessed cost. Costs are labelled
+  estimates: they are the app's arithmetic, not the provider's bill (batch, priority and
+  off-peak rates, cache storage and taxes are not modelled).
 
 **AC**
 - F3.1 A sent message is saved, the reply streams into the UI, and is saved with usage and stop reason.
@@ -112,6 +137,13 @@ marked *(manual)*.
 - F3.9 Ctrl+Q while streaming asks first; confirming saves each partial reply as `stopped`, and
   no exchange is left `running`.
 - F3.10 Deleting a streaming chat cancels its request.
+- F3.11 For each provider type, a mock stream with cached and reasoning tokens saves the input,
+  cached, output and reasoning counts the provider reported, with input including cached
+  tokens, and Gemini's thinking tokens counted as output.
+- F3.12 A priced reply stores the cost from the prices in force when it finished; changing the
+  config afterwards doesn't change it. An unpriced reply stores no cost and shows none.
+- F3.13 A Haiku 5.5 reply whose prompt is over 100,000 tokens is priced at the `long_prompt`
+  rates.
 
 ### F4. System prompt files
 
@@ -141,7 +173,9 @@ marked *(manual)*.
 - Model picker (**Ctrl+O** changes the current chat's target; also used by Ctrl+N): lists
   `provider:model` for every configured provider: config suggestions first, then models
   fetched live from each provider's list-models endpoint (failures shown, not fatal). Filter
-  box and free-text entry for any `provider:model`.
+  box and free-text entry for any `provider:model`. Above them, a **Recent** group lists the
+  last five targets used by any chat (most recent first, from the chats' targets and update
+  times; no new storage); with a filter typed, recent matches still come first.
 - Changing a chat's target mid-conversation is allowed. History is sent as text; provider-
   specific stored blocks (e.g. Anthropic thinking signatures) are only replayed to the same
   provider and model (see ARCHITECTURE § Request assembly).
@@ -156,6 +190,8 @@ marked *(manual)*.
 - F5.3 Switching an Anthropic chat to OpenAI sends earlier Anthropic replies as plain text.
 - F5.4 Switching to another provider with params that differ from its defaults asks first;
   "replace" sets the new provider's `default_params`, "keep" leaves them, "cancel" keeps the old target.
+- F5.5 After chats on `openai:gpt-6-luna` and then `gemini:gemini-3.8-flash`, the picker's
+  first two rows are those two targets, Gemini first, and they are not listed twice.
 
 ### F6. Full control over the request
 
@@ -251,8 +287,15 @@ marked *(manual)*.
 
 ### F10. Navigation and layout
 
-- Layout: header (chat title · target · prompt file) · left sidebar (search + chat list) ·
-  conversation · attachment chips · prompt box · footer (key hints).
+- Layout: header (chat title · target · prompt file) · left sidebar (search + chat list +
+  context panel) · conversation · attachment chips · prompt box · footer (key hints).
+- **Context panel** (bottom of the sidebar, for the open chat): tokens in the context now (the
+  last reply's input plus output), the share of the model's `context_window` used, and the
+  estimated amount spent in the chat so far. Spent counts every request the chat sent,
+  including replies since rewound, deleted or regenerated; it says "est.". Lines whose figure
+  is unknown are left out (no `context_window`: no percentage; no prices: "no prices for
+  <target>"). When the sidebar is hidden, the header ends with the same figures in short form
+  (`41.2k · 4% · $0.05`).
 
 | Key | Action |
 |---|---|
@@ -278,7 +321,8 @@ marked *(manual)*.
 | Ctrl+P | Command palette (every action) |
 | Ctrl+Q | Quit |
 
-- In the chat list: **r** rename, **p** pin, **c** duplicate, **d** delete, **x** export.
+- In the chat list: **r** rename, **p** pin, **c** duplicate, **d** delete, **x** export,
+  **u** next unread chat (F2).
 - **Key hints.** The footer shows the essential keys for the focused pane and state, and
   always ends with Ctrl+N (new chat), Ctrl+P (palette) and F1 (all keys); when the line is too
   narrow, the less common hints drop first. Empty states say what to press: with no chat open,
@@ -341,6 +385,9 @@ marked *(manual)*.
   what it says.
 - F10.14 In a chat whose last reply is taller than the pane, ↓ (with the reply selected) and
   PgDn both reach the reply's last line; ↑ in an empty prompt selects that reply.
+- F10.15 After two priced replies, the context panel shows the second reply's input plus
+  output tokens, its percentage of the window, and the sum of both costs; after rewinding past
+  the second reply, the spent figure is unchanged.
 
 ### F11. Command-line interface
 
@@ -383,6 +430,6 @@ open-prompts log [CHAT_ID] [--exchange ID] [--raw]
 
 ## 5. Future (post-v1, do not build now)
 
-Branching history · PDFs/documents · prompt caching controls UI · cost estimates · per-image
+Branching history · PDFs/documents · prompt caching controls UI · per-image
 `detail` options · import from ChatGPT/Claude exports · OS keyring for keys · inline image
 rendering (sixel/kitty) · request templates.
