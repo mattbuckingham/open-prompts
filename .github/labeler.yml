@@ -1,4 +1,4 @@
-# Risk-tier labels, used by .github/workflows/risk-tier-labels.yml.
+# Risk-tier labels, used by the "Risk tier labels" step in .github/workflows/ci.yml.
 # A PR can match more than one tier here. The workflow then keeps only the highest,
 # so every PR ends up with exactly one risk label.
 # Keep the high-risk code globs in step with .github/CODEOWNERS.

@@ -1,13 +1,15 @@
 name: CI
 
+# One job runs every PR check. GitHub bills each job in whole minutes, so the
+# path guard, workflow checks and risk labels (seconds each) run as steps here
+# instead of as separate workflows that each cost a full minute.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
-
-permissions:
-  contents: read
+    # Docs-only merges don't need a Rust build on main.
+    paths-ignore: ['**.md', 'docs/**', 'specs/**', '.github/review/**']
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -19,37 +21,127 @@ env:
 
 jobs:
   rust:
-    name: Rust (fmt, clippy, test)
+    name: Checks
     runs-on: ubuntu-latest
+    # Normal runs take about 1.5 minutes; this stops a hung test from billing
+    # the 6-hour default.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write # risk tier labels
+      issues: write # only needed to create the labels the first time
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          # Keep the token out of .git/config, where build scripts could read it.
+          persist-credentials: false
 
-      # Until the first task adds Cargo.toml there is nothing to build.
-      - name: Check for a Cargo project
-        id: cargo
+      # PR checks. Each one runs even if an earlier one failed, so a single push
+      # reports every problem.
+
+      # Enforces role boundaries by branch prefix. Runs the guard script from the
+      # base branch, so a PR can't weaken it for itself.
+      - name: Path guard
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ -f Cargo.toml ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else
-            echo "::notice::No Cargo.toml yet; skipping Rust checks."; echo "present=false" >> "$GITHUB_OUTPUT"; fi
+          git show "$BASE_SHA:.github/scripts/path-guard.sh" > /tmp/path-guard.sh 2>/dev/null \
+            || cp .github/scripts/path-guard.sh /tmp/path-guard.sh  # first run, before the script is on main
+          bash /tmp/path-guard.sh
+
+      - name: Workflow checks
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: bash .github/scripts/check-workflows.sh
+
+      - name: Test the path guard
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: bash .github/scripts/test-path-guard.sh
+
+      # Labels each PR risk: high / medium / low from its changed paths.
+      # Every PR ends up with exactly one label: the highest tier that matches.
+      - name: Risk tier labels
+        id: labeler
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/labeler@v6
+        with:
+          sync-labels: true
+
+      - name: Keep only the highest risk tier
+        if: ${{ !cancelled() && steps.labeler.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          LABELS: ${{ steps.labeler.outputs.all-labels }}
+        run: |
+          case ",$LABELS," in
+            *",risk: high,"*)   keep="risk: high" ;;
+            *",risk: medium,"*) keep="risk: medium" ;;
+            *",risk: low,"*)    keep="risk: low" ;;
+            *)
+              echo "::error::No risk tier matched this PR's changed files. Check .github/labeler.yml."
+              exit 1
+              ;;
+          esac
+          for label in "risk: high" "risk: medium" "risk: low"; do
+            if [ "$label" != "$keep" ] && [[ ",$LABELS," == *",$label,"* ]]; then
+              gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "$label"
+            fi
+          done
+          echo "Risk tier: $keep"
+
+      # Rust checks run unless the PR is a draft or changes only docs.
+      # Agents run fmt, clippy and test locally before pushing (AGENTS.md), and a
+      # draft gets the full run when it is marked ready.
+      - name: Decide whether to run Rust checks
+        id: scope
+        if: ${{ !cancelled() }}
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          run=true
+          if [ ! -f Cargo.toml ]; then
+            echo "::notice::No Cargo.toml yet; skipping Rust checks."; run=false
+          elif [ "$EVENT" = pull_request ] && [ "$DRAFT" = true ]; then
+            echo "::notice::Draft PR; Rust checks run when it is marked ready."; run=false
+          elif [ "$EVENT" = pull_request ]; then
+            code=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" | while read -r f; do
+              case "$f" in
+                *.md|docs/*|specs/*|.github/review/*) ;;
+                *) echo "$f" ;;
+              esac
+            done)
+            if [ -z "$code" ]; then
+              echo "::notice::Docs-only change; skipping Rust checks."; run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
       # Uses rust-toolchain.toml when the repo has one, otherwise stable.
       - name: Install Rust toolchain
-        if: steps.cargo.outputs.present == 'true'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
       - name: Cache cargo
-        if: steps.cargo.outputs.present == 'true'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
         uses: Swatinem/rust-cache@v2
 
       - name: Format
-        if: steps.cargo.outputs.present == 'true'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
         run: cargo fmt --all --check
 
       - name: Clippy
-        if: steps.cargo.outputs.present == 'true'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
       - name: Test
-        if: steps.cargo.outputs.present == 'true'
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
         run: cargo test --all-features --locked
