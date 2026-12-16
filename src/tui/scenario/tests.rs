@@ -1275,6 +1275,75 @@ async fn a_selected_reply_shows_the_selected_message_footer() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn help_paging_shows_every_line() {
+    let mut scenario = Scenario::with_size(130, 38).await;
+    scenario.keys("f1");
+    let mut seen = String::new();
+    let mut pages = 0;
+    loop {
+        seen.push_str(&scenario.screen());
+        pages += 1;
+        assert!(pages < 20, "help paging did not reach the bottom:\n{seen}");
+        let before = scenario.app().help_scroll();
+        scenario.keys("pgdn");
+        if scenario.app().help_scroll() == before {
+            break;
+        }
+    }
+    for expected in [
+        "Delete  remove",
+        "MODEL PICKER",
+        "PALETTE",
+        "CONFIRM DIALOGS",
+    ] {
+        assert!(
+            seen.contains(expected),
+            "`{expected}` was skipped by paging:\n{seen}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn palette_and_picker_show_the_whole_hint_at_80_and_130_columns() {
+    for (width, height, suffix) in [(80u16, 24u16, "80x24"), (130, 38, "130x38")] {
+        let mut palette = Scenario::with_size(width, height).await;
+        palette.keys("ctrl+p");
+        let screen = palette.screen();
+        for expected in [
+            "type filter commands",
+            "Backspace delete a character",
+            "↑/↓ move",
+            "selection",
+            "Enter run the command",
+            "Esc close",
+        ] {
+            assert!(
+                screen.contains(expected),
+                "palette hint `{expected}` missing at {width} columns:\n{screen}"
+            );
+        }
+        insta::assert_snapshot!(format!("palette_{suffix}"), screen);
+
+        let mut picker = Scenario::with_size(width, height).await;
+        picker.keys("ctrl+n");
+        let screen = picker.screen();
+        for expected in [
+            "type filter",
+            "Backspace delete",
+            "↑/↓ select",
+            "Enter choose",
+            "Esc cancel",
+        ] {
+            assert!(
+                screen.contains(expected),
+                "picker hint `{expected}` missing at {width} columns:\n{screen}"
+            );
+        }
+        insta::assert_snapshot!(format!("picker_{suffix}"), screen);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn question_mark_opens_help_and_esc_closes_it() {
     let mut scenario = Scenario::with_size(120, 40).await;
     scenario.keys("?");

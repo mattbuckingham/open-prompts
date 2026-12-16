@@ -258,11 +258,11 @@ impl App {
                 return Vec::new();
             }
         };
+        let messages = super::count_label(messages, "message");
+        let exchanges = super::count_label(exchanges, "exchange");
         self.screen = Some(Screen::Confirm(Confirm::new(
             "Delete chat",
-            format!(
-                "Delete \"{title}\"?\nThis removes {messages} messages and {exchanges} exchanges."
-            ),
+            format!("Delete \"{title}\"?\nThis removes {messages} and {exchanges}."),
             ConfirmKind::DeleteChat(chat_id),
         )));
         Vec::new()

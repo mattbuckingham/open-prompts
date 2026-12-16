@@ -18,7 +18,7 @@ use crate::storage::{Exchange, ExchangeId, ExchangeSummary, Outcome};
 
 use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
-use super::{WHEEL_LINES, WHEEL_ROWS, keys_hint};
+use super::{WHEEL_LINES, WHEEL_ROWS, wrapped_keys_hint};
 
 /// How many lines PageUp and PageDown move in the detail panes.
 const DETAIL_PAGE: u16 = 10;
@@ -327,7 +327,10 @@ impl ExchangeLog {
             return;
         }
 
-        let sections = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).split(inner);
+        let hint = wrapped_keys_hint(LIST_KEYS, inner.width);
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
+        let sections =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(hint_rows)]).split(inner);
         // The table's header takes one row; the rest show exchanges.
         let visible = usize::from(sections[0].height.saturating_sub(1)).max(1);
         self.visible_rows
@@ -361,10 +364,7 @@ impl ExchangeLog {
             ]))
             .style(theme.base());
         frame.render_widget(table, sections[0]);
-        frame.render_widget(
-            Paragraph::new(format!(" {}", keys_hint(LIST_KEYS))).style(theme.muted()),
-            sections[1],
-        );
+        frame.render_widget(Paragraph::new(hint).style(theme.muted()), sections[1]);
     }
 
     fn draw_detail(&self, frame: &mut Frame, popup: Rect, detail: &Detail, theme: Theme) {
@@ -377,10 +377,12 @@ impl ExchangeLog {
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
 
+        let hint = wrapped_keys_hint(DETAIL_KEYS, inner.width);
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
         let rows = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(2),
+            Constraint::Length(hint_rows),
         ])
         .split(inner);
         frame.render_widget(
@@ -412,10 +414,6 @@ impl ExchangeLog {
             theme,
         );
 
-        let hint = crate::tui::markdown::wrap_text(
-            ratatui::text::Text::raw(format!(" {}", keys_hint(DETAIL_KEYS))),
-            rows[2].width.max(1),
-        );
         frame.render_widget(Paragraph::new(hint).style(theme.muted()), rows[2]);
     }
 

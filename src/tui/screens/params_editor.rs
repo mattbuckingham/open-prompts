@@ -16,7 +16,7 @@ use crate::storage::Chat;
 use crate::wire::is_secret_header;
 
 use super::super::theme::{self, Theme};
-use super::{WHEEL_LINES, keys_hint};
+use super::{WHEEL_LINES, keys_hint, wrapped_text};
 
 /// The keys the params editor handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
@@ -121,12 +121,20 @@ impl ParamsEditor {
         let inner = block.inner(popup);
         frame.render_widget(block, popup);
 
-        let rows = Layout::vertical([Constraint::Min(3), Constraint::Length(2)]).split(inner);
+        let hint = wrapped_text(
+            format!("{} · preview: {}", keys_hint(KEYS), self.preview_label()),
+            inner.width,
+        );
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
+        let rows = Layout::vertical([
+            Constraint::Min(3),
+            Constraint::Length(hint_rows.saturating_add(1)),
+        ])
+        .split(inner);
         frame.render_widget(&self.textarea, rows[0]);
 
-        let hint = format!(" {} · preview: {}", keys_hint(KEYS), self.preview_label());
         let feedback =
-            Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(rows[1]);
+            Layout::vertical([Constraint::Length(1), Constraint::Length(hint_rows)]).split(rows[1]);
         if let Some(error) = &self.error {
             frame.render_widget(
                 Paragraph::new(format!(" {error}")).style(theme.error()),

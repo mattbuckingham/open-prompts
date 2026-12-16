@@ -1,0 +1,32 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+" open-prompts · 0 chats                                                         "
+"┌ Cha┌ Command palette ───────────────────────────────────────────────────┐────┐"
+"│> se│>                                                                   │    │"
+"│No c│ Ctrl+Q                            Quit                             │    │"
+"│Ctrl│ F1 / ?                            Show help                        │    │"
+"│    │ Ctrl+P                            Open command palette             │    │"
+"│    │ Ctrl+B                            Toggle sidebar                   │    │"
+"│    │ Ctrl+R                            Toggle raw text                  │    │"
+"│    │ Tab / Shift+Tab                   Next pane                        │    │"
+"│    │ PgUp                              Page up                          │    │"
+"│    │ PgDn                              Page down                        │    │"
+"│    │ Home                              Scroll to top                    │    │"
+"│    │ End                               Scroll to bottom                 │    │"
+"│    │ Ctrl+F                            Search chats                     │    │"
+"│    │ Alt+↑ / Ctrl+↑                    Select previous message          │    │"
+"│    │ Alt+↓ / Ctrl+↓                    Select next message              │    │"
+"│    │ ↑                                 Previous message                 │    │"
+"│    │ ↓                                 Next message                     │    │"
+"└────│ e                                 Edit message                     │────┘"
+"     │ r                                 Regenerate reply                 │     "
+"┌ Pro│ type filter commands · Backspace delete a character · ↑/↓ move     │────┐"
+"│ No │ selection · Enter run the command · Esc close                      │    │"
+"└────└────────────────────────────────────────────────────────────────────┘────┘"
+" Ctrl+F search · Ctrl+N new chat · Ctrl+P palette · F1 all keys                 "
+
+cursor: hidden
+focus: Sidebar
+status: none

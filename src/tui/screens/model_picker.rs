@@ -19,7 +19,7 @@ use crate::target::Target;
 
 use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
-use super::{WHEEL_ROWS, keys_hint};
+use super::{WHEEL_ROWS, wrapped_keys_hint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PickerPurpose {
@@ -235,11 +235,13 @@ impl ModelPicker {
             return;
         }
 
+        let hint = wrapped_keys_hint(KEYS, inner.width);
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
         let rows = Layout::vertical([
-            Constraint::Length(1), // filter
-            Constraint::Min(1),    // entries
-            Constraint::Length(3), // fetch errors
-            Constraint::Length(1), // hints
+            Constraint::Length(1),         // filter
+            Constraint::Min(1),            // entries
+            Constraint::Length(3),         // fetch errors
+            Constraint::Length(hint_rows), // hints
         ])
         .split(inner);
 
@@ -254,10 +256,7 @@ impl ModelPicker {
             Paragraph::new(notes.join("\n")).style(theme.error()),
             rows[2],
         );
-        frame.render_widget(
-            Paragraph::new(format!(" {}", keys_hint(KEYS))).style(theme.muted()),
-            rows[3],
-        );
+        frame.render_widget(Paragraph::new(hint).style(theme.muted()), rows[3]);
     }
 
     fn draw_filter(&self, frame: &mut Frame, area: Rect, theme: Theme) {

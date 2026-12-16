@@ -376,6 +376,7 @@ pub(crate) struct App {
     screen_height: u16,
     help_scroll: u16,
     help_max_scroll: Cell<u16>,
+    help_page_rows: Cell<u16>,
     new_chat_rects: RefCell<Vec<Rect>>,
 }
 
@@ -408,6 +409,7 @@ impl App {
             screen_height: 24,
             help_scroll: 0,
             help_max_scroll: Cell::new(0),
+            help_page_rows: Cell::new(1),
             new_chat_rects: RefCell::new(Vec::new()),
         };
         app.reload_chats();
@@ -533,6 +535,10 @@ impl App {
         self.help_max_scroll.set(max);
     }
 
+    pub(crate) fn set_help_page_rows(&self, rows: u16) {
+        self.help_page_rows.set(rows.max(1));
+    }
+
     pub(crate) fn scroll_help_lines(&mut self, delta: i32) {
         let max = self.help_max_scroll.get();
         if delta < 0 {
@@ -556,7 +562,7 @@ impl App {
     }
 
     pub(crate) fn help_page_lines(&self) -> u16 {
-        self.screen_height.saturating_sub(2).max(1)
+        self.help_page_rows.get().max(1)
     }
 
     pub(crate) fn prompt_box_height(&self) -> u16 {
@@ -695,6 +701,15 @@ pub(super) fn no_chat_status() -> String {
         "No chat open: press {} to start one.",
         keymap::first_label(Action::NewChat)
     )
+}
+
+/// "1 message" or "3 messages", with the noun singularized when needed.
+pub(super) fn count_label(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
 }
 
 fn new_prompt(placeholder: &str) -> TextArea<'static> {

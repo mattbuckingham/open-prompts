@@ -14,7 +14,7 @@ use crate::engine::UserDraft;
 use crate::wire::WireRequest;
 
 use super::super::theme::{self, Theme};
-use super::{WHEEL_LINES, keys_hint};
+use super::{WHEEL_LINES, wrapped_keys_hint};
 
 /// The keys the request preview handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
@@ -130,10 +130,12 @@ impl RequestPreview {
         // Leave the body most of the space; a long header list is clipped
         // rather than pushing the editable body off the screen.
         let header_rows = (headers.len() as u16).min(inner.height / 3);
+        let hint = wrapped_keys_hint(KEYS, inner.width);
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
         let rows = Layout::vertical([
             Constraint::Length(header_rows),
             Constraint::Min(3),
-            Constraint::Length(2),
+            Constraint::Length(hint_rows.saturating_add(1)),
         ])
         .split(inner);
 
@@ -144,17 +146,14 @@ impl RequestPreview {
         frame.render_widget(&self.body, rows[1]);
 
         let feedback =
-            Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).split(rows[2]);
+            Layout::vertical([Constraint::Length(1), Constraint::Length(hint_rows)]).split(rows[2]);
         if let Some(error) = &self.error {
             frame.render_widget(
                 Paragraph::new(format!(" {error}")).style(theme.error()),
                 feedback[0],
             );
         }
-        frame.render_widget(
-            Paragraph::new(format!(" {}", keys_hint(KEYS))).style(theme.muted()),
-            feedback[1],
-        );
+        frame.render_widget(Paragraph::new(hint).style(theme.muted()), feedback[1]);
     }
 
     /// The method, URL and masked headers as the preview shows them.

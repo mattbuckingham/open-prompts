@@ -88,8 +88,9 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     }
 
     if app.help_visible() {
-        let max = screens::help::draw(frame, area, theme, app.help_scroll());
-        app.set_help_max_scroll(max);
+        let help = screens::help::draw(frame, area, theme, app.help_scroll());
+        app.set_help_max_scroll(help.max_scroll);
+        app.set_help_page_rows(help.page_rows);
     }
 }
 

@@ -18,7 +18,7 @@ use super::super::action::Action;
 use super::super::keymap;
 use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
-use super::{WHEEL_ROWS, keys_hint};
+use super::{WHEEL_ROWS, wrapped_keys_hint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PaletteEvent {
@@ -155,10 +155,12 @@ impl Palette {
             return;
         }
 
+        let hint = wrapped_keys_hint(KEYS, inner.width);
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
         let rows = Layout::vertical([
-            Constraint::Length(1), // filter
-            Constraint::Min(1),    // commands
-            Constraint::Length(1), // hints
+            Constraint::Length(1),         // filter
+            Constraint::Min(1),            // commands
+            Constraint::Length(hint_rows), // hints
         ])
         .split(inner);
 
@@ -173,10 +175,7 @@ impl Palette {
 
         self.draw_commands(frame, rows[1], theme);
 
-        frame.render_widget(
-            Paragraph::new(format!(" {}", keys_hint(KEYS))).style(theme.muted()),
-            rows[2],
-        );
+        frame.render_widget(Paragraph::new(hint).style(theme.muted()), rows[2]);
     }
 
     fn draw_commands(&self, frame: &mut Frame, area: Rect, theme: Theme) {
@@ -190,11 +189,19 @@ impl Palette {
             );
             return;
         }
+        let key_width = visible
+            .iter()
+            .map(|action| Span::raw(keymap::labels(*action)).width())
+            .max()
+            .unwrap_or(0);
         let items = visible
             .iter()
             .map(|action| {
                 ListItem::new(Line::from(vec![
-                    Span::styled(format!(" {:<12}", keymap::labels(*action)), theme.muted()),
+                    Span::styled(
+                        format!(" {:<key_width$}  ", keymap::labels(*action)),
+                        theme.muted(),
+                    ),
                     Span::raw(action.title()),
                 ]))
             })
@@ -224,6 +231,57 @@ mod tests {
         for character in text.chars() {
             palette.handle_key(key(KeyCode::Char(character)));
         }
+    }
+
+    fn render(palette: &Palette, width: u16, height: u16) -> String {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend)
+            .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
+        terminal
+            .draw(|frame| palette.draw(frame, frame.area(), Theme::Dark))
+            .unwrap_or_else(|error| panic!("failed to draw the palette: {error}"));
+        terminal.backend().to_string()
+    }
+
+    #[test]
+    fn every_command_row_has_a_gap_after_its_key() {
+        let palette = Palette::new();
+        let screen = render(&palette, 120, 40);
+        let mut checked = 0;
+        for line in screen.lines() {
+            let Some(start) = line.find('│') else {
+                continue;
+            };
+            let Some(end) = line.rfind('│') else {
+                continue;
+            };
+            if end <= start {
+                continue;
+            }
+            let inner = &line[start + '│'.len_utf8()..end];
+            let Some(action) = Action::all()
+                .iter()
+                .copied()
+                .filter(|action| inner.trim_end().ends_with(action.title()))
+                .max_by_key(|action| action.title().len())
+            else {
+                continue;
+            };
+            let position = inner
+                .rfind(action.title())
+                .unwrap_or_else(|| panic!("missing title in {inner:?}"));
+            let before = &inner[..position];
+            assert!(
+                before.ends_with("  "),
+                "no gap before {:?} in {inner:?}",
+                action.title()
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "no command rows were checked:\n{screen}");
     }
 
     #[test]

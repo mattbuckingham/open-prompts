@@ -4,7 +4,7 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Modifier;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Paragraph};
 
@@ -51,8 +51,14 @@ const MOUSE_LINES: [&str; 3] = [
     " mouse = false turns mouse capture off.",
 ];
 
-/// Draw the help screen over `area` and return how far it can scroll.
-pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> u16 {
+/// How far the help body scrolls and how many lines a page moves it.
+pub(crate) struct HelpLayout {
+    pub(crate) max_scroll: u16,
+    pub(crate) page_rows: u16,
+}
+
+/// Draw the help screen over `area` and report its scroll limits.
+pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> HelpLayout {
     super::clear(frame, area);
     theme::fill(frame, area, theme);
     let block = Block::bordered()
@@ -61,15 +67,21 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> 
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.width == 0 || inner.height == 0 {
-        return 0;
+        return HelpLayout {
+            max_scroll: 0,
+            page_rows: 1,
+        };
     }
 
-    let intro = wrap_text(
-        Text::from(Line::styled(intro_text(), theme.muted())),
-        inner.width.max(1),
-    )
-    .lines;
-    let intro_rows = u16::try_from(intro.len())
+    let mut intro_lines = Vec::new();
+    push_text(
+        &mut intro_lines,
+        &intro_text(),
+        1,
+        theme.muted(),
+        inner.width,
+    );
+    let intro_rows = u16::try_from(intro_lines.len())
         .unwrap_or(u16::MAX)
         .min(inner.height);
     let note_rows = NOTE_ROWS.min(inner.height.saturating_sub(intro_rows));
@@ -79,7 +91,10 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> 
         Constraint::Length(note_rows),
     ])
     .split(inner);
-    frame.render_widget(Paragraph::new(intro).style(theme.base()), rows[0]);
+    frame.render_widget(
+        Paragraph::new(Text::from(intro_lines)).style(theme.base()),
+        rows[0],
+    );
     let panes =
         Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).split(rows[1]);
     let column_width = panes
@@ -89,6 +104,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> 
         .unwrap_or(inner.width);
     let columns = split_sections(theme, column_width);
     let longest = columns[0].len().max(columns[1].len());
+    let page_rows = rows[1].height.max(1);
     let max =
         u16::try_from(longest.saturating_sub(usize::from(rows[1].height))).unwrap_or(u16::MAX);
     let offset = scroll.min(max);
@@ -102,19 +118,22 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> 
         );
     }
     draw_notes(frame, rows[2], theme);
-    max
+    HelpLayout {
+        max_scroll: max,
+        page_rows,
+    }
 }
 
 fn draw_notes(frame: &mut Frame, area: Rect, theme: Theme) {
     let mut lines = vec![Line::styled(
-        "MOUSE",
+        " MOUSE",
         theme.accent().add_modifier(Modifier::BOLD),
     )];
     for line in MOUSE_LINES {
         lines.push(Line::from(Span::styled(line, theme.muted())));
     }
     lines.push(Line::from(vec![
-        Span::styled("THEME ", theme.accent().add_modifier(Modifier::BOLD)),
+        Span::styled(" THEME ", theme.accent().add_modifier(Modifier::BOLD)),
         Span::styled(
             format!(
                 "{} · change with theme in [settings] in the config file",
@@ -162,10 +181,14 @@ fn split_sections(theme: Theme, width: u16) -> [Vec<Line<'static>>; 2] {
 }
 
 fn append_section(lines: &mut Vec<Line<'static>>, section: HelpSection, theme: Theme, width: u16) {
-    lines.push(Line::styled(
-        section.heading().to_uppercase(),
-        theme.accent().add_modifier(Modifier::BOLD),
-    ));
+    let heading_style = theme.accent().add_modifier(Modifier::BOLD);
+    push_text(
+        lines,
+        &section.heading().to_uppercase(),
+        1,
+        heading_style,
+        width,
+    );
     for action in Action::all() {
         if action.section() != section {
             continue;
@@ -182,33 +205,25 @@ fn append_keys(
     theme: Theme,
     width: u16,
 ) {
-    lines.push(Line::styled(
-        heading.to_uppercase(),
-        theme.accent().add_modifier(Modifier::BOLD),
-    ));
+    let heading_style = theme.accent().add_modifier(Modifier::BOLD);
+    push_text(lines, &heading.to_uppercase(), 1, heading_style, width);
     for (label, what) in keys {
         push_entry(lines, label, what, theme, width);
     }
 }
 
 fn append_clashes(lines: &mut Vec<Line<'static>>, theme: Theme, width: u16) {
-    lines.push(Line::styled(
-        "KEY CLASHES".to_string(),
-        theme.accent().add_modifier(Modifier::BOLD),
-    ));
+    let heading_style = theme.accent().add_modifier(Modifier::BOLD);
+    push_text(lines, "KEY CLASHES", 1, heading_style, width);
     let sidebar = keymap::first_label(Action::ToggleSidebar);
     let palette = keymap::first_label(Action::ShowPalette);
-    let clash_lines = [
-        format!(" Inside tmux press {sidebar} twice (Ctrl+A twice in GNU screen)."),
-        " Some terminals keep F1 for their own help, so use ? outside the prompt and search box."
-            .to_string(),
-        " On macOS Ctrl+↑/↓ belong to Mission Control, and Windows Terminal uses".to_string(),
-        " Alt+arrows for split panes: use ↑ from an empty prompt. Every command is".to_string(),
-        format!(" in the palette ({palette})."),
-    ];
-    for line in clash_lines {
-        push_wrapped(lines, Line::styled(line, theme.muted()), width);
-    }
+    let text = format!(
+        "Inside tmux press {sidebar} twice (Ctrl+A twice in GNU screen). \
+         Some terminals keep F1 for their own help, so use ? outside the prompt and search box. \
+         On macOS Ctrl+↑/↓ belong to Mission Control, and Windows Terminal uses Alt+arrows for \
+         split panes: use ↑ from an empty prompt. Every command is also in the palette ({palette})."
+    );
+    push_text(lines, &text, 1, theme.muted(), width);
 }
 
 fn push_entry(lines: &mut Vec<Line<'static>>, label: &str, what: &str, theme: Theme, width: u16) {
@@ -220,13 +235,22 @@ fn push_entry(lines: &mut Vec<Line<'static>>, label: &str, what: &str, theme: Th
         ]));
         return;
     }
-    let label_line = Line::styled(format!(" {label}"), theme.muted());
-    push_wrapped(lines, label_line, width);
-    push_wrapped(lines, Line::raw(format!("   {what}")), width);
+    push_text(lines, label, 1, theme.muted(), width);
+    push_text(lines, what, 3, Style::default(), width);
 }
 
-fn push_wrapped(lines: &mut Vec<Line<'static>>, line: Line<'static>, width: u16) {
-    lines.extend(wrap_text(Text::from(line), width.max(1)).lines);
+fn push_text(lines: &mut Vec<Line<'static>>, text: &str, indent: usize, style: Style, width: u16) {
+    let indent_width = u16::try_from(indent).unwrap_or(u16::MAX);
+    let content_width = width.saturating_sub(indent_width).max(1);
+    let wrapped = wrap_text(
+        Text::from(Line::styled(text.to_string(), style)),
+        content_width,
+    );
+    let prefix = " ".repeat(indent);
+    for mut line in wrapped.lines {
+        line.spans.insert(0, Span::styled(prefix.clone(), style));
+        lines.push(line);
+    }
 }
 
 #[cfg(test)]
@@ -236,21 +260,24 @@ mod tests {
 
     use super::*;
 
-    fn draw_at(scroll: u16, width: u16, height: u16) -> (String, u16) {
+    fn draw_at(scroll: u16, width: u16, height: u16) -> (String, HelpLayout) {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend)
             .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
-        let mut max = 0;
+        let mut layout = HelpLayout {
+            max_scroll: 0,
+            page_rows: 1,
+        };
         terminal
-            .draw(|frame| max = draw(frame, frame.area(), Theme::Dark, scroll))
+            .draw(|frame| layout = draw(frame, frame.area(), Theme::Dark, scroll))
             .unwrap_or_else(|error| panic!("failed to draw the help screen: {error}"));
-        (terminal.backend().to_string(), max)
+        (terminal.backend().to_string(), layout)
     }
 
     fn scroll_all(width: u16, height: u16) -> String {
-        let (first, max) = draw_at(0, width, height);
+        let (first, layout) = draw_at(0, width, height);
         let mut seen = first;
-        for scroll in 1..=max {
+        for scroll in 1..=layout.max_scroll {
             seen.push_str(&draw_at(scroll, width, height).0);
         }
         seen
@@ -309,6 +336,44 @@ mod tests {
             assert!(
                 seen.contains(action.title()),
                 "{action:?} is missing from the help screen:\n{seen}"
+            );
+        }
+    }
+
+    #[test]
+    fn paging_by_the_scroll_height_reaches_every_line() {
+        let width = 130;
+        let height = 38;
+        draw_at(0, width, height);
+        let column_width = (width - 2) / 2;
+        let columns = split_sections(Theme::Dark, column_width);
+        let mut scroll = 0;
+        let mut pages = Vec::new();
+        loop {
+            let (screen, page) = draw_at(scroll, width, height);
+            pages.push(screen);
+            if scroll >= page.max_scroll {
+                break;
+            }
+            let next = scroll.saturating_add(page.page_rows);
+            assert!(next > scroll, "paging must move the view");
+            scroll = next.min(page.max_scroll);
+        }
+        let seen = pages.join("\n");
+        for line in columns.iter().flatten() {
+            let text: String = line
+                .spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect();
+            let text = text.trim();
+            assert!(!text.is_empty());
+            assert!(seen.contains(text), "line `{text}` was skipped:\n{seen}");
+            assert!(
+                line.spans
+                    .first()
+                    .is_some_and(|span| span.content.starts_with(' ')),
+                "line `{text}` is not indented like its neighbours"
             );
         }
     }

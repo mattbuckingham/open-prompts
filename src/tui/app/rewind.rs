@@ -96,7 +96,7 @@ impl App {
                 } else {
                     format!(
                         "Replace this message and delete {}?",
-                        message_count(later, "later message")
+                        super::count_label(later, "later message")
                     )
                 };
                 ("Replace message", message, "replace")
@@ -106,13 +106,16 @@ impl App {
                 let tail = if later == 0 {
                     "this reply".to_string()
                 } else {
-                    format!("this reply and {}", message_count(later, "later message"))
+                    format!(
+                        "this reply and {}",
+                        super::count_label(later, "later message")
+                    )
                 };
                 (
                     "Regenerate reply",
                     format!(
                         "Regenerate from this reply?\nThis deletes {}: {tail}.",
-                        message_count(deleted, "message")
+                        super::count_label(deleted, "message")
                     ),
                     "regenerate",
                 )
@@ -159,14 +162,5 @@ impl App {
             }
             None => Vec::new(),
         }
-    }
-}
-
-/// "1 message" or "3 messages", with the noun singularized when needed.
-fn message_count(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
     }
 }

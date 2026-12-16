@@ -12,7 +12,7 @@ use ratatui::widgets::{Block, Paragraph};
 use ratatui_textarea::{CursorMove, Input, TextArea};
 
 use super::super::theme::{self, Theme};
-use super::keys_hint;
+use super::wrapped_keys_hint;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AttachPathEvent {
@@ -103,18 +103,17 @@ impl AttachPath {
         theme::fill(frame, popup, theme);
         frame.render_widget(block.clone(), popup);
         let inner = block.inner(popup);
+        let hint = wrapped_keys_hint(KEYS, inner.width);
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
         let rows = Layout::vertical([
             Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(hint_rows),
             Constraint::Min(1),
         ])
         .split(inner);
 
         frame.render_widget(&self.input, rows[0]);
-        frame.render_widget(
-            Paragraph::new(format!(" {}", keys_hint(KEYS))).style(theme.muted()),
-            rows[1],
-        );
+        frame.render_widget(Paragraph::new(hint).style(theme.muted()), rows[1]);
         let list = self
             .matches
             .iter()

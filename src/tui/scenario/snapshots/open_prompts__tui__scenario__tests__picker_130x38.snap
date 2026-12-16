@@ -1,0 +1,46 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+" open-prompts · 0 chats                                                                                                           "
+"┌ Chats ────────── + New ┐┌ Conversation ────────────────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││No chat open.                                                                                         │"
+"│No chats yet            ││+ New chat (Ctrl+N)                                                                                   │"
+"│Ctrl+N to start one     ││                                                                                                      │"
+"│                        ││                                                                                                      │"
+"│                        ││                                                                                                      │"
+"│                        ││                                                                                                      │"
+"│                        ││                                                                                                      │"
+"│                        ┌ New chat target ─────────────────────────────────────────────────────────────┐                        │"
+"│                        │>                                                                             │                        │"
+"│                        │anthropic:claude-opus-5-5                                                     │                        │"
+"│                        │anthropic:claude-sonnet-5-5                                                   │                        │"
+"│                        │anthropic:claude-haiku-5-5                                                    │                        │"
+"│                        │anthropic:claude-fable-5-2                                                    │                        │"
+"│                        │deepseek:deepseek-flash                                                       │                        │"
+"│                        │deepseek:deepseek-v4-pro                                                      │                        │"
+"│                        │gemini:gemini-3.8-flash                                                       │                        │"
+"│                        │gemini:gemini-4-argon                                                         │                        │"
+"│                        │gemini:gemini-3.5-flash-lite                                                  │                        │"
+"│                        │gemini:gemini-3.1-pro-preview                                                 │                        │"
+"│                        │ollama:llama3.3                                                               │                        │"
+"│                        │openai:gpt-6.2-sol                                                            │                        │"
+"│                        │                                                                              │                        │"
+"│                        │                                                                              │                        │"
+"│                        │                                                                              │                        │"
+"│                        │ type filter · Backspace delete · ↑/↓ select · Enter choose (or typed text) · │                        │"
+"│                        │ Esc cancel                                                                   │                        │"
+"│                        └──────────────────────────────────────────────────────────────────────────────┘                        │"
+"│                        ││                                                                                                      │"
+"│                        ││                                                                                                      │"
+"│                        ││                                                                                                      │"
+"└────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                                  "
+"┌ Prompt ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ No chat open: press Ctrl+N to start one.                                                                                       │"
+"└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" Ctrl+F search · Ctrl+N new chat · Ctrl+P palette · F1 all keys                                                                   "
+
+cursor: hidden
+focus: Sidebar
+status: none

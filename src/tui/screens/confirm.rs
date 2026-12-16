@@ -2,8 +2,8 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::text::Text;
-use ratatui::widgets::{Block, Paragraph, Wrap};
+use ratatui::text::{Line, Span, Text};
+use ratatui::widgets::{Block, Paragraph};
 
 use std::path::PathBuf;
 
@@ -186,34 +186,51 @@ impl Confirm {
         let cancel = key_label(KEYS, "cancel");
         let hint = match (&self.alternate, self.keys) {
             (Some(alternate), Some([first, second])) => format!(
-                " {first} {} · {second} {} · {cancel} cancel",
+                "{first} {} · {second} {} · {cancel} cancel",
                 self.verb, alternate.verb
             ),
             (Some(alternate), None) => format!(
-                " {confirm} {} · {second} {} · {cancel} cancel",
+                "{confirm} {} · {second} {} · {cancel} cancel",
                 self.verb, alternate.verb
             ),
-            (None, _) => format!(" {confirm} {} · {cancel}/{second} cancel", self.verb),
+            (None, _) => format!("{confirm} {} · {cancel}/{second} cancel", self.verb),
         };
-        // Two border columns leave 68 for the message; the popup grows with it.
-        let message = format!(" {}", self.message());
-        let rows = wrap_text(Text::raw(message), 68).lines.len();
-        let height = u16::try_from(rows).unwrap_or(u16::MAX).saturating_add(4);
+        let popup_width = area.width.saturating_sub(4).clamp(1, 70);
+        let inner_width = popup_width.saturating_sub(2).max(1);
+        let message_lines = indent_wrapped(self.message(), inner_width);
+        let hint_lines = indent_wrapped(&hint, inner_width);
+        let content_rows = message_lines.len() + 1 + hint_lines.len();
+        let height = u16::try_from(content_rows)
+            .unwrap_or(u16::MAX)
+            .saturating_add(2);
         let popup = centred_popup(area, 70, height);
         super::clear(frame, popup);
         theme::fill(frame, popup, theme);
+        let mut lines = message_lines;
+        lines.push(Line::raw(""));
+        lines.extend(hint_lines);
         frame.render_widget(
-            Paragraph::new(format!(" {}\n\n{hint}", self.message()))
-                .style(theme.base())
-                .wrap(Wrap { trim: false })
-                .block(
-                    Block::bordered()
-                        .title(format!(" {} ", self.title))
-                        .style(theme.base()),
-                ),
+            Paragraph::new(Text::from(lines)).style(theme.base()).block(
+                Block::bordered()
+                    .title(format!(" {} ", self.title))
+                    .style(theme.base()),
+            ),
             popup,
         );
     }
+}
+
+/// Wrap each line of `text` to `width` with the same one-column indent.
+fn indent_wrapped(text: &str, width: u16) -> Vec<Line<'static>> {
+    let content_width = width.saturating_sub(1).max(1);
+    let mut lines = Vec::new();
+    for source in text.lines() {
+        for mut line in wrap_text(Text::raw(source.to_string()), content_width).lines {
+            line.spans.insert(0, Span::raw(" "));
+            lines.push(line);
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -339,9 +356,27 @@ mod tests {
             ConfirmKind::DeleteChat(7),
         );
         let screen = draw(&confirm, 80, 24);
-        assert!(screen.contains("conversation cannot"), "screen:\n{screen}");
-        assert!(screen.contains("be recovered."), "screen:\n{screen}");
+        assert!(
+            screen.contains("The whole conversation"),
+            "screen:\n{screen}"
+        );
+        assert!(screen.contains("cannot be recovered."), "screen:\n{screen}");
         assert!(screen.contains("Enter/y delete"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn every_message_line_uses_the_same_indent() {
+        let confirm = Confirm::new(
+            "Delete chat",
+            "Delete \"Chat\"?\nThis removes 1 message and 1 exchange.".to_string(),
+            ConfirmKind::DeleteChat(7),
+        );
+        let screen = draw(&confirm, 80, 24);
+        assert!(screen.contains("│ Delete \"Chat\"?"), "screen:\n{screen}");
+        assert!(
+            screen.contains("│ This removes 1 message and 1 exchange."),
+            "screen:\n{screen}"
+        );
     }
 
     fn draw(confirm: &Confirm, width: u16, height: u16) -> String {
