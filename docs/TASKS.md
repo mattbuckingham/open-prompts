@@ -1239,7 +1239,7 @@ write-up in the project files, `open-prompts-bugs/mouse-test-2026-12-16.md`) fou
 handlers mostly right but three bugs and some gaps. As in T28–T31, each change comes with a
 scenario test that fails before the change.
 
-### [ ] T43. Mouse: clicks redraw at once, the wheel scrolls lists, pop-ups close on an outside click (F10, F10.4–F10.6, F10.16–F10.18)
+### [ ] T43. Mouse: clicks redraw at once, the wheel scrolls lists, clickable footer keys, pop-ups close on an outside click (F10, F10.4–F10.6, F10.16–F10.19)
 - **Clicks that only select or focus must redraw** (`tui/app/mouse.rs`). Today
   `click_conversation`, `click_chips` and the focus-only path of `click_sidebar` (a click on the
   border or an empty row) change state but never set `needs_redraw`, so the screen keeps the
@@ -1284,8 +1284,30 @@ scenario test that fails before the change.
   text's rectangle when the header draws it (as the "+ New" label is recorded in
   `new_chat_rects`) and make a click on it run `Action::ChangeTarget` (same as Ctrl+O). Only
   when a chat is open. Draw it in `theme.accent()` so it reads as clickable.
+- **Click a footer key hint to run it** (F10.19; asked for by Bucky 2026-12-16). Every key
+  shown in the footer (`tui/view/footer.rs`) is a button: a click does exactly what pressing
+  that key does in the current focus, through the same path. Today `hints` returns one
+  `String`, so:
+  - Build the footer as spans and record, while drawing, one rectangle per clickable key with
+    the `KeyEvent` it stands for (a `RefCell<Vec<(Rect, KeyEvent)>>` on `App`, like
+    `new_chat_rects`). A hint's rectangle covers its key label and its word (`Ctrl+N new`), so
+    the target is wide enough to hit. Only hints `fit_hints` actually drew are recorded.
+  - Turn labels into key events with one function: promote `key_events_for_label` in
+    `tui/screens/mod.rs` out of `#[cfg(test)]` (keep the test use), so the label shown and the
+    key run can't disagree. A paired hint (`↑/↓ select`, `PgUp/PgDn scroll`) is two targets:
+    `↑` runs ↑, `↓` runs ↓, and the shared word is not clickable. A hint with no key
+    (`type to filter`) is not clickable.
+  - In `handle_mouse`, a left click on a recorded rectangle feeds the key through
+    `handle_key` and changes nothing else (focus stays where it was, so `Enter send` sends from
+    the prompt and `e edit` edits the selected message). While a pop-up or help is open the
+    footer isn't clickable, because mouse events go only to the pop-up.
+  - Draw the key labels in `theme.accent()` and the words in the current hint style, so the
+    keys read as clickable. With `mouse = false` the footer looks the same and clicks do
+    nothing.
+  - Pop-up hint lines and dialog hints (`k keep params · Esc cancel`) are out of scope: dialogs
+    keep the rule that no click confirms them.
 - **Help:** update the Mouse section: clicking outside a list pop-up closes it, and the header
-  target is clickable.
+  target is clickable, and so is every key in the footer.
 - **Scenario tests** (with the harness change above, so each one fails on main):
   - clicking a message changes the screen on that click (the `▌` mark and the footer's
     `e edit` hints appear) with no key press after it; same for clicking a chip and clicking
@@ -1304,11 +1326,18 @@ scenario test that fails before the change.
     nothing (F10.18);
   - clicking the header's target opens the change-target picker; with no chat open it does
     nothing.
+  - every footer hint in each focus (chat list, search, conversation with and without a
+    selected message, prompt empty and not, chips) runs its key on a click: the end state
+    matches pressing that key (compare snapshots), for example clicking `Ctrl+N new` opens the
+    picker, `F1 all keys` opens help, `e edit` edits the selected message and `Esc prompt`
+    focuses the prompt; clicking `↓` in `↑/↓ select` selects the next message; with a pop-up
+    open, a click on the footer changes nothing; at 80 columns, a hint that was dropped to fit
+    isn't clickable (F10.19).
 - **tmux smoke test** (`tests/tmux.rs`): an SGR click on a message line (coordinates from
   `capture-pane`) changes the captured footer to the selected-message hints within one
   capture, with no key sent after the click.
 - **Checks:** CI checks pass. No new crate. The PR lists which scenario covers each of
-  F10.16–F10.18.
+  F10.16–F10.19.
 
 ## Done log
 

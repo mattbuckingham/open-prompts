@@ -359,6 +359,8 @@ marked *(manual)*.
   - In a pop-up list (palette, model picker, exchange log), click a row to highlight it and
     click it again to choose it (same as Enter, which may close the pop-up). In the exchange
     log's detail view, click the Request or Response pane to make it the active one.
+  - Click a key in the footer to run it, exactly as pressing it would (`Ctrl+N new`, `e edit`,
+    `F1 all keys`, …). In a paired hint such as `↑/↓ select`, each arrow is its own button.
   - A click outside the palette, the model picker, the help or the exchange log closes it (same
     as Esc). Pop-ups that hold an edit (request preview, params editor, text inputs) and
     confirm dialogs ignore clicks outside them, and no click ever confirms a dialog.
@@ -404,6 +406,8 @@ marked *(manual)*.
   highlight; over the chat list it neither opens a chat nor moves the open chat's highlight.
 - F10.18 A click outside the palette, model picker, help or exchange log closes it; a click
   outside the request preview, params editor, a text input or a dialog changes nothing.
+- F10.19 Clicking any key shown in the footer has the same result as pressing that key in the
+  same focus; a hint that was dropped to fit, or the footer while a pop-up is open, does nothing.
 
 ### F11. Command-line interface
 
