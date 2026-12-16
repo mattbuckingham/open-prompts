@@ -12,9 +12,9 @@ Prompt to give OpenCode for each task:
 > its steps and checks. Tick the task and add its Done log line in that PR, open it as a draft
 > to main when the checks pass, then stop.
 
-**Status (2026-12-16):** every agent task up to T37 has merged, and no task is open for
-agents. What's left is Bucky's own list below. New tasks get added here with their
-dependencies.
+**Status (2026-12-16):** every agent task up to T37 has merged. Open for agents: T38–T40
+(from the 2026-12-16 bug hunt). T38 goes first, T39 can run alongside it, and T40 starts
+after T38 has merged (see "Order" in that section). Bucky's own items are in the list below.
 
 **Bucky's to-do** (on `human/` branches, or by hand; agents don't do these):
 - [ ] T24 manual run: `OPEN_PROMPTS_LIVE=1 cargo test -- --ignored` with real keys, plus the
@@ -24,8 +24,8 @@ dependencies.
 - [ ] Add `*.profraw` to `.gitignore` (coverage runs leave these files in the repo root).
 
 **Dependencies.** A task can start once everything it needs has merged. Tasks on the same line
-can run in parallel; each still starts from the latest `main`. All the tasks below have
-merged, so this list is a record of the order they were built in.
+can run in parallel; each still starts from the latest `main`. Every task in this list has
+merged, so it records the order they were built in; T38–T40's order is in their own section.
 
 - T2, T3, T4, T5 and T12 need T1.
 - T6 needs T5. T7, T8 and T8a need T6 and can run together; **T8 merges after T7** (it adds
