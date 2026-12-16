@@ -2,7 +2,10 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::text::{Span, Text};
 use ratatui::widgets::Clear;
+
+use super::markdown::wrap_text;
 
 pub(crate) fn clear(frame: &mut Frame, area: Rect) {
     frame.render_widget(Clear, area);
@@ -18,6 +21,21 @@ pub(crate) fn keys_hint(keys: &[(&str, &str)]) -> String {
         .map(|(label, description)| format!("{label} {description}"))
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// Wrap a hint block to the popup width so no key description is cut off.
+pub(crate) fn wrapped_keys_hint(keys: &[(&str, &str)], width: u16) -> Text<'static> {
+    wrapped_text(keys_hint(keys), width)
+}
+
+/// Wrap to `width` and indent every line by one column.
+pub(crate) fn wrapped_text(text: String, width: u16) -> Text<'static> {
+    let content_width = width.saturating_sub(1).max(1);
+    let mut wrapped = wrap_text(Text::raw(text), content_width);
+    for line in &mut wrapped.lines {
+        line.spans.insert(0, Span::raw(" "));
+    }
+    wrapped
 }
 
 /// The label of the entry with `description` in a module's `KEYS` const.

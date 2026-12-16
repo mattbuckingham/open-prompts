@@ -21,7 +21,7 @@ expression: scenario.screen()
 "│                        ││                                                                                            │"
 "│                        ┌ Delete chat ───────────────────────────────────────────────────────┐                        │"
 "│                        │ Delete "Overlay chat"?                                             │                        │"
-"│                        │This removes 2 messages and 1 exchanges.                            │                        │"
+"│                        │ This removes 2 messages and 1 exchange.                            │                        │"
 "│                        │                                                                    │                        │"
 "│                        │ Enter/y delete · Esc/n cancel                                      │                        │"
 "│                        └────────────────────────────────────────────────────────────────────┘                        │"

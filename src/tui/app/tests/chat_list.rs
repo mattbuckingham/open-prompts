@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use ratatui::crossterm::event::KeyCode;
 
-use crate::storage::{NewMessage, Store};
+use crate::storage::{NewExchange, NewMessage, Store};
 use crate::tui::screens::model_picker::PickerPurpose;
 use crate::tui::screens::text_input::TextPurpose;
 
@@ -259,6 +259,66 @@ fn deleting_needs_confirmation_and_removes_the_chat() {
     assert!(app.screen.is_none());
     assert!(app.list.chats.is_empty());
     assert!(app.store.list_chats().unwrap_or_default().is_empty());
+}
+
+#[test]
+fn delete_chat_dialog_singularizes_one_message_and_one_exchange() {
+    let mut app = app_with_titles(&["Delete me"]);
+    select_title(&mut app, "Delete me");
+    let chat_id = app.list.chats[0].id;
+    app.store
+        .append_message(chat_id, &NewMessage::user("hello".to_string()), &[])
+        .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
+    app.store
+        .start_exchange(&NewExchange {
+            chat_id,
+            message_id: None,
+            request: "{}".to_string(),
+            edited: false,
+        })
+        .unwrap_or_else(|error| panic!("failed to start an exchange: {error}"));
+
+    app.update(key(KeyCode::Char('d')));
+    let message = match app.screen() {
+        Some(Screen::Confirm(confirm)) => confirm.message().to_string(),
+        _ => panic!("expected the delete dialog"),
+    };
+    assert_eq!(
+        message,
+        "Delete \"Delete me\"?\nThis removes 1 message and 1 exchange."
+    );
+}
+
+#[test]
+fn delete_chat_dialog_pluralizes_multiple_messages_and_exchanges() {
+    let mut app = app_with_titles(&["Delete me"]);
+    select_title(&mut app, "Delete me");
+    let chat_id = app.list.chats[0].id;
+    for text in ["one", "two"] {
+        app.store
+            .append_message(chat_id, &NewMessage::user(text.to_string()), &[])
+            .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
+    }
+    for _ in 0..2 {
+        app.store
+            .start_exchange(&NewExchange {
+                chat_id,
+                message_id: None,
+                request: "{}".to_string(),
+                edited: false,
+            })
+            .unwrap_or_else(|error| panic!("failed to start an exchange: {error}"));
+    }
+
+    app.update(key(KeyCode::Char('d')));
+    let message = match app.screen() {
+        Some(Screen::Confirm(confirm)) => confirm.message().to_string(),
+        _ => panic!("expected the delete dialog"),
+    };
+    assert_eq!(
+        message,
+        "Delete \"Delete me\"?\nThis removes 2 messages and 2 exchanges."
+    );
 }
 
 #[test]

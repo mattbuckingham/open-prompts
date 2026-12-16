@@ -2,12 +2,13 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::widgets::{Block, Paragraph, Wrap};
+use ratatui::text::{Line, Text};
+use ratatui::widgets::{Block, Paragraph};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::theme::{self, Theme};
-use super::keys_hint;
+use super::wrapped_keys_hint;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TextPurpose {
@@ -113,19 +114,22 @@ impl TextInput {
     }
 
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {
-        let popup = centred_popup(area, 80, 6);
+        let width = area.width.saturating_sub(4).clamp(1, 80);
+        let inner_width = width.saturating_sub(2).max(1);
+        let hint = wrapped_keys_hint(KEYS, inner_width);
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
+        let popup = centred_popup(area, 80, hint_rows.saturating_add(4));
         let text = self.value.iter().collect::<String>();
         super::clear(frame, popup);
         theme::fill(frame, popup, theme);
+        let mut lines = vec![Line::raw(format!(" {text}")), Line::raw("")];
+        lines.extend(hint.lines);
         frame.render_widget(
-            Paragraph::new(format!(" {text}\n\n {}", keys_hint(KEYS)))
-                .style(theme.base())
-                .wrap(Wrap { trim: false })
-                .block(
-                    Block::bordered()
-                        .title(format!(" {} ", self.title))
-                        .style(theme.base()),
-                ),
+            Paragraph::new(Text::from(lines)).style(theme.base()).block(
+                Block::bordered()
+                    .title(format!(" {} ", self.title))
+                    .style(theme.base()),
+            ),
             popup,
         );
     }

@@ -1,0 +1,46 @@
+---
+source: src/tui/scenario/tests.rs
+expression: screen
+---
+" open-prompts · 0 chats                                                                                                           "
+"┌ Chats ────────── + New ┐┌ Conversation ────────────────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││No chat open.                                                                                         │"
+"│No chats yet            ││+ New chat (Ctrl+N)                                                                                   │"
+"│Ctrl+N to start one     ││                                                                                                      │"
+"│                        ││                                                                                                      │"
+"│                        ││                                                                                                      │"
+"│                        ││   ┌ Command palette ───────────────────────────────────────────────────┐                             │"
+"│                        ││   │>                                                                   │                             │"
+"│                        ││   │ Ctrl+Q                            Quit                             │                             │"
+"│                        ││   │ F1 / ?                            Show help                        │                             │"
+"│                        ││   │ Ctrl+P                            Open command palette             │                             │"
+"│                        ││   │ Ctrl+B                            Toggle sidebar                   │                             │"
+"│                        ││   │ Ctrl+R                            Toggle raw text                  │                             │"
+"│                        ││   │ Tab / Shift+Tab                   Next pane                        │                             │"
+"│                        ││   │ PgUp                              Page up                          │                             │"
+"│                        ││   │ PgDn                              Page down                        │                             │"
+"│                        ││   │ Home                              Scroll to top                    │                             │"
+"│                        ││   │ End                               Scroll to bottom                 │                             │"
+"│                        ││   │ Ctrl+F                            Search chats                     │                             │"
+"│                        ││   │ Alt+↑ / Ctrl+↑                    Select previous message          │                             │"
+"│                        ││   │ Alt+↓ / Ctrl+↓                    Select next message              │                             │"
+"│                        ││   │ ↑                                 Previous message                 │                             │"
+"│                        ││   │ ↓                                 Next message                     │                             │"
+"│                        ││   │ e                                 Edit message                     │                             │"
+"│                        ││   │ r                                 Regenerate reply                 │                             │"
+"│                        ││   │ d                                 Delete message                   │                             │"
+"│                        ││   │ y                                 Copy message                     │                             │"
+"│                        ││   │ type filter commands · Backspace delete a character · ↑/↓ move     │                             │"
+"│                        ││   │ selection · Enter run the command · Esc close                      │                             │"
+"│                        ││   └────────────────────────────────────────────────────────────────────┘                             │"
+"│                        ││                                                                                                      │"
+"└────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                                  "
+"┌ Prompt ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ No chat open: press Ctrl+N to start one.                                                                                       │"
+"└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" Ctrl+F search · Ctrl+N new chat · Ctrl+P palette · F1 all keys                                                                   "
+
+cursor: hidden
+focus: Sidebar
+status: none

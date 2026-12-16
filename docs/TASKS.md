@@ -1112,7 +1112,7 @@ does when a stream fails.
   chat leaves the mock server with no open request (or the generation cancelled); `ask` exit
   code 1 on an error event.
 
-### [ ] T39. Pop-up text and help layout (F10.12, F10.13)
+### [x] T39. Pop-up text and help layout (F10.12, F10.13)
 - **F1 help: PgDn skips lines** (`tui/screens/help.rs` draws it, `tui/app.rs` pages it):
   the page step ignores the Mouse and Theme block pinned at the bottom, so three lines per page
   are never shown (at 130×38: "Delete remove", the MODEL PICKER and PALETTE headings). Page by
