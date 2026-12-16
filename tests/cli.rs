@@ -238,6 +238,37 @@ async fn ask_dry_run_uses_the_provider_default_params() {
 }
 
 #[tokio::test]
+async fn ask_dry_run_keeps_default_params_table_key_order() {
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.write_config(&format!(
+        "[providers.anthropic]\nbase_url = \"{}\"\napi_key = \"{SECRET}\"\n\
+         default_params = {{ thinking = {{ type = \"enabled\", budget_tokens = 4000 }} }}\n",
+        server.uri()
+    ));
+
+    let mut command = env.command();
+    command.args([
+        "ask",
+        "-m",
+        "anthropic:claude-opus-5-5",
+        "--dry-run",
+        "hello",
+    ]);
+    let stdout = stdout_of(&mut command);
+    let type_pos = stdout
+        .find("\"type\": \"enabled\"")
+        .unwrap_or_else(|| panic!("the thinking type is missing: {stdout}"));
+    let budget_pos = stdout
+        .find("\"budget_tokens\": 4000")
+        .unwrap_or_else(|| panic!("the thinking budget is missing: {stdout}"));
+    assert!(
+        type_pos < budget_pos,
+        "default_params did not keep the TOML key order: {stdout}"
+    );
+}
+
+#[tokio::test]
 async fn ask_reads_the_prompt_from_stdin() {
     let server = MockServer::start().await;
     let env = TestEnv::new();
@@ -471,6 +502,61 @@ async fn models_lists_live_ids() {
     assert!(stdout.contains("claude-opus-5-5"));
     assert!(stdout.contains("claude-haiku-5-5"));
     assert!(!stdout.contains(SECRET), "the key leaked: {stdout}");
+}
+
+#[tokio::test]
+async fn models_exits_nonzero_when_a_provider_fails_and_lists_the_others() {
+    let failing = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("down"))
+        .mount(&failing)
+        .await;
+    let healthy = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": [{"id": "gpt-test"}]
+        })))
+        .mount(&healthy)
+        .await;
+    let env = TestEnv::new();
+    env.write_config(&format!(
+        "[providers.anthropic]\nbase_url = \"{}\"\napi_key = \"{SECRET}\"\n\
+         [providers.deepseek]\nenabled = false\n\
+         [providers.gemini]\nenabled = false\n\
+         [providers.ollama]\nenabled = false\n\
+         [providers.openai]\nbase_url = \"{}/v1\"\napi_key = \"{SECRET}\"\n",
+        failing.uri(),
+        healthy.uri()
+    ));
+
+    let output = env
+        .command()
+        .args(["models"])
+        .output()
+        .unwrap_or_else(|error| panic!("failed to run open-prompts: {error}"));
+    assert!(!output.status.success(), "models must exit nonzero");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stdout.contains("openai:"),
+        "stdout: {stdout}\nstderr: {stderr}"
+    );
+    assert!(
+        stdout.contains("gpt-test"),
+        "stdout: {stdout}\nstderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("anthropic:\n  HTTP 500: down"),
+        "stderr: {stderr}"
+    );
+    let combined = format!("{stdout}{stderr}");
+    assert_eq!(
+        combined.matches("anthropic").count(),
+        1,
+        "the failing provider was printed more than once: {combined}"
+    );
 }
 
 #[tokio::test]
