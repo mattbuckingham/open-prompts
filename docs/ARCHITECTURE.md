@@ -143,6 +143,12 @@ pub struct Settings {
 }
 ```
 
+`config/models.rs` (T41) adds `Config.models: BTreeMap<String, ModelInfo>`, keyed by target
+string, from `[models."provider:model"]`: `context_window: Option<u64>` and a `Prices` struct
+(`input`, `output`, `cache_read`, `cache_write`, `cache_write_1h`, all `Option<f64>` USD per
+million tokens) plus `long_prompt: Option<LongPrompt { over: u64, prices: Prices }>`. Built-in
+values (PROVIDERS.md § Usage and cost) merge key by key under the user's table, like providers.
+
 Loading: parse the user TOML into a loose `toml::Table`, then for each provider merge field
 by field over the built-in default of the same name (`default_params` and `headers` merge one
 level deep), then convert to the structs. Unknown `type` → error naming the provider.
@@ -220,6 +226,12 @@ CREATE TABLE exchanges (
 );
 CREATE INDEX idx_exchanges_chat ON exchanges(chat_id, id);
 ```
+
+Migration 2 (T41) adds usage and cost columns. `messages`: `cached_tokens`,
+`cache_write_tokens`, `cache_write_1h_tokens`, `reasoning_tokens` (INTEGER) and `cost_usd`
+(REAL, NULL when unpriced). `exchanges`: `first_token_at` (INTEGER, unix millis of the first
+text or thinking delta) and `cost_usd` (REAL). The reply shows its message's figures; the
+chat's "spent" is `SUM(exchanges.cost_usd)`, so rewound and regenerated replies still count.
 
 Key operations (all in one transaction where they touch several rows):
 - `truncate_after(chat, position)` / `count_after(chat, position)` — rewind.

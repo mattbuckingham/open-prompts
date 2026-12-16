@@ -329,6 +329,61 @@ data: {"candidates":[{"content":{"role":"model","parts":[{"text":"lo","thoughtSi
 
 ---
 
+## Usage and cost
+
+Checked on **2026-12-16** against each provider's pricing page. These become the built-in
+`[models."provider:model"]` values (`src/config/models.rs`); users override any key in their
+config (PRODUCT_SPEC F1). Prices are US dollars per million tokens, standard tier.
+
+**Token counts per provider.** Every adapter reports the same `Usage`: `input_tokens` = the
+whole prompt **including** cached tokens, `cached_tokens` (read from cache), `cache_write_tokens`
+and `cache_write_1h_tokens` (Anthropic only), `output_tokens` = everything billed as output
+**including** reasoning, and `reasoning_tokens` (a part of output, for display).
+
+| Provider | input | cached | cache writes | output | reasoning |
+|---|---|---|---|---|---|
+| Anthropic | `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens` (all from `message_start`; a later `message_delta` `usage` may repeat them, last value wins) | `cache_read_input_tokens` | `cache_creation.ephemeral_5m_input_tokens` / `ephemeral_1h_input_tokens`; if only the total `cache_creation_input_tokens` is present, count it as 5-minute | `output_tokens` (last `message_delta`) | not reported |
+| OpenAI | `prompt_tokens` | `prompt_tokens_details.cached_tokens` | none | `completion_tokens` | `completion_tokens_details.reasoning_tokens` |
+| DeepSeek | `prompt_tokens` | `prompt_cache_hit_tokens` | none | `completion_tokens` | `completion_tokens_details.reasoning_tokens` |
+| Gemini | `promptTokenCount` | `cachedContentTokenCount` | none | `candidatesTokenCount` + `thoughtsTokenCount` (thinking is billed as output; today's adapter leaves it out) | `thoughtsTokenCount` |
+| Ollama / other OpenAI-compatible | as OpenAI; missing fields are `None` | | | | |
+
+Anthropic's `input_tokens` alone is only the uncached part, so replies saved before T41 show a
+smaller input figure for cached Anthropic prompts. That's acceptable; don't migrate them.
+
+**Cost of one reply** (in `engine` or `generation`, not in the adapters):
+`(input − cached − writes) × input + cached × cache_read + writes_5m × cache_write +
+writes_1h × cache_write_1h + output × output`, all ÷ 1,000,000. A missing cache price uses
+`input`. If `input + …` (the whole prompt) is over `long_prompt.over`, every price comes from
+`long_prompt` (keys it lacks fall back to the normal price). No `input` or no `output` price →
+no cost.
+
+**Built-in values.** Blank = unknown: leave the key out, never guess.
+
+| target | window | input | output | cache_read | cache_write | cache_write_1h | long prompt |
+|---|---|---|---|---|---|---|---|
+| anthropic:claude-opus-5-5 | 1,000,000 | 4 | 20 | 0.20 | 5 | 8 | |
+| anthropic:claude-sonnet-5-5 | 1,000,000 | 2 | 10 | 0.10 | 2.50 | 4 | |
+| anthropic:claude-haiku-5-5 | | 0.10 | 0.50 | 0.01 | 0.125 | 0.20 | over 100,000: 0.50 / 2.50 / 0.05 / 0.625 / 1 |
+| anthropic:claude-fable-5-2 | 1,000,000 | 8 | 40 | 0.20 | 10 | 16 | |
+| openai:gpt-6.2-sol | | 2 | 10 | 0.10 | | | |
+| openai:gpt-6-luna | | 0.10 | 0.50 | 0.01 | | | |
+| openai:gpt-6.2-astra | | | | | | | (no standard-tier price published) |
+| gemini:gemini-3.8-flash | | 1.50 | 7.50 | 0.15 | | | |
+| gemini:gemini-3.5-flash-lite | | 0.30 | 2.50 | | | | |
+| gemini:gemini-3.1-pro-preview | | 2 | 12 | 0.20 | | | over 200,000: 4 / 18 / 0.40 |
+| gemini:gemini-4-argon | | | | | | | (not on the pricing page) |
+| deepseek:deepseek-flash | 1,000,000 | 0.30 | 1.20 | 0.006 | | | |
+| deepseek:deepseek-v4-pro | 1,000,000 | 1.32 | 3.96 | 0.044 | | | |
+
+Notes: Gemini 3.8 Flash costs half these rates until 2026-12-31; the table uses the prices from
+2027-01-01, which will hold longer. Gemini cache storage (per hour) is not modelled. DeepSeek
+charges half outside peak hours (peak: 01:00–04:00 and 06:00–10:00 UTC, Mon–Fri); the table
+uses peak prices, so estimates are an upper bound. Anthropic says Opus, Sonnet and Fable have
+a 1M window at standard prices; the pages give no window for the others. Sources:
+platform.claude.com/docs/about-claude/pricing, developers.openai.com/api/docs/pricing,
+ai.google.dev/pricing, api-docs.deepseek.com/quick_start/pricing.
+
 ## Images: common rules
 
 - Detect MIME from file signature: PNG `89 50 4E 47`, JPEG `FF D8 FF`, GIF `GIF87a`/`GIF89a`,
