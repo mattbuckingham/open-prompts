@@ -93,6 +93,10 @@ marked *(manual)*.
 - Errors (HTTP status + the provider's error body verbatim, or the network error) appear
   inline as an error reply, are saved with the error flag, and never crash the app.
   **No automatic retries.**
+- A stream that fails part-way (an error event from the provider, or a dropped connection)
+  keeps the text received so far, followed by the error, saved with the error flag.
+- **Ctrl+Q** while a reply is streaming asks first; quitting stops each stream and saves its
+  partial text as stopped. Deleting a chat stops its stream first.
 - Each reply shows input/output tokens and stop reason as reported by the provider.
 
 **AC**
@@ -103,6 +107,11 @@ marked *(manual)*.
 - F3.5 An HTTP 400 produces a saved error reply whose text includes the status and body.
 - F3.6 A failed request is not retried (the mock HTTP server receives exactly one request).
 - F3.7 **t** on a reply with thinking text shows the full text; **t** again collapses it.
+- F3.8 An error event inside a 200 stream, or a connection dropped mid-reply, saves the partial
+  text and the error with `error` status, and the exchange outcome is `error`.
+- F3.9 Ctrl+Q while streaming asks first; confirming saves each partial reply as `stopped`, and
+  no exchange is left `running`.
+- F3.10 Deleting a streaming chat cancels its request.
 
 ### F4. System prompt files
 
@@ -355,6 +364,8 @@ open-prompts log [CHAT_ID] [--exchange ID] [--raw]
 - F11.3 `providers` output never contains a key value.
 - F11.4 `providers` prints a labelled, aligned table (provider, API, status) and, when a key
   is missing, says which variable to set and where the config file is.
+- F11.5 `ask` exits non-zero when the reply ends in an error, and `models` exits non-zero when
+  any provider's list request fails (after printing the others).
 
 ## 4. Non-functional requirements
 
