@@ -311,8 +311,9 @@ async fn startup_lists_chats_and_ctrl_q_restores_the_terminal() {
     let env = TestEnv::new();
     let session = Session::start(&env.script());
 
-    let screen = session.wait_for("Enter open");
+    let screen = session.wait_for("No chats yet");
     assert!(screen.contains("open-prompts"), "screen:\n{screen}");
+    assert!(screen.contains("Chats"), "screen:\n{screen}");
 
     session.send(&["C-q"]);
     let screen = session.wait_for("EXITED 0");
@@ -405,7 +406,7 @@ async fn mouse_capture_is_on_until_the_app_exits() {
     let env = TestEnv::new();
     seed_chat(&env.database());
     let session = Session::start(&env.script());
-    session.wait_for("Enter open");
+    session.wait_for("Smoke chat");
     session.wait_for_format("#{mouse_sgr_flag}", "1");
 
     session.send(&["C-q"]);

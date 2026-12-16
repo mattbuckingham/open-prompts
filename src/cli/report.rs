@@ -102,23 +102,38 @@ pub async fn models(config: &Config, selected: Option<&str>) -> anyhow::Result<(
         require_configured(provider)?;
         print_models(provider, &client).await
     } else {
-        for provider in config
-            .providers
-            .values()
-            .filter(|provider| provider.enabled)
-        {
-            if !provider.is_configured() {
-                eprintln!("{}: {}", provider.name, provider_status_now(provider));
-                continue;
-            }
-            println!("{}:", provider.name);
-            match engine::list_models(&client, provider).await {
-                Ok(models) => print_ids(&models),
-                Err(error) => eprintln!("{}: {error}", provider.name),
-            }
+        let failed = list_all_models(config, &client).await;
+        if failed {
+            bail!("one or more providers failed to list models");
         }
         Ok(())
     }
+}
+
+async fn list_all_models(config: &Config, client: &reqwest::Client) -> bool {
+    let mut failed = false;
+    for provider in config
+        .providers
+        .values()
+        .filter(|provider| provider.enabled)
+    {
+        if !provider.is_configured() {
+            eprintln!("{}: {}", provider.name, provider_status_now(provider));
+            continue;
+        }
+        match engine::list_models(client, provider).await {
+            Ok(models) => {
+                println!("{}:", provider.name);
+                print_ids(&models);
+            }
+            Err(error) => {
+                eprintln!("{}:", provider.name);
+                eprintln!("  {error}");
+                failed = true;
+            }
+        }
+    }
+    failed
 }
 
 async fn print_models(provider: &ProviderConfig, client: &reqwest::Client) -> anyhow::Result<()> {
