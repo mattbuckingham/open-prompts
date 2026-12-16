@@ -485,6 +485,10 @@ impl App {
         self.generations.is_streaming(chat_id)
     }
 
+    pub(crate) fn has_active_generations(&self) -> bool {
+        self.generations.active_count() > 0
+    }
+
     /// A local provider does not count: the app cannot know its server is
     /// running (F10.3).
     fn has_remote_provider(&self) -> bool {

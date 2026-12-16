@@ -74,6 +74,16 @@ impl Generations {
         }
     }
 
+    pub fn active_count(&self) -> usize {
+        self.by_chat.len()
+    }
+
+    pub fn cancel_all(&self) {
+        for generation in self.by_chat.values() {
+            generation.cancel.cancel();
+        }
+    }
+
     pub fn remove(&mut self, chat_id: ChatId) -> Option<Generation> {
         self.by_chat.remove(&chat_id)
     }
@@ -178,7 +188,14 @@ fn persist_finished(
     let (status, content) = match result {
         SendResult::Completed => (MessageStatus::Ok, finished.text),
         SendResult::Stopped => (MessageStatus::Stopped, finished.text),
-        SendResult::Error { message } => (MessageStatus::Error, message),
+        SendResult::Error { message } => {
+            let content = if finished.text.is_empty() {
+                message
+            } else {
+                format!("{}\n\n{message}", finished.text)
+            };
+            (MessageStatus::Error, content)
+        }
     };
 
     let mut message = NewMessage::assistant(content, chat.provider.clone(), chat.model.clone());

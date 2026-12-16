@@ -216,7 +216,10 @@ async fn event_loop(
             }
         }
 
-        if app.should_quit {
+        // Quitting while replies stream drains their stopped results first, so
+        // the partial text and exchange outcome are saved before the terminal
+        // is restored.
+        if app.should_quit && !app.has_active_generations() {
             break;
         }
     }

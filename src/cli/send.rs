@@ -35,18 +35,24 @@ pub(super) async fn send_unsaved(
         chat.id,
     );
     tokio::pin!(send);
+    let mut printed = false;
     let outcome = loop {
         tokio::select! {
             outcome = &mut send => break outcome,
-            Some(event) = receiver.recv() => report_event(event)?,
+            Some(event) = receiver.recv() => printed |= report_event(event)?,
         }
     };
     // Events the send queued before it returned are already in the channel.
     while let Ok(event) = receiver.try_recv() {
-        report_event(event)?;
+        printed |= report_event(event)?;
     }
     match outcome.result {
-        SendResult::Error { message } => bail!(message),
+        SendResult::Error { message } => {
+            if printed {
+                print_stdout("\n")?;
+            }
+            bail!(message)
+        }
         SendResult::Completed | SendResult::Stopped => {
             print_stdout("\n")?;
             Ok(())
@@ -121,21 +127,18 @@ async fn wait_for_outcome(
     }
 }
 
-/// Print a streamed event; thinking and usage stay out of the CLI's stdout.
-fn report_event(event: AppEvent) -> anyhow::Result<()> {
+/// Print a streamed event; thinking, usage and provider errors stay off stdout
+/// (the send's error result reports the provider error).
+fn report_event(event: AppEvent) -> anyhow::Result<bool> {
     match event {
         AppEvent::Stream {
             event: StreamEvent::TextDelta(text),
             ..
-        } => print_stdout(&text),
-        AppEvent::Stream {
-            event: StreamEvent::ProviderError(value),
-            ..
         } => {
-            eprintln!("provider error: {value}");
-            Ok(())
+            print_stdout(&text)?;
+            Ok(true)
         }
-        AppEvent::Stream { .. } | AppEvent::Finished { .. } => Ok(()),
+        AppEvent::Stream { .. } | AppEvent::Finished { .. } => Ok(false),
     }
 }
 

@@ -1345,3 +1345,126 @@ async fn the_footer_shows_esc_stop_first_while_a_reply_streams() {
         "footer: `{footer}`"
     );
 }
+
+const ANTHROPIC_ERROR_AFTER_DELTA: &str = concat!(
+    "event: content_block_start\n",
+    "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+    "event: content_block_delta\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n",
+    "event: error\n",
+    "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",
+);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_provider_error_event_keeps_the_partial_reply_and_marks_it_error() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario
+        .mock_stream(ProviderType::Anthropic, ANTHROPIC_ERROR_AFTER_DELTA)
+        .await;
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario.wait_idle().await;
+
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].status, MessageStatus::Error);
+    assert!(messages[1].content.starts_with("partial\n\n"));
+    assert!(messages[1].content.contains("overloaded_error"));
+    let screen = scenario.screen();
+    assert!(screen.contains("partial"), "screen:\n{screen}");
+    assert!(screen.contains("Overloaded"), "screen:\n{screen}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ctrl_q_while_streaming_asks_and_confirms_to_stop_and_quit() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.mock_slow_stream(ProviderType::Anthropic, ANTHROPIC_TEXT);
+    let chat_id = scenario.chat_id(0);
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario
+        .wait_until(|app| {
+            app.live_reply(chat_id)
+                .is_some_and(|generation| generation.text == "Hello")
+        })
+        .await;
+
+    scenario.keys("ctrl+q");
+    let dialog = scenario.screen();
+    assert!(
+        dialog.contains("1 reply is still streaming. Stop it and quit?"),
+        "screen:\n{dialog}"
+    );
+    assert!(!scenario.app().should_quit);
+    insta::assert_snapshot!("ctrl_q_while_streaming", dialog);
+
+    scenario.keys("y");
+    scenario.wait_idle().await;
+
+    assert!(scenario.app().should_quit);
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].content, "Hello");
+    assert_eq!(messages[1].status, MessageStatus::Stopped);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_the_quit_dialog_keeps_streaming() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.mock_slow_stream(ProviderType::Anthropic, ANTHROPIC_TEXT);
+    let chat_id = scenario.chat_id(0);
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario
+        .wait_until(|app| {
+            app.live_reply(chat_id)
+                .is_some_and(|generation| generation.text == "Hello")
+        })
+        .await;
+
+    scenario.keys("ctrl+q");
+    scenario.keys("esc");
+    assert!(!scenario.app().should_quit);
+    assert!(scenario.app().is_streaming(chat_id));
+    assert!(scenario.app().screen().is_none());
+
+    scenario.wait_idle().await;
+    let messages = conversation_messages(&scenario);
+    assert_eq!(messages[1].status, MessageStatus::Ok);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_a_streaming_chat_cancels_its_generation() {
+    let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
+    scenario.mock_slow_stream(ProviderType::Anthropic, ANTHROPIC_TEXT);
+    let chat_id = scenario.chat_id(0);
+
+    scenario.keys("enter tab");
+    scenario.type_text("hi");
+    scenario.keys("enter");
+    scenario
+        .wait_until(|app| {
+            app.live_reply(chat_id)
+                .is_some_and(|generation| generation.text == "Hello")
+        })
+        .await;
+
+    scenario.keys("tab d");
+    assert!(
+        scenario.screen().contains("Delete chat"),
+        "screen:\n{}",
+        scenario.screen()
+    );
+    scenario.keys("enter");
+
+    assert!(!scenario.app().is_streaming(chat_id));
+    assert!(scenario.app().live_reply(chat_id).is_none());
+    assert!(scenario.app().chats().is_empty());
+    assert_eq!(scenario.app().status(), Some("Chat deleted"));
+}

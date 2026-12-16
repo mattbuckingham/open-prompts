@@ -1078,7 +1078,7 @@ second rebases). T40 touches `cli/`, `Cargo.toml`
 and `tests/tmux.rs`; it runs alongside T39 but **after T38**, because both change what `ask`
 does when a stream fails.
 
-### [ ] T38. Stream errors and interrupted replies (F3, F3.8–F3.10)
+### [x] T38. Stream errors and interrupted replies (F3, F3.8–F3.10)
 - **An error event inside a 200 stream is saved as a successful empty reply**
   (`generation/mod.rs` `Generations::apply` ignores `StreamEvent::ProviderError`;
   `engine/send.rs` `read_chunks` keeps `SendResult::Completed`). Anthropic's
@@ -1200,3 +1200,4 @@ does when a stream fails.
 - T34a — 2026-12-15 — PR #60 — Cut restating comments and trimmed module docs outside the TUI (comment lines 1336 → 559); no code or snapshot changes.
 - T36 — 2026-12-15 — PR #61 — Single keymap binding table and labels, footer hints from the table and `KEYS` consts, Ctrl+N empty states and shared status, complete F1 help with key-clash/mouse notes and Esc close, and missing T32 `+ New` labels with clicks.
 - T34b — 2026-12-15 — PR #62 — Cut restating comments and trimmed module docs in the TUI, CLI, wire, message storage and sample config (comment lines 1983 → 886); no code or snapshot changes.
+- T38 — 2026-12-16 — PR #65 — In-stream provider errors and cut streams save partial text plus the error (F3.8); network errors include their source chain; Ctrl+Q while streaming confirms and drains stopped replies before exit (F3.9); deleting a streaming chat cancels it (F3.10); `ask` exits 1 on error events on a new line.

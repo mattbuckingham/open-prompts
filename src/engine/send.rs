@@ -33,7 +33,8 @@ pub struct SendOutcome {
     pub status_code: Option<u16>,
     /// Raw response headers as `name: value` lines.
     pub response_headers: Option<String>,
-    /// Raw SSE text, or the provider's error body.
+    /// Raw SSE text or the provider's error body; a failed transfer ends with
+    /// the error text so the exchange log shows why it stopped.
     pub response_raw: String,
     pub result: SendResult,
 }
@@ -75,7 +76,9 @@ pub async fn send(
 ) -> SendOutcome {
     let headers = match header_map(&wire.headers) {
         Ok(headers) => headers,
-        Err(message) => return failed(accumulator, None, None, String::new(), message),
+        Err(message) => {
+            return failed(accumulator, None, None, message.clone(), message);
+        }
     };
 
     let request = client.post(&wire.url).headers(headers).body(body).send();
@@ -83,7 +86,8 @@ pub async fn send(
         result = request => match result {
             Ok(response) => response,
             Err(error) => {
-                return failed(accumulator, None, None, String::new(), error.to_string());
+                let message = error_message(&error);
+                return failed(accumulator, None, None, message.clone(), message);
             }
         },
         _ = cancel.cancelled() => {
@@ -135,7 +139,7 @@ async fn read_error_body(
     let body = tokio::select! {
         result = response.text() => match result {
             Ok(body) => body,
-            Err(error) => error.to_string(),
+            Err(error) => error_message(&error),
         },
         _ = cancel.cancelled() => {
             return stopped(accumulator, Some(status_code), response_headers, String::new());
@@ -182,15 +186,25 @@ where
         let bytes = match chunk {
             Ok(bytes) => bytes,
             Err(error) => {
-                result = SendResult::Error {
-                    message: error.to_string(),
-                };
+                let message = error_message(&error);
+                // Keep the raw bytes received so far and add why the transfer
+                // stopped, so the exchange log explains the failure too.
+                if !raw.is_empty() {
+                    raw.extend_from_slice(b"\n\n");
+                }
+                raw.extend_from_slice(message.as_bytes());
+                result = SendResult::Error { message };
                 break;
             }
         };
         raw.extend_from_slice(&bytes);
         match parser.feed(&bytes) {
-            Ok(frames) => forward_frames(frames, &mut accumulator, events, chat_id),
+            Ok(frames) => {
+                if let Some(message) = forward_frames(frames, &mut accumulator, events, chat_id) {
+                    result = SendResult::Error { message };
+                    break;
+                }
+            }
             Err(error) => {
                 result = SendResult::Error {
                     message: format!("SSE parse error: {error}"),
@@ -201,7 +215,11 @@ where
     }
 
     // A stopped or failed stream may still hold one complete final frame.
-    forward_frames(parser.finish(), &mut accumulator, events, chat_id);
+    if let Some(message) = forward_frames(parser.finish(), &mut accumulator, events, chat_id)
+        && result == SendResult::Completed
+    {
+        result = SendResult::Error { message };
+    }
     SendOutcome {
         finished: accumulator.finish(),
         status_code: Some(status_code),
@@ -211,22 +229,45 @@ where
     }
 }
 
+/// Returns the provider's error JSON verbatim when a frame reports an in-stream
+/// error, so the send can end as an error instead of an empty successful reply.
 fn forward_frames(
     frames: Vec<SseEvent>,
     accumulator: &mut Accumulator,
     events: &mpsc::UnboundedSender<AppEvent>,
     chat_id: ChatId,
-) {
+) -> Option<String> {
     for frame in frames {
         if frame.is_done() {
             continue;
         }
         for event in accumulator.on_sse(&frame) {
+            let provider_error = match &event {
+                StreamEvent::ProviderError(value) => Some(value.to_string()),
+                _ => None,
+            };
             // A closed receiver means the UI is gone; the raw log still records
             // what arrived.
             let _ = events.send(AppEvent::Stream { chat_id, event });
+            if let Some(message) = provider_error {
+                return Some(message);
+            }
         }
     }
+    None
+}
+
+/// The chain gives the cause the outer reqwest message hides: connection
+/// refused, a DNS or TLS failure, or a body cut off mid-stream.
+fn error_message(error: &reqwest::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    message
 }
 
 fn format_response_headers(response: &reqwest::Response) -> Option<String> {

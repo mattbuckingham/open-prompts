@@ -52,6 +52,8 @@ pub(crate) enum ConfirmKind {
         /// Whether the chat's params become the new provider's defaults.
         replace_params: bool,
     },
+    /// Cancel every streaming reply and quit once their partial text is saved.
+    QuitStreaming,
 }
 
 /// The two history rewrites that need a confirmation.
