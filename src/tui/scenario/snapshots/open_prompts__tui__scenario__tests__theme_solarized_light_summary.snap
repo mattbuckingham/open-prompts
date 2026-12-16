@@ -2,14 +2,14 @@
 source: src/tui/scenario/tests.rs
 expression: summary
 ---
-4288  fg=Rgb(88, 110, 117) bg=Rgb(253, 246, 227)
- 296  fg=Rgb(38, 139, 210) bg=Rgb(253, 246, 227)
+4237  fg=Rgb(88, 110, 117) bg=Rgb(253, 246, 227)
+ 343  fg=Rgb(38, 139, 210) bg=Rgb(253, 246, 227)
  114  fg=Rgb(101, 123, 131) bg=Rgb(253, 246, 227)
   54  fg=DarkGray bg=Rgb(253, 246, 227)
   27  fg=Rgb(130, 150, 0) bg=Rgb(253, 246, 227)
+   8  fg=Rgb(203, 75, 22) bg=Rgb(253, 246, 227)
    6  fg=Rgb(177, 134, 0) bg=Rgb(253, 246, 227)
    5  fg=Rgb(220, 50, 47) bg=Rgb(253, 246, 227)
    4  fg=Rgb(181, 137, 0) bg=Rgb(253, 246, 227)
-   4  fg=Rgb(203, 75, 22) bg=Rgb(253, 246, 227)
    1  fg=Rgb(108, 113, 196) bg=Rgb(253, 246, 227)
    1  fg=Rgb(133, 153, 0) bg=Rgb(253, 246, 227)

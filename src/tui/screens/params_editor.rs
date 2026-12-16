@@ -7,15 +7,18 @@ use std::collections::BTreeMap;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::widgets::{Block, Paragraph};
-use ratatui_textarea::{Input, TextArea};
+use ratatui_textarea::{CursorMove, Input, TextArea};
 use serde_json::{Map, Value};
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use crate::storage::Chat;
 use crate::wire::is_secret_header;
 
 use super::super::theme::{self, Theme};
+use super::textarea_click::textarea_cell;
 use super::{WHEEL_LINES, keys_hint, wrapped_text};
 
 /// The keys the params editor handles itself.
@@ -98,17 +101,42 @@ impl ParamsEditor {
         }
     }
 
-    /// Scroll the document with the wheel; the editor takes no clicks.
+    /// Scroll the document with the wheel and place the cursor on a click.
+    /// A click outside the pop-up changes nothing.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) {
         let popup = centred_popup(area, 110, area.height);
-        if !popup.contains(Position::new(mouse.column, mouse.row)) {
+        let point = Position::new(mouse.column, mouse.row);
+        if !popup.contains(point) {
             return;
         }
         match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let inner = self.body_inner(area);
+                if inner.contains(point) {
+                    let (row, column) = textarea_cell(&self.textarea, inner, point);
+                    self.textarea.move_cursor(CursorMove::Jump(row, column));
+                }
+            }
             MouseEventKind::ScrollUp => self.textarea.scroll((-WHEEL_LINES, 0)),
             MouseEventKind::ScrollDown => self.textarea.scroll((WHEEL_LINES, 0)),
             _ => {}
         }
+    }
+
+    fn body_inner(&self, area: Rect) -> Rect {
+        let popup = centred_popup(area, 110, area.height);
+        let inner = Block::bordered().inner(popup);
+        let hint = wrapped_text(
+            format!("{} · preview: {}", keys_hint(KEYS), self.preview_label()),
+            inner.width,
+        );
+        let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
+        let rows = Layout::vertical([
+            Constraint::Min(3),
+            Constraint::Length(hint_rows.saturating_add(1)),
+        ])
+        .split(inner);
+        rows[0]
     }
 
     pub(crate) fn draw(&self, frame: &mut Frame, area: Rect, theme: Theme) {

@@ -359,6 +359,44 @@ async fn f4_shows_the_edited_prompt_without_another_key_press() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn clicking_a_message_changes_the_footer_without_another_key() {
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the message click smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+    let chat_id = seed_chats(&env.database(), &["Smoke chat"]);
+    seed_messages(
+        &env.database(),
+        chat_id,
+        &["first message", "second message"],
+    );
+
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    session.send(&["Enter"]);
+    let screen = session.wait_for("second message");
+    let (column, row) = find_cell(&screen, "second message");
+    session.send_mouse(0, column, row, true);
+    session.send_mouse(0, column, row, false);
+
+    // No key is sent after the click; one frame is enough to show the selection.
+    std::thread::sleep(Duration::from_millis(250));
+    let screen = session.capture();
+    assert!(
+        screen.contains("e edit") && screen.contains("r regen"),
+        "the selected-message footer is missing:\n{screen}"
+    );
+    assert!(
+        screen.contains("▌ second message"),
+        "the clicked message should be marked:\n{screen}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
 async fn a_send_streams_into_the_conversation() {
     if !tmux_available() {
         eprintln!("tmux is not installed; skipping the send smoke test");

@@ -5,7 +5,7 @@ expression: screen
 " Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
 "┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
 "│> search…               ││▌ You                                                                                       │"
-"│   Test chat            ││top message                                                                                 │"
+"│   Test chat            ││▌ top message                                                                               │"
 "│   claude-opus-5-5      ││                                                                                            │"
 "│                        ││Assistant · anthropic:claude-opus-5-5                                                       │"
 "│                        ││• middle 000                                                                                │"

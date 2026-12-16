@@ -5,7 +5,7 @@ expression: confirm
 " Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
 "┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
 "│> search…               ││▌ You                                                                                       │"
-"│   Test chat            ││original message                                                                            │"
+"│   Test chat            ││▌ original message                                                                          │"
 "│   claude-opus-5-5      ││                                                                                            │"
 "│                        ││Assistant · anthropic:claude-opus-5-5                                                       │"
 "│                        ││Hello, world                                                                                │"

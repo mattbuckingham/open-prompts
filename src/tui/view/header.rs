@@ -4,36 +4,14 @@ use std::time::SystemTime;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::super::app::{App, PromptState};
 
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
-    let text = match app.conversation() {
-        Some(conversation) => {
-            let chat = &conversation.chat;
-            let prompt = match &conversation.prompt {
-                PromptState::None => "prompt: none".to_string(),
-                PromptState::Missing(path) => {
-                    format!("prompt: {} (missing)", path.display())
-                }
-                PromptState::Present(info) => format!(
-                    "prompt: {} ({} B, {})",
-                    info.path.display(),
-                    info.bytes,
-                    changed_label(info.modified)
-                ),
-            };
-            format!(
-                " {} · {}:{} · {prompt}",
-                chat.title, chat.provider, chat.model
-            )
-        }
-        None => format!(" open-prompts · {} chats", app.chats().len()),
-    };
     if app.sidebar_visible() {
-        frame.render_widget(Paragraph::new(text), area);
+        draw_chat_header(frame, area, app);
         return;
     }
     let label = " + New ";
@@ -49,12 +27,53 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
         width: label_width,
         ..area
     };
-    frame.render_widget(Paragraph::new(text), text_area);
+    draw_chat_header(frame, text_area, app);
     frame.render_widget(
         Paragraph::new(Span::styled(label, app.theme().accent())),
         label_area,
     );
     app.record_new_chat_rect(label_area);
+}
+
+fn draw_chat_header(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = app.theme();
+    let Some(conversation) = app.conversation() else {
+        let text = format!(" open-prompts · {} chats", app.chats().len());
+        frame.render_widget(Paragraph::new(text).style(theme.base()), area);
+        return;
+    };
+    let chat = &conversation.chat;
+    let prompt = match &conversation.prompt {
+        PromptState::None => "prompt: none".to_string(),
+        PromptState::Missing(path) => format!("prompt: {} (missing)", path.display()),
+        PromptState::Present(info) => format!(
+            "prompt: {} ({} B, {})",
+            info.path.display(),
+            info.bytes,
+            changed_label(info.modified)
+        ),
+    };
+    let prefix = format!(" {} · ", chat.title);
+    let target = format!("{}:{}", chat.provider, chat.model);
+    let suffix = format!(" · {prompt}");
+    let prefix_width = u16::try_from(Span::raw(prefix.as_str()).width()).unwrap_or(u16::MAX);
+    let target_width = u16::try_from(Span::raw(target.as_str()).width()).unwrap_or(u16::MAX);
+    let start = area.x.saturating_add(prefix_width);
+    let width = target_width.min(area.right().saturating_sub(start));
+    if width > 0 && area.height > 0 {
+        app.set_target_rect(Rect {
+            x: start,
+            y: area.y,
+            width,
+            height: 1,
+        });
+    }
+    let line = Line::from(vec![
+        Span::raw(prefix),
+        Span::styled(target, theme.accent()),
+        Span::raw(suffix),
+    ]);
+    frame.render_widget(Paragraph::new(line).style(theme.base()), area);
 }
 
 fn changed_label(modified: Option<SystemTime>) -> String {

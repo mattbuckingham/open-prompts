@@ -117,8 +117,8 @@ pub(crate) struct ExchangeLog {
     /// Oldest first, as stored.
     exchanges: Vec<ExchangeSummary>,
     selected: usize,
-    /// First exchange the list window shows, so the selection stays visible.
-    list_top: usize,
+    /// First exchange row shown; the wheel moves it without the highlight.
+    scroll_top: Cell<usize>,
     /// How many exchange rows fit below the header, reported by the latest draw.
     visible_rows: Cell<u16>,
     /// The first exchange row and the body rows as the latest draw placed them.
@@ -133,7 +133,7 @@ impl ExchangeLog {
             title: title.to_string(),
             exchanges,
             selected: 0,
-            list_top: 0,
+            scroll_top: Cell::new(0),
             visible_rows: Cell::new(0),
             drawn_top: Cell::new(0),
             list_area: Cell::new(Rect::default()),
@@ -188,14 +188,31 @@ impl ExchangeLog {
         }
     }
 
-    fn keep_selection_visible(&mut self) {
+    fn keep_selection_visible(&self) {
         let visible = usize::from(self.visible_rows.get()).max(1);
-        if self.selected < self.list_top {
-            self.list_top = self.selected;
+        let mut top = self.scroll_top.get();
+        if self.selected < top {
+            top = self.selected;
         }
-        if self.selected >= self.list_top.saturating_add(visible) {
-            self.list_top = self.selected + 1 - visible;
+        if self.selected >= top.saturating_add(visible) {
+            top = self.selected + 1 - visible;
         }
+        let max_top = self.exchanges.len().saturating_sub(visible);
+        self.scroll_top.set(top.min(max_top));
+    }
+
+    fn scroll_rows(&self, delta: isize) {
+        let visible = usize::from(self.visible_rows.get()).max(1);
+        let max_top = self.exchanges.len().saturating_sub(visible);
+        let current = self.scroll_top.get();
+        let next = if delta < 0 {
+            current.saturating_sub(delta.unsigned_abs())
+        } else {
+            current
+                .saturating_add(usize::try_from(delta).unwrap_or(0))
+                .min(max_top)
+        };
+        self.scroll_top.set(next);
     }
 
     fn handle_detail_key(&mut self, key: KeyEvent) {
@@ -233,18 +250,10 @@ impl ExchangeLog {
         }
     }
 
-    fn visible_top(&self, visible: usize) -> usize {
-        let max_top = self.exchanges.len().saturating_sub(visible);
-        let mut top = self.list_top.min(max_top).min(self.selected);
-        if self.selected >= top.saturating_add(visible) {
-            top = (self.selected + 1 - visible).min(max_top);
-        }
-        top
-    }
-
-    /// In the list the wheel moves the selection and a click selects a row; a
-    /// click on the selected row opens it, as Enter does. In a detail the wheel
-    /// scrolls whichever pane is under the pointer.
+    /// In the list the wheel scrolls the rows and a click selects a row; a click
+    /// on the selected row opens it, as Enter does. In a detail a click makes a
+    /// pane active and the wheel scrolls whichever pane is under the pointer.
+    /// A left click outside the pop-up does what Esc does there.
     pub(crate) fn handle_mouse(
         &mut self,
         mouse: MouseEvent,
@@ -253,7 +262,14 @@ impl ExchangeLog {
         let popup = centred_popup(area, 100, area.height);
         let point = Position::new(mouse.column, mouse.row);
         if !popup.contains(point) {
-            return None;
+            if mouse.kind != MouseEventKind::Down(MouseButton::Left) {
+                return None;
+            }
+            if self.detail.is_some() {
+                self.detail = None;
+                return None;
+            }
+            return Some(ExchangeLogEvent::Cancel);
         }
         if let Some(detail) = self.detail.as_mut() {
             let pane = if detail.request_area.get().contains(point) {
@@ -264,6 +280,7 @@ impl ExchangeLog {
                 return None;
             };
             match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => detail.pane = pane,
                 MouseEventKind::ScrollUp => detail.scroll_pane(pane, -i32::from(WHEEL_LINES)),
                 MouseEventKind::ScrollDown => detail.scroll_pane(pane, i32::from(WHEEL_LINES)),
                 _ => {}
@@ -271,17 +288,8 @@ impl ExchangeLog {
             return None;
         }
         match mouse.kind {
-            MouseEventKind::ScrollUp => {
-                self.selected = self.selected.saturating_sub(WHEEL_ROWS);
-                self.keep_selection_visible();
-            }
-            MouseEventKind::ScrollDown => {
-                self.selected = self
-                    .selected
-                    .saturating_add(WHEEL_ROWS)
-                    .min(self.last_index());
-                self.keep_selection_visible();
-            }
+            MouseEventKind::ScrollUp => self.scroll_rows(-(WHEEL_ROWS as isize)),
+            MouseEventKind::ScrollDown => self.scroll_rows(WHEEL_ROWS as isize),
             MouseEventKind::Down(MouseButton::Left) => {
                 let index = self.row_at(point)?;
                 if index == self.selected {
@@ -335,7 +343,9 @@ impl ExchangeLog {
         let visible = usize::from(sections[0].height.saturating_sub(1)).max(1);
         self.visible_rows
             .set(u16::try_from(visible).unwrap_or(u16::MAX));
-        let top = self.visible_top(visible);
+        let max_top = self.exchanges.len().saturating_sub(visible);
+        let top = self.scroll_top.get().min(max_top);
+        self.scroll_top.set(top);
         self.drawn_top.set(top);
         self.list_area.set(Rect {
             y: sections[0].y.saturating_add(1),
@@ -348,6 +358,7 @@ impl ExchangeLog {
             .iter()
             .enumerate()
             .skip(top)
+            .take(visible)
             .map(|(index, exchange)| summary_row(exchange, index == selected))
             .collect::<Vec<_>>();
         let widths = [

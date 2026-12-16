@@ -1251,7 +1251,7 @@ write-up in the project files, `open-prompts-bugs/mouse-test-2026-12-16.md`) fou
 handlers mostly right but three bugs and some gaps. As in T28–T31, each change comes with a
 scenario test that fails before the change.
 
-### [ ] T43. Mouse: clicks redraw at once, the wheel scrolls lists, clickable footer keys, pop-ups close on an outside click (F10, F10.4–F10.6, F10.16–F10.19)
+### [x] T43. Mouse: clicks redraw at once, the wheel scrolls lists, clickable footer keys, pop-ups close on an outside click (F10, F10.4–F10.6, F10.16–F10.19)
 - **Clicks that only select or focus must redraw** (`tui/app/mouse.rs`). Today
   `click_conversation`, `click_chips` and the focus-only path of `click_sidebar` (a click on the
   border or an empty row) change state but never set `needs_redraw`, so the screen keeps the
@@ -1399,3 +1399,4 @@ scenario test that fails before the change.
 - T38 — 2026-12-16 — PR #65 — In-stream provider errors and cut streams save partial text plus the error (F3.8); network errors include their source chain; Ctrl+Q while streaming confirms and drains stopped replies before exit (F3.9); deleting a streaming chat cancels it (F3.10); `ask` exits 1 on error events on a new line.
 - T39 — 2026-12-16 — PR #66 — Help paging by scroll body height, wrapped KEY CLASHES and aligned headings/rows, palette key-column gap, wrapped pop-up hints with reserved height, singular confirm counts and one-indent confirm bodies.
 - T40 — 2026-12-17 — PR #70 — `models` exits 1 when a provider fails and prints one heading with the error under it; `toml` keeps `default_params` key order; two tmux smoke tests wait for first-frame content.
+- T43 — 2026-12-17 — PR #71 — Mouse clicks redraw and clear status at once, scenario harness draws only when dirty, wheel scrolls lists without moving selection, selected messages mark every line, textarea clicks place the cursor, outside clicks close list pop-ups, header target and footer keys are clickable, help Mouse note updated.
