@@ -472,3 +472,41 @@ async fn models_lists_live_ids() {
     assert!(stdout.contains("claude-haiku-5-5"));
     assert!(!stdout.contains(SECRET), "the key leaked: {stdout}");
 }
+
+#[tokio::test]
+async fn ask_exits_nonzero_on_a_provider_error_event_on_a_new_line() {
+    let body = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n",
+        "event: error\n",
+        "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/event-stream"))
+        .mount(&server)
+        .await;
+    let env = TestEnv::new();
+    env.point_at(&server);
+
+    let output = env
+        .command()
+        .args(["ask", "-m", "anthropic:claude-opus-5-5", "hi"])
+        .output()
+        .unwrap_or_else(|error| panic!("failed to run open-prompts: {error}"));
+
+    assert!(
+        !output.status.success(),
+        "a provider error event must exit nonzero"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stdout, "partial\n");
+    assert!(
+        stderr.contains("overloaded_error"),
+        "unexpected stderr: {stderr}"
+    );
+}

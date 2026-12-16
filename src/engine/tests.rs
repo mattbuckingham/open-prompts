@@ -19,7 +19,7 @@ use super::{
 use crate::config::Config;
 use crate::providers::StreamEvent;
 use crate::storage::{Chat, ChatId, MessageStatus, NewMessage, Store};
-use crate::test_support::{accumulator_for, chat_for, config_for, test_config};
+use crate::test_support::{accumulator_for, chat_for, config_for, cut_stream_url, test_config};
 
 fn append_assistant(
     store: &mut Store,
@@ -647,5 +647,131 @@ async fn cancellation_keeps_the_partial_reply() -> Result<(), Box<dyn Error>> {
         } => assert_eq!(text, "partial"),
         other => panic!("unexpected event: {other:?}"),
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_error_event_in_a_stream_ends_as_an_error_with_the_partial_text()
+-> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    let body = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n",
+        "event: error\n",
+        "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/event-stream"))
+        .mount(&server)
+        .await;
+    let config = config_for(&server, "anthropic");
+    let mut store = Store::open_in_memory()?;
+    let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+
+    let outcome = send_chat(&config, &store, &chat).await?;
+
+    assert_eq!(outcome.finished.text, "partial");
+    match outcome.result {
+        SendResult::Error { message } => assert_eq!(
+            message,
+            r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#
+        ),
+        other => panic!("unexpected result: {other:?}"),
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_openai_error_chunk_ends_as_an_error_with_the_partial_text() -> Result<(), Box<dyn Error>>
+{
+    let server = MockServer::start().await;
+    let body = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n",
+        "data: {\"error\":{\"message\":\"bad things\",\"type\":\"server_error\"}}\n\n",
+    );
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/event-stream"))
+        .mount(&server)
+        .await;
+    let config = config_for(&server, "openai");
+    let mut store = Store::open_in_memory()?;
+    let chat = chat_for(&mut store, "openai", "gpt-6.2-sol");
+
+    let outcome = send_chat(&config, &store, &chat).await?;
+
+    assert_eq!(outcome.finished.text, "partial");
+    match outcome.result {
+        SendResult::Error { message } => {
+            assert_eq!(message, r#"{"message":"bad things","type":"server_error"}"#)
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refused_connection_reports_the_refusal() -> Result<(), Box<dyn Error>> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?;
+    drop(listener);
+    let mut config = test_config("anthropic");
+    let provider = config
+        .providers
+        .get_mut("anthropic")
+        .ok_or("missing anthropic")?;
+    provider.base_url = format!("http://{address}");
+    let mut store = Store::open_in_memory()?;
+    let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+
+    let outcome = send_chat(&config, &store, &chat).await?;
+
+    match &outcome.result {
+        SendResult::Error { message } => {
+            assert!(
+                message.to_lowercase().contains("refused"),
+                "unexpected message: {message}"
+            );
+            assert_eq!(&outcome.response_raw, message);
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cut_stream_keeps_the_partial_text() -> Result<(), Box<dyn Error>> {
+    let body = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n",
+    );
+    let mut config = test_config("anthropic");
+    let provider = config
+        .providers
+        .get_mut("anthropic")
+        .ok_or("missing anthropic")?;
+    provider.base_url = cut_stream_url(body);
+    let mut store = Store::open_in_memory()?;
+    let chat = chat_for(&mut store, "anthropic", "claude-opus-5-5");
+
+    let outcome = send_chat(&config, &store, &chat).await?;
+
+    assert_eq!(outcome.finished.text, "partial");
+    assert!(
+        matches!(outcome.result, SendResult::Error { .. }),
+        "unexpected result: {:?}",
+        outcome.result
+    );
+    assert!(outcome.response_raw.contains("partial"));
+    assert!(
+        outcome.response_raw.len() > body.len(),
+        "the error text should be appended to the raw stream: {}",
+        outcome.response_raw
+    );
     Ok(())
 }

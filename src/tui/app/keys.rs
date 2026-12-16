@@ -8,6 +8,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::effects::Effect;
 use super::super::keymap;
+use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::palette::Palette;
 use super::{App, Focus, Screen};
 
@@ -42,6 +43,10 @@ pub(crate) const CHIP_KEYS: &[(&str, &str)] = &[
 
 impl App {
     pub(super) fn handle_key(&mut self, key: KeyEvent) -> Vec<Effect> {
+        // While quitting drains streaming replies, keys are ignored.
+        if self.should_quit {
+            return Vec::new();
+        }
         // A status describes the moment it was set in; the next key press brings
         // the key hints back. A status the same press sets stays.
         if self.status.is_some() {
@@ -53,7 +58,22 @@ impl App {
             && matches!(key.code, KeyCode::Char('q' | 'Q'))
         {
             self.needs_redraw = true;
-            return vec![Effect::Quit];
+            let streaming = self.generations.active_count();
+            if streaming == 0 {
+                return vec![Effect::Quit];
+            }
+            let message = if streaming == 1 {
+                "1 reply is still streaming. Stop it and quit?".to_string()
+            } else {
+                format!("{streaming} replies are still streaming. Stop them and quit?")
+            };
+            self.screen = Some(Screen::Confirm(Confirm::with_verb(
+                "Quit",
+                message,
+                "quit",
+                ConfirmKind::QuitStreaming,
+            )));
+            return Vec::new();
         }
         if key.code == KeyCode::F(1) {
             return self.toggle_help();

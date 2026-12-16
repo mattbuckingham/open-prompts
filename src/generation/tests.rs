@@ -15,7 +15,7 @@ use crate::config::Config;
 use crate::engine::{AppEvent, SendOutcome, SendResult, assemble_request, new_client};
 use crate::providers::{Finished, StreamEvent, Usage};
 use crate::storage::{Chat, ChatId, ExchangeId, MessageStatus, NewExchange, Outcome, Role, Store};
-use crate::test_support::{accumulator_for, chat_for, config_for};
+use crate::test_support::{accumulator_for, chat_for, config_for, cut_stream_url, test_config};
 
 fn task_for(
     config: &Config,
@@ -363,4 +363,134 @@ async fn cancelling_and_removing_a_generation_keeps_its_buffers() {
     };
     assert_eq!(removed.text, "partial");
     assert!(!generations.is_streaming(7));
+}
+
+#[tokio::test]
+async fn an_error_event_saves_the_partial_text_and_the_provider_error() -> Result<(), Box<dyn Error>>
+{
+    let body = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n",
+        "event: error\n",
+        "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/event-stream"))
+        .mount(&server)
+        .await;
+    let config = config_for(&server, "anthropic");
+    let mut store = Store::open_in_memory()?;
+    let chat = anthropic_chat(&mut store);
+    let (events, mut receiver) = mpsc::unbounded_channel();
+    let mut generations = Generations::new();
+    let task = task_for(&config, &mut store, &chat, &events)?;
+    let exchange_id = task.exchange_id;
+    start(task, &mut generations)?;
+
+    let (_, _, outcome) = next_finished(&mut receiver).await?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[])?;
+
+    let message = store
+        .message(message_id)?
+        .ok_or("the error reply was not saved")?;
+    assert_eq!(message.status, MessageStatus::Error);
+    assert!(
+        message.content.starts_with("partial\n\n"),
+        "content: {}",
+        message.content
+    );
+    assert!(
+        message.content.contains("overloaded_error"),
+        "content: {}",
+        message.content
+    );
+    assert!(message.native.is_none());
+    let exchange = store
+        .exchange(exchange_id)?
+        .ok_or("the exchange is missing")?;
+    assert_eq!(exchange.outcome, Some(Outcome::Error));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_openai_error_chunk_saves_the_partial_text_and_the_error() -> Result<(), Box<dyn Error>>
+{
+    let body = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n",
+        "data: {\"error\":{\"message\":\"bad things\"}}\n\n",
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/event-stream"))
+        .mount(&server)
+        .await;
+    let config = config_for(&server, "openai");
+    let mut store = Store::open_in_memory()?;
+    let chat = chat_for(&mut store, "openai", "gpt-6.2-sol");
+    let (events, mut receiver) = mpsc::unbounded_channel();
+    let mut generations = Generations::new();
+    let task = task_for(&config, &mut store, &chat, &events)?;
+    let exchange_id = task.exchange_id;
+    start(task, &mut generations)?;
+
+    let (_, _, outcome) = next_finished(&mut receiver).await?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[])?;
+
+    let message = store
+        .message(message_id)?
+        .ok_or("the error reply was not saved")?;
+    assert_eq!(message.status, MessageStatus::Error);
+    assert!(message.content.starts_with("partial\n\n"));
+    assert!(message.content.contains("bad things"));
+    let exchange = store
+        .exchange(exchange_id)?
+        .ok_or("the exchange is missing")?;
+    assert_eq!(exchange.outcome, Some(Outcome::Error));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cut_stream_saves_the_partial_text_and_the_error() -> Result<(), Box<dyn Error>> {
+    let body = concat!(
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}\n\n",
+    );
+    let mut config = test_config("anthropic");
+    let provider = config
+        .providers
+        .get_mut("anthropic")
+        .ok_or("missing anthropic")?;
+    provider.base_url = cut_stream_url(body);
+    let mut store = Store::open_in_memory()?;
+    let chat = anthropic_chat(&mut store);
+    let (events, mut receiver) = mpsc::unbounded_channel();
+    let mut generations = Generations::new();
+    let task = task_for(&config, &mut store, &chat, &events)?;
+    let exchange_id = task.exchange_id;
+    start(task, &mut generations)?;
+
+    let (_, _, outcome) = next_finished(&mut receiver).await?;
+    let message_id = generations.finish(&mut store, &chat, exchange_id, outcome, &[])?;
+
+    let message = store
+        .message(message_id)?
+        .ok_or("the error reply was not saved")?;
+    assert_eq!(message.status, MessageStatus::Error);
+    assert!(
+        message.content.starts_with("partial\n\n"),
+        "content: {}",
+        message.content
+    );
+    let exchange = store
+        .exchange(exchange_id)?
+        .ok_or("the exchange is missing")?;
+    assert_eq!(exchange.outcome, Some(Outcome::Error));
+    Ok(())
 }

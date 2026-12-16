@@ -326,7 +326,13 @@ impl App {
                 chat_id,
                 exchange_id,
                 outcome,
-            } => self.finish_generation(chat_id, exchange_id, outcome),
+            } => {
+                // A deleted chat's generation was removed before its cancellation
+                // could report back.
+                if self.generations.is_streaming(chat_id) {
+                    self.finish_generation(chat_id, exchange_id, outcome);
+                }
+            }
         }
     }
 

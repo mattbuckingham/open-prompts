@@ -294,10 +294,19 @@ impl App {
                 model,
                 replace_params,
             } => self.change_target_to(chat_id, &provider, &model, replace_params),
+            ConfirmKind::QuitStreaming => {
+                self.generations.cancel_all();
+                self.should_quit = true;
+                Vec::new()
+            }
         }
     }
 
     fn delete_chat(&mut self, chat_id: ChatId) {
+        if self.generations.is_streaming(chat_id) {
+            self.generations.cancel(chat_id);
+            self.generations.remove(chat_id);
+        }
         match self.store.delete_chat(chat_id) {
             Ok(_) => {
                 if self

@@ -1,6 +1,8 @@
 //! Helpers shared by unit tests: mock-server configuration and stored chats.
 //! Compiled only for tests; no production behaviour belongs here.
 
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::Path;
 
 use wiremock::MockServer;
@@ -49,6 +51,43 @@ pub(crate) fn chat_for(store: &mut Store, provider: &str, model: &str) -> Chat {
         Ok(None) => panic!("a just-created chat is missing"),
         Err(error) => panic!("failed to load the chat: {error}"),
     }
+}
+
+/// Serves one response whose `content-length` promises more than the body it
+/// sends, then closes, so the client sees a connection cut off mid-reply.
+pub(crate) fn cut_stream_url(body: &'static str) -> String {
+    let listener = match TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => listener,
+        Err(error) => panic!("failed to bind the cut stream server: {error}"),
+    };
+    let address = match listener.local_addr() {
+        Ok(address) => address,
+        Err(error) => panic!("failed to read the cut stream address: {error}"),
+    };
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let Ok(clone) = stream.try_clone() else {
+            return;
+        };
+        let mut reader = BufReader::new(clone);
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => return,
+                Ok(_) if line == "\r\n" => break,
+                Ok(_) => {}
+            }
+        }
+        let promised = body.len() + body.len();
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {promised}\r\n\r\n{body}"
+        );
+        let _ = stream.write_all(response.as_bytes());
+        let _ = stream.flush();
+    });
+    format!("http://{address}")
 }
 
 pub(crate) fn accumulator_for(config: &Config, provider: &str) -> Accumulator {

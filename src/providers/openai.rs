@@ -156,6 +156,9 @@ impl OpenAiAccumulator {
         let Ok(data) = serde_json::from_str::<Value>(&event.data) else {
             return Vec::new();
         };
+        if let Some(error) = data.get("error") {
+            return vec![StreamEvent::ProviderError(error.clone())];
+        }
 
         let mut events = Vec::new();
         if let Some(delta) = data.pointer("/choices/0/delta") {

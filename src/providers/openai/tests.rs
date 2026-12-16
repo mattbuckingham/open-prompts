@@ -473,3 +473,19 @@ fn the_app_owns_the_openai_body_keys() {
         &["model", "messages", "stream"]
     );
 }
+
+#[test]
+fn an_error_chunk_is_returned_as_a_provider_error() {
+    let error = json!({"message": "bad things", "type": "server_error"});
+    let mut accumulator = OpenAiAccumulator::default();
+    let frame = SseEvent {
+        event: None,
+        data: json!({"error": error}).to_string(),
+        id: None,
+    };
+
+    assert_eq!(
+        accumulator.on_sse(&frame),
+        vec![StreamEvent::ProviderError(error)]
+    );
+}

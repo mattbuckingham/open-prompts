@@ -1,0 +1,49 @@
+---
+source: src/tui/scenario/tests.rs
+assertion_line: 1403
+expression: dialog
+---
+" Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
+"┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││You                                                                                         │"
+"│ ~ Test chat            ││hi                                                                                          │"
+"│   claude-opus-5-5      ││                                                                                            │"
+"│                        ││Assistant · anthropic:claude-opus-5-5                                                       │"
+"│                        ││Hello                                                                                       │"
+"│                        ││streaming — Esc stops                                                                       │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ┌ Quit ──────────────────────────────────────────────────────────────┐                        │"
+"│                        │ 1 reply is still streaming. Stop it and quit?                      │                        │"
+"│                        │                                                                    │                        │"
+"│                        │ Enter/y quit · Esc/n cancel                                        │                        │"
+"│                        └────────────────────────────────────────────────────────────────────┘                        │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"│                        ││                                                                                            │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" Esc stop · Enter send · Shift+Enter newline · ↑ select message · Ctrl+N new · Ctrl+P palette · F1 all keys             "
+
+cursor: hidden
+focus: Prompt
+status: none
