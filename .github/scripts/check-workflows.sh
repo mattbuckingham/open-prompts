@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the AI review gate wiring. Run by .github/workflows/workflow-checks.yml.
+# Checks the AI review gate wiring. Run by .github/workflows/ci.yml.
 set -euo pipefail
 
 workflow=.github/workflows/ai-review.yml
@@ -19,8 +19,8 @@ if [ "$sha" != "$expected" ]; then
   echo "::error::AI review pin is $sha; expected $expected. Update this script deliberately when bumping ai-review."
   exit 1
 fi
-if ! grep -qE 'uses: actions/checkout@[0-9a-f]{40}([[:space:]]|$)' .github/workflows/workflow-checks.yml; then
-  echo "::error::workflow-checks.yml must pin actions/checkout to a full SHA."
+if ! grep -qE 'uses: actions/checkout@[0-9a-f]{40}([[:space:]]|$)' .github/workflows/ci.yml; then
+  echo "::error::ci.yml must pin actions/checkout to a full SHA."
   exit 1
 fi
 if ! grep -q "github.event.pull_request.head.repo.full_name == github.repository" "$workflow"; then
@@ -76,8 +76,26 @@ if awk '
   in_pr && /^[[:space:]]+branches:/ { found=1; exit }
   in_on && /^[^[:space:]]/ { exit }
   END { exit(found ? 0 : 1) }
-' .github/workflows/path-guard.yml; then
-  echo "::error::path-guard.yml must run on every PR (remove the branches filter)."
+' .github/workflows/ci.yml; then
+  echo "::error::ci.yml must run on every PR (remove the branches filter)."
+  exit 1
+fi
+# The path guard and these checks are steps in ci.yml. They must still be there,
+# run the guard script from the base branch, and not be skipped for drafts or
+# docs-only PRs (only the Rust steps may be).
+for needle in \
+  'git show "$BASE_SHA:.github/scripts/path-guard.sh"' \
+  'bash /tmp/path-guard.sh' \
+  'bash .github/scripts/check-workflows.sh' \
+  'bash .github/scripts/test-path-guard.sh' \
+  'uses: actions/labeler@'; do
+  if ! grep -qF "$needle" .github/workflows/ci.yml; then
+    echo "::error::ci.yml is missing the PR check step: $needle"
+    exit 1
+  fi
+done
+if grep -qE '^[[:space:]]+paths(-ignore)?:' <(sed -n '/^  pull_request:/,/^  [a-z_]*:$/p' .github/workflows/ci.yml | sed '$d'); then
+  echo "::error::ci.yml must not filter pull_request events by path; the PR checks run on every PR."
   exit 1
 fi
 

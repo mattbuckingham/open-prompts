@@ -4,13 +4,15 @@ One-off settings for the review process. Most can't be stored as files, so tick 
 
 ## How the review process works
 
+All checks except AI review run as steps of one job, **CI / Checks** (`.github/workflows/ci.yml`). GitHub bills each job in whole minutes, so separate seconds-long workflows each cost a full minute per push. Each step runs even if an earlier one failed.
+
 | Check | Runs on | What it does |
 |---|---|---|
-| **CI** (`Rust (fmt, clippy, test)`) | every PR and push to `main` | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --locked`. Skips until `Cargo.toml` exists. |
-| **AI Review** | PRs targeting `main` | [mattbuckingham/ai-review](https://github.com/mattbuckingham/ai-review), pinned by SHA, applies `.github/review/standards.md`. Drafts use DeepSeek, ready PRs use Claude. Fails on blockers. |
-| **Path guard** | every PR | Branch must start with `docs/` (Claude: docs and markdown), `agent/` (OpenCode: code only) or `human/` (you: anything). |
-| **Risk tier labels** | every PR | Labels the PR `risk: high`, `medium` or `low` from its paths (`.github/labeler.yml`). |
-| **Workflow checks** | every PR | Makes sure the AI review pin, fork guard, `fail-on-blocker` and path guard haven't been weakened. |
+| **Path guard** step | every PR | Branch must start with `docs/` (Claude: docs and markdown), `agent/` (OpenCode: code only) or `human/` (you: anything). |
+| **Workflow checks** step | every PR | Makes sure the AI review pin, fork guard, `fail-on-blocker` and the path guard steps haven't been weakened. |
+| **Risk tier labels** step | every PR | Labels the PR `risk: high`, `medium` or `low` from its paths (`.github/labeler.yml`). |
+| **Rust** steps | ready PRs that change more than docs, and pushes to `main` that change more than docs | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --locked`. Skipped on drafts (they run when the PR is marked ready) and until `Cargo.toml` exists. |
+| **AI Review** | PRs targeting `main` | [mattbuckingham/ai-review](https://github.com/mattbuckingham/ai-review), pinned by SHA, applies `.github/review/standards.md`. Drafts use DeepSeek, ready PRs use Claude. Fails on blockers. Its own job, because a reusable workflow can't be a step. |
 
 ## Secrets (Settings > Secrets and variables > Actions)
 
@@ -31,7 +33,7 @@ GitHub Free doesn't offer rulesets or branch protection for private repositories
 
 When available, use two rulesets so that bypassing review never bypasses the checks:
 
-- [ ] **`main: checks`** (no bypass list): require a PR; require the status checks **Rust (fmt, clippy, test)**, **AI Review**, **Path guard**, **Risk tier labels** and **Workflow checks** (they appear in the picker after running once); block force pushes and deletions.
+- [ ] **`main: checks`** (no bypass list): require a PR; require the status checks **Checks** and **AI Review** (they appear in the picker after running once); block force pushes and deletions.
 - [ ] **`main: reviews`** (bypass: repository admin): require 1 approval and review from code owners. The bypass lets you self-merge.
 
 ## Security

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests path-guard.sh: which branch roles may change which paths.
-# Run by .github/workflows/workflow-checks.yml and by hand.
+# Run by .github/workflows/ci.yml and by hand.
 #
 # The guard reads BASE_SHA, HEAD_SHA and HEAD_REF and diffs a git repo, so the
 # test builds a throwaway repo and runs the real script against it.
