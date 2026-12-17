@@ -74,6 +74,48 @@ fn arrows_scroll_through_a_tall_message_then_step_past_it() {
 }
 
 #[test]
+fn revealing_an_off_screen_selection_uses_the_edge_in_the_direction_of_travel() {
+    use super::super::history::{RevealDirection, reveal_offset};
+
+    // Tall message above the window: read it from its end when moving up.
+    let tall = (100, 160);
+    assert_eq!(reveal_offset(tall, 200, 20, RevealDirection::Up), Some(140));
+    assert_eq!(
+        reveal_offset(tall, 200, 20, RevealDirection::Down),
+        Some(100)
+    );
+    assert_eq!(
+        reveal_offset(tall, 200, 20, RevealDirection::Nearest),
+        Some(140)
+    );
+
+    // Short message below the window: its first line goes to the top row.
+    let short = (200, 202);
+    assert_eq!(
+        reveal_offset(short, 30, 20, RevealDirection::Down),
+        Some(200)
+    );
+    assert_eq!(
+        reveal_offset(short, 30, 20, RevealDirection::Nearest),
+        Some(200)
+    );
+
+    // First message at the top of the chat clamps without underflow.
+    assert_eq!(reveal_offset((0, 2), 20, 20, RevealDirection::Up), Some(0));
+}
+
+#[test]
+fn a_selection_already_on_screen_never_moves_the_view() {
+    use super::super::history::{RevealDirection, reveal_offset};
+
+    let span = (100, 120);
+    assert_eq!(reveal_offset(span, 90, 20, RevealDirection::Up), None);
+    assert_eq!(reveal_offset(span, 90, 20, RevealDirection::Down), None);
+    assert_eq!(reveal_offset(span, 90, 20, RevealDirection::Nearest), None);
+    assert_eq!(reveal_offset(span, 100, 20, RevealDirection::Up), None);
+}
+
+#[test]
 fn the_prompt_box_grows_with_its_lines_up_to_a_third() {
     use super::super::{non_conversation_rows, prompt_box_height_for};
 

@@ -1,0 +1,48 @@
+---
+source: src/tui/scenario/scroll_tests.rs
+expression: scenario.screen()
+---
+" Test chat · anthropic:claude-opus-5-5 · prompt: none                                                                   "
+"┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
+"│> search…               ││▌ • first reply 072                                                                         │"
+"│   Test chat            ││▌ • first reply 073                                                                         │"
+"│   claude-opus-5-5      ││▌ • first reply 074                                                                         │"
+"│                        ││▌ • first reply 075                                                                         │"
+"│                        ││▌ • first reply 076                                                                         │"
+"│                        ││▌ • first reply 077                                                                         │"
+"│                        ││▌ • first reply 078                                                                         │"
+"│                        ││▌ • first reply 079                                                                         │"
+"│                        ││▌ • first reply 080                                                                         │"
+"│                        ││▌ • first reply 081                                                                         │"
+"│                        ││▌ • first reply 082                                                                         │"
+"│                        ││▌ • first reply 083                                                                         │"
+"│                        ││▌ • first reply 084                                                                         │"
+"│                        ││▌ • first reply 085                                                                         │"
+"│                        ││▌ • first reply 086                                                                         │"
+"│                        ││▌ • first reply 087                                                                         │"
+"│                        ││▌ • first reply 088                                                                         │"
+"│                        ││▌ • first reply 089                                                                         │"
+"│                        ││▌ • first reply 090                                                                         │"
+"│                        ││▌ • first reply 091                                                                         │"
+"│                        ││▌ • first reply 092                                                                         │"
+"│                        ││▌ • first reply 093                                                                         │"
+"│                        ││▌ • first reply 094                                                                         │"
+"│                        ││▌ • first reply 095                                                                         │"
+"│                        ││▌ • first reply 096                                                                         │"
+"│                        ││▌ • first reply 097                                                                         │"
+"│                        ││▌ • first reply 098                                                                         │"
+"│                        ││▌ • first reply 099                                                                         │"
+"│                        ││▌ • first reply end                                                                         │"
+"│Context                 ││                                                                                            │"
+"│$0.0000 spent (est.)    ││You                                                                                         │"
+"│                        ││second question                                                                             │"
+"└────────────────────────┘└────────────────────────────────────────────────────────────────────────────────────────────┘"
+"                                                                                                                        "
+"┌ Prompt ──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐"
+"│ Type a message. Enter sends; Shift+Enter adds a line.                                                                │"
+"└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘"
+" e edit · r regen · d delete · y copy · l log · Esc prompt · Ctrl+N new · Ctrl+P palette · F1 all keys                  "
+
+cursor: hidden
+focus: Conversation
+status: none
