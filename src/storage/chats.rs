@@ -103,6 +103,28 @@ impl Store {
         Ok(chats)
     }
 
+    /// The most recently updated distinct `provider:model` targets, newest first.
+    pub fn recent_targets(&self, limit: usize) -> Result<Vec<String>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut statement = self.conn.prepare(
+            "SELECT provider, model
+             FROM chats
+             GROUP BY provider, model
+             ORDER BY MAX(updated_at) DESC, MAX(id) DESC
+             LIMIT ?1",
+        )?;
+        let rows = statement.query_map([limit], |row| {
+            let provider: String = row.get(0)?;
+            let model: String = row.get(1)?;
+            Ok(format!("{provider}:{model}"))
+        })?;
+        let mut targets = Vec::new();
+        for row in rows {
+            targets.push(row?);
+        }
+        Ok(targets)
+    }
+
     /// Marks the chat updated; returns `false` when it is gone.
     pub fn rename_chat(&mut self, id: ChatId, title: &str) -> Result<bool> {
         let changed = self.conn.execute(
@@ -410,6 +432,62 @@ mod tests {
         assert!(!store.rename_chat(999, "missing")?);
         assert!(!store.set_chat_pinned(999, true)?);
         assert!(store.chat(999)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn recent_targets_are_newest_distinct_and_limited() -> Result<()> {
+        let mut store = Store::open_in_memory()?;
+        let targets = [
+            ("openai", "gpt-6-luna"),
+            ("gemini", "gemini-3.8-flash"),
+            ("anthropic", "claude-opus-5-5"),
+            ("deepseek", "deepseek-flash"),
+            ("openai", "gpt-6.2-sol"),
+            ("anthropic", "claude-sonnet-5-5"),
+        ];
+        for (index, (provider, model)) in targets.iter().enumerate() {
+            let mut new = chat(&format!("Chat {index}"));
+            new.provider = (*provider).to_string();
+            new.model = (*model).to_string();
+            let id = store.create_chat(&new)?;
+            store.conn.execute(
+                "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
+                params![id, (index as i64 + 1) * 10],
+            )?;
+        }
+        let limited = store.recent_targets(5)?;
+        assert_eq!(
+            limited,
+            vec![
+                "anthropic:claude-sonnet-5-5",
+                "openai:gpt-6.2-sol",
+                "deepseek:deepseek-flash",
+                "anthropic:claude-opus-5-5",
+                "gemini:gemini-3.8-flash",
+            ]
+        );
+
+        let mut newer = chat("Newer");
+        newer.provider = "openai".to_string();
+        newer.model = "gpt-6-luna".to_string();
+        let id = store.create_chat(&newer)?;
+        store
+            .conn
+            .execute("UPDATE chats SET updated_at = 70 WHERE id = ?1", [id])?;
+
+        let refreshed = store.recent_targets(5)?;
+        assert_eq!(
+            refreshed,
+            vec![
+                "openai:gpt-6-luna",
+                "anthropic:claude-sonnet-5-5",
+                "openai:gpt-6.2-sol",
+                "deepseek:deepseek-flash",
+                "anthropic:claude-opus-5-5",
+            ]
+        );
+        assert_eq!(store.recent_targets(0)?, Vec::<String>::new());
         Ok(())
     }
 

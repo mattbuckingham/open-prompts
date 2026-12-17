@@ -49,6 +49,7 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
 pub(crate) struct ModelPicker {
     purpose: PickerPurpose,
     configured: BTreeSet<String>,
+    recent: Vec<String>,
     entries: Vec<String>,
     query: String,
     selected: usize,
@@ -64,19 +65,27 @@ pub(crate) struct ModelPicker {
 }
 
 impl ModelPicker {
-    /// Start with the config suggestions, in the order the caller supplied.
+    /// Start with the recent targets, then the config suggestions without repeats.
     pub(crate) fn new(
         purpose: PickerPurpose,
         configured: BTreeSet<String>,
+        recent: Vec<String>,
         suggestions: Vec<String>,
     ) -> ModelPicker {
+        let mut unique_recent = Vec::new();
+        for target in recent {
+            push_unique(&mut unique_recent, target);
+        }
         let mut entries: Vec<String> = Vec::new();
         for suggestion in suggestions {
-            push_unique(&mut entries, suggestion);
+            if !unique_recent.contains(&suggestion) {
+                push_unique(&mut entries, suggestion);
+            }
         }
         ModelPicker {
             purpose,
             configured,
+            recent: unique_recent,
             entries,
             query: String::new(),
             selected: 0,
@@ -99,7 +108,10 @@ impl ModelPicker {
     /// (PRODUCT_SPEC F5.1).
     pub(crate) fn add_live(&mut self, provider: &str, models: Vec<String>) {
         for model in models {
-            push_unique(&mut self.entries, format!("{provider}:{model}"));
+            let target = format!("{provider}:{model}");
+            if !self.recent.contains(&target) {
+                push_unique(&mut self.entries, target);
+            }
         }
     }
 
@@ -110,7 +122,10 @@ impl ModelPicker {
 
     #[cfg(test)]
     pub(crate) fn contains(&self, entry: &str) -> bool {
-        self.entries.iter().any(|candidate| candidate == entry)
+        self.recent
+            .iter()
+            .chain(self.entries.iter())
+            .any(|candidate| candidate == entry)
     }
 
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<PickerEvent> {
@@ -179,7 +194,7 @@ impl ModelPicker {
 
     fn scroll_rows(&self, delta: isize) {
         let visible = self.visible_rows.get().max(1);
-        let max_top = self.visible().len().saturating_sub(visible);
+        let max_top = self.row_count().saturating_sub(visible);
         let current = self.scroll.get();
         let next = if delta < 0 {
             current.saturating_sub(delta.unsigned_abs())
@@ -193,12 +208,14 @@ impl ModelPicker {
 
     fn keep_selection_visible(&self) {
         let visible = self.visible_rows.get().max(1);
+        let heading = usize::from(self.has_recent_heading());
+        let selected_row = self.selected + heading;
         let mut top = self.scroll.get();
-        if self.selected < top {
-            top = self.selected;
+        if selected_row < top {
+            top = selected_row;
         }
-        if self.selected >= top.saturating_add(visible) {
-            top = self.selected + 1 - visible;
+        if selected_row >= top.saturating_add(visible) {
+            top = selected_row + 1 - visible;
         }
         self.scroll.set(top);
     }
@@ -208,16 +225,40 @@ impl ModelPicker {
         if !area.contains(point) {
             return None;
         }
-        let index = self.entries_offset.get() + usize::from(point.y - area.y);
+        let row = self.entries_offset.get() + usize::from(point.y - area.y);
+        let heading = usize::from(self.has_recent_heading());
+        let index = row.checked_sub(heading)?;
         (index < self.visible().len()).then_some(index)
     }
 
-    fn visible(&self) -> Vec<&String> {
+    fn visible_recent(&self) -> Vec<&String> {
+        let query = self.query.trim().to_lowercase();
+        self.recent
+            .iter()
+            .filter(|entry| query.is_empty() || entry.to_lowercase().contains(&query))
+            .collect()
+    }
+
+    fn visible_entries(&self) -> Vec<&String> {
         let query = self.query.trim().to_lowercase();
         self.entries
             .iter()
             .filter(|entry| query.is_empty() || entry.to_lowercase().contains(&query))
             .collect()
+    }
+
+    fn visible(&self) -> Vec<&String> {
+        let mut visible = self.visible_recent();
+        visible.extend(self.visible_entries());
+        visible
+    }
+
+    fn has_recent_heading(&self) -> bool {
+        !self.visible_recent().is_empty()
+    }
+
+    fn row_count(&self) -> usize {
+        self.visible().len() + usize::from(self.has_recent_heading())
     }
 
     /// Enter takes the highlighted match, so a filter that names a target
@@ -306,6 +347,8 @@ impl ModelPicker {
     fn draw_entries(&self, frame: &mut Frame, area: Rect, theme: Theme) {
         self.entries_area.set(area);
         let visible = self.visible();
+        let heading = usize::from(self.has_recent_heading());
+        let total = visible.len() + heading;
         let rows = usize::from(area.height).max(1);
         self.visible_rows.set(rows);
         let (items, selected) = if visible.is_empty() {
@@ -313,17 +356,24 @@ impl ModelPicker {
             self.entries_offset.set(0);
             (Vec::new(), None)
         } else {
-            let max_top = visible.len().saturating_sub(rows);
+            let max_top = total.saturating_sub(rows);
             let top = self.scroll.get().min(max_top);
             self.scroll.set(top);
             self.entries_offset.set(top);
-            let items = visible
-                .iter()
-                .skip(top)
-                .take(rows)
-                .map(|entry| ListItem::new((*entry).clone()))
+            let items = (top..total.min(top + rows))
+                .map(|row| {
+                    if heading == 1 && row == 0 {
+                        ListItem::new(Line::styled(
+                            "Recent",
+                            theme.muted().add_modifier(Modifier::BOLD),
+                        ))
+                    } else {
+                        ListItem::new(visible[row - heading].clone())
+                    }
+                })
                 .collect::<Vec<_>>();
-            let selected = self.selected.checked_sub(top).filter(|index| *index < rows);
+            let selected_row = self.selected + heading;
+            let selected = selected_row.checked_sub(top).filter(|index| *index < rows);
             (items, selected)
         };
         let mut state = ListState::default();
@@ -368,6 +418,7 @@ mod tests {
         let mut picker = ModelPicker::new(
             PickerPurpose::NewChat,
             configured(),
+            Vec::new(),
             vec![
                 "anthropic:claude-opus-5-5".to_string(),
                 "openai:gpt-6.2-sol".to_string(),
@@ -390,10 +441,88 @@ mod tests {
     }
 
     #[test]
+    fn recent_targets_come_first_without_repeats_and_survive_filtering() {
+        let mut picker = ModelPicker::new(
+            PickerPurpose::NewChat,
+            configured(),
+            vec![
+                "openai:gpt-6-luna".to_string(),
+                "gemini:gemini-3.8-flash".to_string(),
+            ],
+            vec![
+                "gemini:gemini-3.8-flash".to_string(),
+                "openai:gpt-6-luna".to_string(),
+                "openai:gpt-6-mini".to_string(),
+            ],
+        );
+        picker.add_live(
+            "openai",
+            vec!["gpt-6-luna".to_string(), "gpt-6-sol".to_string()],
+        );
+
+        assert_eq!(
+            picker.visible(),
+            vec![
+                "openai:gpt-6-luna",
+                "gemini:gemini-3.8-flash",
+                "openai:gpt-6-mini",
+                "openai:gpt-6-sol",
+            ]
+        );
+        assert_eq!(
+            picker.handle_key(key(KeyCode::Enter)),
+            Some(PickerEvent::Target("openai:gpt-6-luna".to_string()))
+        );
+
+        type_text(&mut picker, "openai:gpt");
+        assert_eq!(
+            picker.visible(),
+            vec!["openai:gpt-6-luna", "openai:gpt-6-mini", "openai:gpt-6-sol"]
+        );
+    }
+
+    #[test]
+    fn a_click_maps_rows_past_the_recent_heading() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut picker = ModelPicker::new(
+            PickerPurpose::NewChat,
+            configured(),
+            vec!["openai:gpt-6-luna".to_string()],
+            vec![
+                "openai:gpt-6-luna".to_string(),
+                "anthropic:claude-opus-5-5".to_string(),
+            ],
+        );
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend)
+            .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
+        terminal
+            .draw(|frame| picker.draw(frame, frame.area(), Theme::Dark))
+            .unwrap_or_else(|error| panic!("failed to draw the picker: {error}"));
+
+        let entries = picker.entries_area.get();
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: entries.x + 1,
+            row: entries.y + 2,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(picker.handle_mouse(click, Rect::new(0, 0, 80, 24)), None);
+        assert_eq!(picker.selected, 1);
+        assert_eq!(
+            picker.handle_mouse(click, Rect::new(0, 0, 80, 24)),
+            Some(PickerEvent::Target("anthropic:claude-opus-5-5".to_string()))
+        );
+    }
+
+    #[test]
     fn enter_chooses_the_highlighted_match_over_the_typed_filter() {
         let mut picker = ModelPicker::new(
             PickerPurpose::NewChat,
             configured(),
+            Vec::new(),
             vec![
                 "anthropic:claude-opus-5-5".to_string(),
                 "openai:gpt-6.2-sol".to_string(),
@@ -408,7 +537,8 @@ mod tests {
 
     #[test]
     fn typed_target_needs_a_configured_provider() {
-        let mut picker = ModelPicker::new(PickerPurpose::NewChat, configured(), Vec::new());
+        let mut picker =
+            ModelPicker::new(PickerPurpose::NewChat, configured(), Vec::new(), Vec::new());
         type_text(&mut picker, "ollama:qwen3:8b");
 
         assert_eq!(picker.handle_key(key(KeyCode::Enter)), None);
@@ -422,7 +552,8 @@ mod tests {
 
     #[test]
     fn typed_target_is_accepted_for_a_configured_provider() {
-        let mut picker = ModelPicker::new(PickerPurpose::NewChat, configured(), Vec::new());
+        let mut picker =
+            ModelPicker::new(PickerPurpose::NewChat, configured(), Vec::new(), Vec::new());
         type_text(&mut picker, "openai:gpt-6.2-sol");
         assert_eq!(
             picker.handle_key(key(KeyCode::Enter)),
@@ -435,6 +566,7 @@ mod tests {
         let mut picker = ModelPicker::new(
             PickerPurpose::ChangeTarget,
             configured(),
+            Vec::new(),
             vec![
                 "anthropic:claude-opus-5-5".to_string(),
                 "openai:gpt-6.2-sol".to_string(),
@@ -452,6 +584,7 @@ mod tests {
         let mut picker = ModelPicker::new(
             PickerPurpose::NewChat,
             configured(),
+            Vec::new(),
             vec![
                 "anthropic:claude-opus-5-5".to_string(),
                 "openai:gpt-6.2-sol".to_string(),
@@ -472,6 +605,7 @@ mod tests {
                 let mut picker = ModelPicker::new(
                     PickerPurpose::NewChat,
                     configured(),
+                    Vec::new(),
                     vec![
                         "anthropic:claude-opus-5-5".to_string(),
                         "openai:gpt-6.2-sol".to_string(),

@@ -32,6 +32,7 @@ pub(crate) enum Action {
     NewChat,
     ChangeTarget,
     RenameChat,
+    NextUnreadChat,
     TogglePin,
     DuplicateChat,
     DeleteChat,
@@ -99,6 +100,7 @@ const ALL: &[Action] = &[
     Action::NewChat,
     Action::ChangeTarget,
     Action::RenameChat,
+    Action::NextUnreadChat,
     Action::TogglePin,
     Action::DuplicateChat,
     Action::DeleteChat,
@@ -148,6 +150,7 @@ impl Action {
             Action::NewChat => "New chat",
             Action::ChangeTarget => "Change model",
             Action::RenameChat => "Rename chat",
+            Action::NextUnreadChat => "Next unread chat",
             Action::TogglePin => "Pin or unpin chat",
             Action::DuplicateChat => "Duplicate chat",
             Action::DeleteChat => "Delete chat",
@@ -193,6 +196,7 @@ impl Action {
             Action::NewChat
             | Action::ChangeTarget
             | Action::RenameChat
+            | Action::NextUnreadChat
             | Action::TogglePin
             | Action::DuplicateChat
             | Action::DeleteChat

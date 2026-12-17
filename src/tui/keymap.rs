@@ -338,6 +338,13 @@ pub(crate) const BINDINGS: &[Binding] = &[
     },
     Binding {
         scope: Scope::Sidebar,
+        code: KeyCode::Char('u'),
+        modifiers: KeyModifiers::NONE,
+        action: Action::NextUnreadChat,
+        label: "u",
+    },
+    Binding {
+        scope: Scope::Sidebar,
         code: KeyCode::Char('p'),
         modifiers: KeyModifiers::NONE,
         action: Action::TogglePin,
@@ -695,6 +702,7 @@ mod tests {
     fn chat_list_letters_are_mapped_only_in_the_sidebar() {
         let cases = [
             ('r', Action::RenameChat, Some(Action::RegenerateMessage)),
+            ('u', Action::NextUnreadChat, None),
             ('p', Action::TogglePin, None),
             ('c', Action::DuplicateChat, None),
             ('d', Action::DeleteChat, Some(Action::DeleteMessage)),

@@ -379,13 +379,15 @@ impl App {
             self.set_status(format!("Cannot save the reply: {error}"));
             return;
         }
-        if self
+        let is_open = self
             .view
             .conversation
             .as_ref()
-            .is_some_and(|conversation| conversation.chat.id == chat_id)
-        {
+            .is_some_and(|conversation| conversation.chat.id == chat_id);
+        if is_open {
             self.reload_open_messages();
+        } else {
+            self.list.unread.insert(chat_id);
         }
         self.needs_redraw = true;
     }

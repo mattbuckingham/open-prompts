@@ -119,6 +119,31 @@ impl App {
         }
     }
 
+    pub(super) fn next_unread_chat(&mut self) -> Vec<Effect> {
+        if self.list.unread.is_empty() {
+            self.status = Some("No unread chats".to_string());
+            return Vec::new();
+        }
+        let open_id = self
+            .view
+            .conversation
+            .as_ref()
+            .map(|conversation| conversation.chat.id);
+        let open_index =
+            open_id.and_then(|id| self.list.chats.iter().position(|chat| chat.id == id));
+        let count = self.list.chats.len();
+        let start = open_index.map_or(0, |index| index + 1);
+        for offset in 0..count {
+            let chat_id = self.list.chats[(start + offset) % count].id;
+            if self.list.unread.contains(&chat_id) {
+                self.open_chat(chat_id);
+                return Vec::new();
+            }
+        }
+        self.status = Some("No unread chats".to_string());
+        Vec::new()
+    }
+
     pub(crate) fn open_chat(&mut self, chat_id: ChatId) {
         let chat = match self.store.chat(chat_id) {
             Ok(Some(chat)) => chat,
@@ -146,6 +171,7 @@ impl App {
             }
         };
         let prompt = prompt_state(chat.prompt_path.as_deref());
+        self.list.unread.remove(&chat_id);
         self.view.conversation = Some(Conversation {
             chat,
             messages,
@@ -355,6 +381,7 @@ impl App {
         }
         match self.store.delete_chat(chat_id) {
             Ok(_) => {
+                self.list.unread.remove(&chat_id);
                 if self
                     .view
                     .conversation
