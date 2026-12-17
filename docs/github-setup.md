@@ -21,7 +21,10 @@ All checks except AI review run as steps of one job, **CI / Checks** (`.github/w
 
 ## Actions access
 
-- [ ] In **mattbuckingham/ai-review**: Settings > Actions > General > Access, allow access from repositories owned by you (already done if menstrual-cycle-tracker's review runs).
+- [ ] **mattbuckingham/ai-review must be public.** A public repo can't call a reusable workflow that lives in a private repo, so AI Review fails until ai-review is public too. Check it for keys and personal details first.
+- [ ] Settings > Actions > General > **Fork pull request workflows from outside collaborators**: require approval for all outside collaborators, so a stranger's PR can't run workflows until you've read it.
+
+Fork PRs never get the API keys: both workflows use `pull_request` (not `pull_request_target`), and AI Review skips forks. Their Path guard and Risk tier labels steps fail (wrong branch prefix, read-only token); CONTRIBUTING.md tells contributors to expect that.
 
 ## Labels
 
@@ -29,17 +32,20 @@ All checks except AI review run as steps of one job, **CI / Checks** (`.github/w
 
 ## Rulesets on `main`
 
-GitHub Free doesn't offer rulesets or branch protection for private repositories. Until the repo is public or on GitHub Pro, the checks are advisory: don't merge a PR with a red check, and don't push straight to `main`.
-
-When available, use two rulesets so that bypassing review never bypasses the checks:
+Rulesets are free now that the repo is public. Use two so that bypassing review never bypasses the checks:
 
 - [ ] **`main: checks`** (no bypass list): require a PR; require the status checks **Checks** and **AI Review** (they appear in the picker after running once); block force pushes and deletions.
 - [ ] **`main: reviews`** (bypass: repository admin): require 1 approval and review from code owners. The bypass lets you self-merge.
 
 ## Security
 
-- [ ] Secret scanning and push protection on (needs public repo or GitHub Pro for private repos).
+- [ ] Secret scanning and push protection on.
+- [ ] Private vulnerability reporting on (SECURITY.md points reporters to it).
 - [ ] Dependabot alerts on.
+
+## Your commit email
+
+- [ ] At github.com/settings/emails, tick **Keep my email addresses private** and **Block command line pushes that expose my email**, and commit with your `@users.noreply.github.com` address (`git config --global user.email`).
 
 ## Working copies
 
