@@ -41,7 +41,8 @@ marked *(manual)*.
   `system_role` (OpenAI type only: `"system"` or `"developer"`), `enabled`, `local`.
 - Global settings: `default_target`, `prompts_dir`, `default_prompt_file`, `theme` (see F10),
   `preview_before_send` (default false), `log_bodies` (default true), `image_warn_bytes`,
-  `mouse` (default true; see F10).
+  `mouse` (default true; see F10), `clipboard` (default `"auto"`) and `clipboard_command`
+  (see F8, Copying).
 - Model facts, per target: `[models."provider:model"]` with `context_window` (tokens) and
   prices in US dollars per million tokens: `input`, `output`, `cache_read`, `cache_write`,
   `cache_write_1h` (Anthropic's one-hour cache), and an optional `long_prompt` table (`over` =
@@ -253,6 +254,28 @@ marked *(manual)*.
   regenerating (marked "edited"; provider-specific stored blocks for that message are
   dropped so the edited text is what gets sent).
 - On any message: **d** delete just that message (confirm); **y** copy its text.
+- **Copying** (T45, T46). Copying must land on the system clipboard on a plain Linux desktop,
+  in tmux and over SSH, and the app must say honestly where the text went.
+  - **y** copies the selected message's text (the stored Markdown). **c** copies a code block
+    from it: the only one at once, or, with several, a small list (language and first line)
+    to pick from with ↑/↓ and Enter or 1–9. A code block's label line shows `copy`; clicking
+    it copies that block. Copied code has no fences.
+  - Dragging with the left button inside the conversation pane selects text there only, never
+    the sidebar or other panes; releasing copies it. Lines the app wrapped are joined back, the
+    `▌` mark and padding are left out. A plain click still just selects a message.
+  - Where the text goes, with `clipboard = "auto"` (default): to a native clipboard tool when
+    one is found (`wl-copy` on Wayland, `xclip` or `xsel` on X11, `pbcopy` on macOS), **and**
+    to the terminal by OSC 52 (inside tmux, through `tmux load-buffer -w -`, so tmux's own
+    paste buffer gets it too). `"osc52"` uses only OSC 52; `"command"` runs only
+    `clipboard_command` (an argv list, text on stdin), for example `["wl-copy"]`.
+  - The status line names the route and size: `Copied 1,234 characters (wl-copy + OSC 52)`.
+    When only OSC 52 was possible it says the terminal may ignore it
+    (`Sent to the terminal (OSC 52), which may ignore it: F1 › Copying`), because the app
+    can't confirm it. A failed tool is named with its exit status.
+  - Help has a **Copying** section that shows the route found at start-up and the common
+    fixes: install `wl-clipboard` or `xclip`; in tmux, `set -g set-clipboard on`; VTE
+    terminals (GNOME Terminal, Ptyxis, Tilix) ignore OSC 52; Ctrl+B hides the sidebar for a
+    cleaner terminal (Shift+drag) selection.
 - The user is never prevented from creating unusual histories (e.g. two user messages in a
   row); if the provider rejects them, the API error is shown.
 - **Decision for v1: rewinding discards later messages.** Alternative noted for later:
@@ -264,6 +287,19 @@ marked *(manual)*.
 - F8.2 Regenerate from assistant message k leaves messages 1..k-1 plus the new reply.
 - F8.3 Editing an assistant message in place changes what the next request sends for it.
 - F8.4 The confirm dialog reports the correct number of messages to be deleted.
+- F8.5 With a native clipboard tool on PATH and its display variable set, **y** puts the
+  message's exact text on the clipboard (the tool receives it byte for byte on stdin), and the
+  status names the tool and the character count.
+- F8.6 With no native tool (or `clipboard = "osc52"`), **y** writes one OSC 52 sequence; inside
+  tmux it runs `tmux load-buffer -w -` instead, and `tmux show-buffer` then prints the text. The
+  status says the terminal may ignore it, never that the copy succeeded.
+- F8.7 A failing tool (non-zero exit, not found, over 2 s) gives a status that names it and the
+  reason, and the OSC 52 route still runs in `auto`; the app never hangs or crashes on copy.
+- F8.8 **c** on a message with one fenced code block copies its body without fences; with
+  several it opens the pick list; with none it says so. Clicking a block's `copy` label copies
+  that block.
+- F8.9 Dragging across a wrapped paragraph in the conversation copies it as one line, with no
+  `▌`, sidebar or border characters; the highlight stays inside the conversation pane.
 
 ### F9. Images
 
@@ -314,7 +350,7 @@ marked *(manual)*.
 | ↑ (empty prompt), then ↑ / ↓ | Select the last message, then previous / next (F8) |
 | Alt+Up / Alt+Down (or Ctrl+Up / Ctrl+Down) | Select previous / next message from anywhere |
 | PgUp / PgDn · Home / End | Scroll the conversation by a page · to the start / end |
-| e · r · d · y · l · o · t | Edit · regenerate · delete · copy · open log · open image · expand thinking (on the selected message) |
+| e · r · d · y · c · l · o · t | Edit · regenerate · delete · copy · copy code block · open log · open image · expand thinking (on the selected message) |
 | Ctrl+L | Exchange log |
 | Ctrl+R | Toggle raw text view |
 | Ctrl+B | Toggle sidebar |
@@ -367,6 +403,7 @@ marked *(manual)*.
   - A click outside the palette, the model picker, the help or the exchange log closes it (same
     as Esc). Pop-ups that hold an edit (request preview, params editor, text inputs) and
     confirm dialogs ignore clicks outside them, and no click ever confirms a dialog.
+  - Drag in the conversation to select and copy text there (see F8, Copying).
   - Mouse capture hides the terminal's own text selection; most terminals still select text
     with Shift (Option on macOS) held. `mouse = false` turns capture off. The terminal's mouse
     mode is switched off on exit, on a crash, and while `$EDITOR` runs.

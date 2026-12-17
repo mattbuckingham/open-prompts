@@ -12,9 +12,9 @@ Prompt to give OpenCode for each task:
 > its steps and checks. Tick the task and add its Done log line in that PR, open it as a draft
 > to main when the checks pass, then stop.
 
-**Status (2026-12-17):** every agent task except T42 and T44 has merged. T44 (arrows and wheel
-skip the body of long replies) is a bug fix and goes first; T42 can run alongside it. Bucky's own
-items are in the list below.
+**Status (2026-12-17):** open for agents: T42, T44, T45 and T46. T44 (arrows and wheel skip
+the body of long replies) and T45 (copy to the system clipboard) are bug fixes and can run
+alongside each other and T42; T46 needs T45. Bucky's own items are in the list below.
 
 **Bucky's to-do** (on `human/` branches, or by hand; agents don't do these):
 - [ ] T24 manual run: `OPEN_PROMPTS_LIVE=1 cargo test -- --ignored` with real keys, plus the
@@ -84,6 +84,11 @@ merged, so it records the order they were built in; T38–T40's order is in thei
 - **Reading long replies upward:** T44 needs T43 and T37 (both merged). It touches
   `tui/app/history.rs`, `tui/app/keys.rs` and their scenario tests, which T42 doesn't, so the
   two can run in parallel.
+- **Copying:** T45 needs nothing open: it touches `tui/clipboard.rs`, `tui/effects.rs`,
+  `config/` (two settings), `tui/screens/help.rs` and `tests/tmux.rs`. T46 needs T45 and
+  touches `tui/app/mouse.rs`, `tui/view/conversation.rs` and `tui/markdown/`, which T42 and
+  any mouse fix also change: whichever merges second rebases. (T44 is left for the mouse
+  scrolling fix.)
 
 ---
 
@@ -1406,6 +1411,139 @@ that doesn't pass mouse events): terminals then send ↑/↓ for the wheel on th
   - the wheel (SGR scroll events through the harness) over a tall reply moves the view 3 lines
     per step and leaves the selection and focus unchanged.
 - **Checks:** CI checks pass. No new crate. The PR says which test covers F10.20.
+
+## Copying (from Bucky's 2026-12-17 report)
+
+Bucky: "selecting text to copy in the TUI is annoying, using the inbuilt copy function doesn't
+seem to send the text to my system clipboard." Two causes, found on main (a74770d):
+
+- **`y` only ever writes OSC 52** (`tui/clipboard.rs`, which says it never shells out). Many
+  Linux setups drop that sequence: VTE terminals (GNOME Terminal, Ptyxis, Tilix) don't support
+  OSC 52 at all, xterm needs `allowWindowOps`, and tmux's default `set-clipboard external`
+  ignores OSC 52 from programs inside it. The app can't tell, and `effects.rs` reports
+  "Sent to the terminal clipboard (OSC 52)" every time, so a dropped copy looks like success.
+- **The terminal's own selection can't stay inside a pane.** Shift+drag selects whole screen
+  rows, so it picks up the sidebar, borders and the `▌` mark, and the app's soft wraps become
+  hard line breaks.
+
+T45 makes `y` reach the clipboard and tell the truth; T46 gives in-app ways to copy just what
+you want. T45 first: T46's copies go through it. Neither changes the mouse fixes in T43.
+
+### [ ] T45. Copy reaches the system clipboard, with honest feedback (F8 Copying, F8.5–F8.7)
+- **Routes** (`tui/clipboard.rs`, rewrite the module doc). Replace `copy(text)` with:
+  - a pure `plan(env: &ClipboardEnv, settings) -> Vec<Route>` where `ClipboardEnv` holds what
+    it needs to decide (`WAYLAND_DISPLAY`, `DISPLAY`, `TMUX`, `SSH_TTY`/`SSH_CONNECTION`, the OS,
+    and which of `wl-copy`, `xclip`, `xsel`, `pbcopy`, `tmux` are on `PATH`), read once at
+    start-up by `ClipboardEnv::detect()`. Tests build it by hand, so no test depends on the
+    machine.
+  - `Route` is `Command { argv }`, `Tmux` or `Osc52`.
+  - `copy(text, routes) -> CopyReport` runs every route and records, per route, ok or the
+    error. No route stops another.
+- **`clipboard = "auto"`** (default) plans:
+  1. a native tool, the first that applies: `wl-copy --type text/plain;charset=utf-8` if
+     `WAYLAND_DISPLAY` is set and `wl-copy` is on PATH; `xclip -selection clipboard -in` if
+     `DISPLAY` is set and `xclip` is found; `xsel --clipboard --input` likewise; `pbcopy` on
+     macOS. Nothing over SSH unless a display variable is set (X forwarding), because the copy
+     would land on the remote machine.
+  2. plus the terminal route: `Tmux` when `TMUX` is set and `tmux` is found, otherwise
+     `Osc52`. Both are sent even when the native tool worked, so the copy also works over SSH
+     and in terminals that keep their own clipboard.
+  `"osc52"` plans only the terminal route (`Tmux` or `Osc52`); `"command"` plans only
+  `clipboard_command` (an argv list in `[settings]`; `"command"` without it is a config error
+  naming both keys). Add both settings to `config/load.rs`, the sample config (with a comment
+  listing the three values) and ARCHITECTURE's `Settings`.
+- **Running a tool.** `std::process::Command`, no new crate and no shell. stdin piped; stdout
+  and stderr set to null, because `wl-copy` and `xclip` fork a child that keeps serving the
+  clipboard and would hold a piped stdout open forever. Write the text, drop stdin, then wait
+  at most 2 s (`try_wait` in a short sleep loop); past that, kill it and report a timeout.
+  Run it from the effect on `tokio::task::spawn_blocking`, as `start_export` does, so the UI
+  never blocks; report back through the same kind of message export uses. Report "not found"
+  and a non-zero exit (`wl-copy exited with status 1`).
+- **Tmux route.** Run `tmux load-buffer -w -` with the text on stdin (same runner). `-w` asks
+  tmux to pass the text on to the outer terminal's clipboard as well; the text also lands in
+  tmux's paste buffer (`prefix ]`). Needs tmux ≥ 3.2; on an older tmux the command fails, so
+  fall back to writing the plain OSC 52 sequence and note the version in the status.
+- **OSC 52 route.** Keep `osc52()` and its tests. Write it through the terminal handle the
+  app draws with (not a second `stdout()` lock mid-frame) between frames.
+- **Status** (`tui/effects.rs`). One line from the report, with the character count:
+  - a native tool worked: `Copied 1,234 characters (wl-copy + OSC 52)`;
+  - only tmux/OSC 52 ran: `Sent 1,234 characters to the terminal (OSC 52), which may ignore
+    it: F1 › Copying`, never "copied", because the app can't see whether it landed;
+  - a tool failed: name it and why, then what else ran:
+    `wl-copy failed (status 1); sent to the terminal (OSC 52) instead`;
+  - every route failed: `Cannot copy: …` with each reason.
+  Over 100,000 characters with no native tool, add "may be too long for OSC 52".
+- **Help** (`tui/screens/help.rs`): a **Copying** section that shows the planned routes (from
+  `plan`, e.g. `Clipboard: wl-copy, then tmux`), and the fixes, one line each: install
+  `wl-clipboard` (Wayland) or `xclip` (X11); in tmux add `set -g set-clipboard on`; GNOME
+  Terminal, Ptyxis and Tilix ignore OSC 52; or set `clipboard_command`. Add that Ctrl+B hides
+  the sidebar so a Shift+drag terminal selection picks up less.
+- **Tests:**
+  - `plan` for: Wayland with `wl-copy`; X11 with only `xsel`; both display vars (Wayland
+    wins); SSH with no display (terminal route only); inside tmux (native + `Tmux`); no tools
+    and no display (`Osc52` only); `"osc52"` and `"command"` modes; `"command"` with no
+    command is a config error.
+  - the runner with `clipboard_command = ["sh", "-c", "cat > \"$OUT\""]` in a tempdir: the file
+    holds the exact text, including multi-byte characters and a trailing newline; a command
+    that exits 1 and one that sleeps 5 s give the failure and timeout reports within 3 s; a
+    command that forks a background child holding stdout (`sh -c 'sleep 5 &'`) still
+    returns at once.
+  - status text for each report shape above (unit tests on the formatter).
+  - scenario: `y` on a reply with a fake `Command` route in the plan shows `Copied … (fake)`
+    and the fake received the message text.
+  - tmux smoke test (`tests/tmux.rs`): inside the test tmux server, select a reply, press `y`,
+    and `tmux show-buffer` prints the reply's text (F8.6).
+- **Checks:** CI checks pass. No new crate. The PR says which test covers F8.5–F8.7.
+
+### [ ] T46. Copy just what you want: code blocks and in-pane drag selection (F8 Copying, F8.8–F8.9)
+Needs T45.
+- **`c` copies a code block** from the selected message (`Action::CopyCodeBlock`, keymap next
+  to `y`, footer hint `c code` only when the message has a block, help, palette). Find blocks
+  by parsing the stored Markdown with pulldown-cmark (fenced and indented `CodeBlock`s), not
+  from rendered lines, and copy the body exactly, without fences. One block: copy it. Several:
+  open a small pop-up list (`tui/screens/code_blocks.rs`) of `1 rust  fn main() {…` rows
+  (language or `text`, then the first non-blank line, cut to fit); ↑/↓ + Enter or 1–9 copies
+  and closes; Esc and an outside click close it. None: status `No code blocks in this
+  message`.
+- **A clickable `copy` on each code block** (`tui/markdown/render.rs`). Draw a label line
+  above each fenced block: the language (if any) on the left and `copy` on the right, in the
+  block's colours with `copy` in `theme.accent()`. The renderer returns, beside the lines, the
+  index of each block's label line; the conversation records the `copy` rectangle of each
+  visible label while drawing (like `new_chat_rects`) with `(message_id, block_index)`. A left
+  click on it copies that block (through T45) and does not change selection or focus. With
+  `mouse = false` the label is drawn but nothing is clickable.
+- **Drag to select inside the conversation pane** (`tui/app/mouse.rs`,
+  `tui/view/conversation.rs`). Today only `Down(Left)` is handled.
+  - `Down(Left)` in the conversation pane records an anchor (rendered line, column) and does
+    what it does now (select the message). `Drag(Left)` sets the head; the selected cells are
+    drawn with `Modifier::REVERSED`, clamped to the pane's inner area, so the sidebar,
+    borders and other panes are never part of it. Dragging above or below the pane scrolls the
+    conversation one line per drag event and keeps extending.
+  - `Up(Left)` with anchor ≠ head copies the selection; a plain click (no drag) copies
+    nothing. The highlight stays until the next click, key press or redraw that changes the
+    lines (new chat, resize, streaming text arriving above it is fine: anchor on line index).
+  - Text for the copy: the rendered text of the selected cells with the `▌ ` mark and the
+    code-block label lines dropped, trailing spaces trimmed per line, and lines the app
+    wrapped joined back together. For that, the wrapper (`markdown/wrap.rs`) marks every line
+    it creates as a continuation; carry a parallel `Vec<bool>` beside the conversation lines
+    (as `MessageSpan` is carried) rather than adding state to `Line`. Lines joined after a
+    wrap get no separator if the break fell inside a word and one space otherwise (store
+    which on the flag: `Continuation::Word` / `Continuation::Space`).
+  - Status: T45's message, prefixed `Selection: `.
+- **Help and spec**: help's Mouse and Copying sections list `c`, the `copy` label and drag
+  to copy. The F10 mouse text in PRODUCT_SPEC already points to F8.
+- **Tests** (scenario, with a fake clipboard route as in T45):
+  - `c` with one block copies the body without fences; with three blocks opens the list and
+    `2` copies the second; with none shows the status; a click on a block's `copy` copies
+    that block and leaves the selected message unchanged (F8.8);
+  - a drag from the middle of a long wrapped paragraph to the middle of the next paragraph
+    copies the text with the wrap joined and the paragraph break kept as one newline (F8.9);
+  - a drag on a selected message's lines copies no `▌`; a drag that ends over the sidebar
+    stops at the pane's edge and copies no sidebar text;
+  - a click with no drag copies nothing; a drag past the bottom edge scrolls the
+    conversation;
+  - snapshot of a code block's label line in `dark` and `light`.
+- **Checks:** CI checks pass. No new crate. The PR says which test covers F8.8–F8.9.
 
 ## Done log
 
