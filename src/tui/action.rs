@@ -25,6 +25,7 @@ pub(crate) enum Action {
     RegenerateMessage,
     DeleteMessage,
     CopyMessage,
+    CopyCodeBlock,
     ToggleThinking,
     OpenImage,
     ShowMessageExchange,
@@ -93,6 +94,7 @@ const ALL: &[Action] = &[
     Action::RegenerateMessage,
     Action::DeleteMessage,
     Action::CopyMessage,
+    Action::CopyCodeBlock,
     Action::ToggleThinking,
     Action::OpenImage,
     Action::ShowMessageExchange,
@@ -143,6 +145,7 @@ impl Action {
             Action::RegenerateMessage => "Regenerate reply",
             Action::DeleteMessage => "Delete message",
             Action::CopyMessage => "Copy message",
+            Action::CopyCodeBlock => "Copy code block",
             Action::ToggleThinking => "Toggle thinking",
             Action::OpenImage => "Open image",
             Action::ShowMessageExchange => "Open message exchange",
@@ -189,6 +192,7 @@ impl Action {
             | Action::RegenerateMessage
             | Action::DeleteMessage
             | Action::CopyMessage
+            | Action::CopyCodeBlock
             | Action::ToggleThinking
             | Action::OpenImage
             | Action::ShowMessageExchange

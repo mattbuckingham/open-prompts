@@ -12,6 +12,7 @@ use crate::engine::ModelListError;
 use super::super::action::Action;
 use super::super::effects::Effect;
 use super::super::screens::attach_path::{self, AttachPath, AttachPathEvent};
+use super::super::screens::code_blocks::{CodeBlocks, CodeBlocksEvent};
 use super::super::screens::confirm::{Confirm, ConfirmEvent, ConfirmKind};
 use super::super::screens::exchange_log::{ExchangeLog, ExchangeLogEvent};
 use super::super::screens::model_picker::{ModelPicker, PickerEvent, PickerPurpose};
@@ -29,6 +30,7 @@ impl App {
             Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),
             Event::Resize(width, height) => {
                 self.set_screen_size(width, height);
+                self.set_text_selection(None);
                 // Cached renderings include the pane width.
                 self.clear_render_cache();
                 self.needs_redraw = true;
@@ -112,6 +114,7 @@ impl App {
             Screen::Preview(preview) => self.handle_preview_key(preview, key),
             Screen::ExchangeLog(log) => self.handle_exchange_log_key(log, key),
             Screen::Palette(palette) => self.handle_palette_key(palette, key),
+            Screen::CodeBlocks(blocks) => self.handle_code_blocks_key(blocks, key),
         };
         self.needs_redraw = true;
         effects
@@ -215,7 +218,10 @@ impl App {
             Some(PreviewEvent::CopyCurl(command)) => {
                 // Copying leaves the preview open, so the user can still send.
                 self.screen = Some(Screen::Preview(preview));
-                vec![Effect::CopyToClipboard { text: command }]
+                vec![Effect::CopyToClipboard {
+                    text: command,
+                    selection: false,
+                }]
             }
         }
     }
@@ -248,6 +254,20 @@ impl App {
                 self.screen = None;
                 self.apply(action)
             }
+        }
+    }
+
+    fn handle_code_blocks_key(&mut self, mut blocks: CodeBlocks, key: KeyEvent) -> Vec<Effect> {
+        match blocks.handle_key(key) {
+            None => {
+                self.screen = Some(Screen::CodeBlocks(blocks));
+                Vec::new()
+            }
+            Some(CodeBlocksEvent::Cancel) => self.close_screen(),
+            Some(CodeBlocksEvent::Copy(text)) => vec![Effect::CopyToClipboard {
+                text,
+                selection: false,
+            }],
         }
     }
 
@@ -291,6 +311,7 @@ impl App {
             Action::RegenerateMessage => self.regenerate_selected_message(),
             Action::DeleteMessage => self.delete_selected_message(),
             Action::CopyMessage => self.copy_selected_message(),
+            Action::CopyCodeBlock => self.copy_selected_code_block(),
             Action::ToggleThinking => self.toggle_selected_thinking(),
             Action::OpenImage => self.open_selected_image(),
             Action::ShowMessageExchange => self.show_selected_exchange(),

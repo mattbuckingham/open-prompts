@@ -405,6 +405,14 @@ pub(crate) fn status_line(report: &CopyReport) -> String {
     format!("Cannot copy: {}", failures.join("; "))
 }
 
+pub(crate) fn prefixed_status(status: String, selection: bool) -> String {
+    if selection {
+        format!("Selection: {status}")
+    } else {
+        status
+    }
+}
+
 fn format_characters(count: usize) -> String {
     let digits = super::view::format_tokens(u64::try_from(count).unwrap_or(u64::MAX));
     if count == 1 {

@@ -5,13 +5,46 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 
+/// How a wrapped line continues the line before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Continuation {
+    /// The first line of something.
+    None,
+    /// A line split inside a word: join with no separator.
+    Word,
+    /// A line broken at a space: join with one space.
+    Space,
+}
+
+pub(crate) struct Wrapped {
+    pub(crate) text: Text<'static>,
+    /// Parallel to `text.lines`.
+    pub(crate) continuations: Vec<Continuation>,
+    /// The first output line for each input line.
+    pub(crate) starts: Vec<usize>,
+}
+
 pub(crate) fn wrap_text(text: Text<'static>, width: u16) -> Text<'static> {
+    wrap_marked(text, width).text
+}
+
+pub(crate) fn wrap_marked(text: Text<'static>, width: u16) -> Wrapped {
     let width = usize::from(width.max(1));
-    let mut wrapped = Vec::new();
+    let mut lines = Vec::new();
+    let mut continuations = Vec::new();
+    let mut starts = Vec::new();
     for line in text.lines {
-        wrapped.extend(wrap_line(line, width));
+        starts.push(lines.len());
+        for (line, continuation) in wrap_line(line, width) {
+            lines.push(line);
+            continuations.push(continuation);
+        }
     }
-    Text::from(wrapped)
+    Wrapped {
+        text: Text::from(lines),
+        continuations,
+        starts,
+    }
 }
 
 struct Piece {
@@ -21,7 +54,7 @@ struct Piece {
 
 /// A line breaks at its last space; a word longer than the whole line is split
 /// at the column count. The span styles come through unchanged.
-fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
+fn wrap_line(line: Line<'static>, width: usize) -> Vec<(Line<'static>, Continuation)> {
     let mut pieces = Vec::new();
     for span in line.spans {
         let style = span.style;
@@ -30,33 +63,43 @@ fn wrap_line(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
         }
     }
 
-    let mut lines: Vec<Vec<Piece>> = Vec::new();
+    let mut finished: Vec<(Vec<Piece>, Continuation)> = Vec::new();
     let mut current: Vec<Piece> = Vec::new();
+    let mut current_continuation = Continuation::None;
     let mut used = 0;
 
     for piece in pieces {
         let piece_width = char_width(piece.character);
         while used + piece_width > width && used > 0 {
-            wrap_current(&mut lines, &mut current, &mut used);
+            current_continuation =
+                split_current(&mut finished, &mut current, current_continuation, &mut used);
         }
         used += piece_width;
         current.push(piece);
     }
 
     if !current.is_empty() {
-        lines.push(current);
+        finished.push((current, current_continuation));
     }
-    if lines.is_empty() {
-        lines.push(Vec::new());
+    if finished.is_empty() {
+        finished.push((Vec::new(), Continuation::None));
     }
-    lines.into_iter().map(build_line).collect()
+    finished
+        .into_iter()
+        .map(|(pieces, continuation)| (build_line(pieces), continuation))
+        .collect()
 }
 
-fn wrap_current(lines: &mut Vec<Vec<Piece>>, current: &mut Vec<Piece>, used: &mut usize) {
+fn split_current(
+    finished: &mut Vec<(Vec<Piece>, Continuation)>,
+    current: &mut Vec<Piece>,
+    current_continuation: Continuation,
+    used: &mut usize,
+) -> Continuation {
     let Some(space) = current.iter().rposition(|piece| piece.character == ' ') else {
-        lines.push(std::mem::take(current));
+        finished.push((std::mem::take(current), current_continuation));
         *used = 0;
-        return;
+        return Continuation::Word;
     };
 
     let mut tail = current.split_off(space + 1);
@@ -64,17 +107,22 @@ fn wrap_current(lines: &mut Vec<Vec<Piece>>, current: &mut Vec<Piece>, used: &mu
     while current.last().is_some_and(|piece| piece.character == ' ') {
         current.pop();
     }
-    if !current.is_empty() {
-        lines.push(std::mem::take(current));
-    }
     while tail.first().is_some_and(|piece| piece.character == ' ') {
         tail.remove(0);
     }
+    if current.is_empty() {
+        *current = tail;
+        *used = pieces_width(current);
+        return current_continuation;
+    }
+    finished.push((std::mem::take(current), current_continuation));
     *current = tail;
-    *used = current
-        .iter()
-        .map(|piece| char_width(piece.character))
-        .sum();
+    *used = pieces_width(current);
+    Continuation::Space
+}
+
+fn pieces_width(pieces: &[Piece]) -> usize {
+    pieces.iter().map(|piece| char_width(piece.character)).sum()
 }
 
 fn build_line(pieces: Vec<Piece>) -> Line<'static> {
@@ -165,7 +213,7 @@ mod tests {
             .push(Span::styled("bold words", Style::new().bold()));
         let wrapped = wrap_line(line, 5);
         assert_eq!(wrapped.len(), 2);
-        for piece in &wrapped {
+        for (piece, _) in &wrapped {
             assert!(piece.spans.iter().all(|span| {
                 span.style
                     .add_modifier
@@ -178,5 +226,25 @@ mod tests {
     fn empty_lines_are_kept() {
         assert_eq!(lines("", 4), vec![""]);
         assert_eq!(lines("a\n\nb", 4), vec!["a", "", "b"]);
+    }
+
+    #[test]
+    fn wrapped_lines_record_how_to_join_them() {
+        let wrapped = wrap_marked(Text::raw("the quick brown fox".to_string()), 10);
+        assert_eq!(
+            wrapped.continuations,
+            vec![Continuation::None, Continuation::Space]
+        );
+        let split = wrap_marked(Text::raw("abcdefgh".to_string()), 4);
+        assert_eq!(
+            split.continuations,
+            vec![Continuation::None, Continuation::Word]
+        );
+    }
+
+    #[test]
+    fn input_line_starts_map_to_the_wrapped_output() {
+        let wrapped = wrap_marked(Text::raw("the quick brown fox\nb".to_string()), 10);
+        assert_eq!(wrapped.starts, vec![0, 2]);
     }
 }

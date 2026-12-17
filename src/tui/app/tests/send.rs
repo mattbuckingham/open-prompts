@@ -875,7 +875,7 @@ async fn ctrl_y_copies_a_curl_command_without_the_key() {
         .app
         .update(key_with(KeyCode::Char('y'), KeyModifiers::CONTROL));
     match effects.as_slice() {
-        [Effect::CopyToClipboard { text }] => {
+        [Effect::CopyToClipboard { text, .. }] => {
             assert!(text.contains("$ANTHROPIC_API_KEY"), "command: {text}");
             assert!(!text.contains("test-key-0123456789"), "leaked the key");
         }

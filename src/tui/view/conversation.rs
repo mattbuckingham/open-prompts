@@ -3,7 +3,7 @@
 //! as the provider sent them.
 
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Paragraph};
@@ -14,12 +14,59 @@ use crate::storage::{Chat, Message, MessageId, MessageStatus, Role};
 use super::super::action::Action;
 use super::super::app::images::format_bytes;
 use super::super::app::keys::SIDEBAR_KEYS;
-use super::super::app::{App, Conversation, Focus, MessageSpan};
+use super::super::app::{
+    App, CodeLabelLine, Conversation, Focus, LineColumn, MessageSpan, TextSelection,
+};
 use super::super::keymap;
-use super::super::markdown;
+use super::super::markdown::{self, Continuation, Rendered, Wrapped};
 use super::super::screens::key_label;
 use super::super::theme::Theme;
+use super::selection;
 use super::{focus_block, format_cost, format_tokens};
+
+/// Every display line, with the metadata clicks and copy selection need.
+struct BuiltConversation {
+    lines: Vec<Line<'static>>,
+    spans: Vec<MessageSpan>,
+    thinking_starts: Vec<(MessageId, usize)>,
+    continuations: Vec<Continuation>,
+    code_labels: Vec<CodeLabelLine>,
+}
+
+impl BuiltConversation {
+    fn new() -> BuiltConversation {
+        BuiltConversation {
+            lines: Vec::new(),
+            spans: Vec::new(),
+            thinking_starts: Vec::new(),
+            continuations: Vec::new(),
+            code_labels: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, line: Line<'static>) {
+        self.lines.push(line);
+        self.continuations.push(Continuation::None);
+    }
+
+    fn extend_wrapped(&mut self, wrapped: Wrapped) {
+        self.lines.extend(wrapped.text.lines);
+        self.continuations.extend(wrapped.continuations);
+    }
+
+    fn extend_rendered(&mut self, message_id: Option<MessageId>, rendered: Rendered) {
+        let offset = self.lines.len();
+        for label in rendered.code_labels {
+            self.code_labels.push(CodeLabelLine {
+                line: offset + label.line,
+                message_id,
+                block: label.block,
+            });
+        }
+        self.lines.extend(rendered.lines);
+        self.continuations.extend(rendered.continuations);
+    }
+}
 
 /// Draw the conversation, scrolled to `App::scroll_back` lines from the end.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
@@ -36,14 +83,85 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
         return;
     };
 
-    let (lines, spans, thinking_starts) = conversation_lines(app, conversation, inner.width);
-    let max_back = max_scroll_back(lines.len(), inner.height);
+    let built = conversation_lines(app, conversation, inner.width);
+    let max_back = max_scroll_back(built.lines.len(), inner.height);
     app.set_max_scroll_back(max_back);
+    let offset = usize::from(max_back.saturating_sub(app.scroll_back()));
+    let visible = usize::from(inner.height);
+
+    if app.mouse_enabled() && inner.width >= 4 {
+        for label in &built.code_labels {
+            let Some(message_id) = label.message_id else {
+                continue;
+            };
+            if label.line < offset || label.line >= offset.saturating_add(visible) {
+                continue;
+            }
+            let row = u16::try_from(label.line - offset).unwrap_or(u16::MAX);
+            app.record_copy_rect(
+                Rect {
+                    x: inner.x + inner.width - 4,
+                    y: inner.y + row,
+                    width: 4,
+                    height: 1,
+                },
+                message_id,
+                label.block,
+            );
+        }
+    }
+
+    let BuiltConversation {
+        mut lines,
+        spans,
+        thinking_starts,
+        continuations,
+        code_labels,
+    } = built;
+    if let Some(selection) = app.text_selection() {
+        selection::apply_highlight(&mut lines, selection, offset, inner.height, inner.width);
+    }
     app.set_message_spans(spans, thinking_starts, inner.height);
-    let offset = max_back.saturating_sub(app.scroll_back());
+    app.set_conversation_meta(continuations, code_labels);
     let paragraph = Paragraph::new(Text::from(lines)).block(block);
+    let offset = u16::try_from(offset).unwrap_or(u16::MAX);
 
     frame.render_widget(paragraph.scroll((offset, 0)), area);
+}
+
+/// The cell under `point` in the conversation layout after the click's own
+/// state changes, such as selecting the message and adding its marker.
+pub(crate) fn cell_at(app: &App, inner: Rect, point: Position) -> Option<LineColumn> {
+    let conversation = app.conversation()?;
+    if !inner.contains(point) {
+        return None;
+    }
+    let built = conversation_lines(app, conversation, inner.width);
+    let max_back = max_scroll_back(built.lines.len(), inner.height);
+    let offset = usize::from(max_back.saturating_sub(app.scroll_back()));
+    let line = if built.lines.is_empty() {
+        0
+    } else {
+        (offset + usize::from(point.y.saturating_sub(inner.y))).min(built.lines.len() - 1)
+    };
+    let column = point
+        .x
+        .saturating_sub(inner.x)
+        .min(inner.width.saturating_sub(1));
+    Some(LineColumn { line, column })
+}
+
+/// The text of the current drag selection at `width` (the inner width).
+pub(crate) fn selected_text(app: &App, width: u16) -> Option<String> {
+    let selection: TextSelection = app.text_selection()?;
+    let conversation = app.conversation()?;
+    let built = conversation_lines(app, conversation, width);
+    Some(selection::extract_selection(
+        &built.lines,
+        &built.continuations,
+        &built.code_labels,
+        selection,
+    ))
 }
 
 /// The empty conversation pane, naming the key that starts a chat.
@@ -83,27 +201,18 @@ fn draw_empty(frame: &mut Frame, inner: Rect, app: &App) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Every display line, with where each message and each thinking summary sits.
-type ConversationLines = (
-    Vec<Line<'static>>,
-    Vec<MessageSpan>,
-    Vec<(MessageId, usize)>,
-);
-
 /// Build every display line for the conversation, with each message's span and
 /// each thinking summary's line so a click can land on them.
-fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> ConversationLines {
-    let mut lines = Vec::new();
-    let mut spans = Vec::new();
-    let mut thinking_starts = Vec::new();
+fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> BuiltConversation {
+    let mut built = BuiltConversation::new();
     for message in &conversation.messages {
-        let start = lines.len();
+        let start = built.lines.len();
         if message
             .thinking
             .as_deref()
             .is_some_and(|thinking| !thinking.trim().is_empty())
         {
-            thinking_starts.push((message.id, start + 1));
+            built.thinking_starts.push((message.id, start + 1));
         }
         let selected = app.selected_message_id() == Some(message.id);
         let content_width = if selected {
@@ -111,32 +220,37 @@ fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> Con
         } else {
             width
         };
-        append_message(app, message, content_width, &mut lines);
+        append_message(app, message, content_width, &mut built);
         if selected {
             let style = app.theme().warning().add_modifier(Modifier::BOLD);
-            for line in &mut lines[start..] {
+            for line in &mut built.lines[start..] {
                 line.spans.insert(0, Span::styled("▌ ", style));
             }
         }
-        spans.push(MessageSpan {
+        built.spans.push(MessageSpan {
             id: message.id,
             start,
-            end: lines.len(),
+            end: built.lines.len(),
         });
-        lines.push(Line::raw(""));
+        built.push(Line::raw(""));
     }
     if let Some(generation) = app.live_reply(conversation.chat.id) {
-        append_live(app, &conversation.chat, generation, width, &mut lines);
+        append_live(app, &conversation.chat, generation, width, &mut built);
     }
-    while lines.last().is_some_and(|line| line.width() == 0) {
-        lines.pop();
+    while built.lines.last().is_some_and(|line| line.width() == 0) {
+        built.lines.pop();
+        built.continuations.pop();
     }
-    (lines, spans, thinking_starts)
+    built
 }
 
-fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line<'static>>) {
+fn append_wrapped_lines(built: &mut BuiltConversation, lines: Vec<Line<'static>>, width: u16) {
+    built.extend_wrapped(markdown::wrap_marked(Text::from(lines), width));
+}
+
+fn append_message(app: &App, message: &Message, width: u16, built: &mut BuiltConversation) {
     let theme = app.theme();
-    lines.push(role_line(message, theme));
+    built.push(role_line(message, theme));
 
     if let Some(thinking) = &message.thinking
         && !thinking.trim().is_empty()
@@ -146,35 +260,32 @@ fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line
             app.raw_view() || app.thinking_expanded(message.id),
             theme,
             width,
-            lines,
+            built,
         );
     }
 
     if message.status == MessageStatus::Error {
-        for raw in message.content.trim_end_matches('\n').split('\n') {
-            for line in markdown::wrap_text(
-                Text::from(vec![Line::styled(raw.to_string(), theme.error())]),
-                width,
-            )
-            .lines
-            {
-                lines.push(line);
-            }
-        }
+        let lines = message
+            .content
+            .trim_end_matches('\n')
+            .split('\n')
+            .map(|raw| Line::styled(raw.to_string(), theme.error()))
+            .collect();
+        append_wrapped_lines(built, lines, width);
     } else if app.raw_view() {
-        for raw in message.content.trim_end_matches('\n').split('\n') {
-            for line in
-                markdown::wrap_text(Text::from(vec![Line::raw(raw.to_string())]), width).lines
-            {
-                lines.push(line);
-            }
-        }
+        let lines = message
+            .content
+            .trim_end_matches('\n')
+            .split('\n')
+            .map(|raw| Line::raw(raw.to_string()))
+            .collect();
+        append_wrapped_lines(built, lines, width);
     } else {
-        lines.extend(markdown_lines(app, message, width));
+        built.extend_rendered(Some(message.id), markdown_lines(app, message, width));
     }
 
     for attachment in &message.attachments {
-        lines.push(attachment_line(
+        built.push(attachment_line(
             &attachment.filename,
             attachment.width,
             attachment.height,
@@ -184,7 +295,7 @@ fn append_message(app: &App, message: &Message, width: u16, lines: &mut Vec<Line
     }
 
     if let Some(status) = status_line(message, theme) {
-        lines.push(status);
+        built.push(status);
     }
 }
 
@@ -193,30 +304,30 @@ fn append_live(
     chat: &Chat,
     generation: &Generation,
     width: u16,
-    lines: &mut Vec<Line<'static>>,
+    built: &mut BuiltConversation,
 ) {
     let theme = app.theme();
-    lines.push(live_role_line(chat, theme));
+    built.push(live_role_line(chat, theme));
 
     if !generation.thinking.trim().is_empty() {
-        append_thinking(&generation.thinking, app.raw_view(), theme, width, lines);
+        append_thinking(&generation.thinking, app.raw_view(), theme, width, built);
     }
 
     if generation.text.is_empty() {
-        lines.push(Line::styled("…", theme.muted()));
+        built.push(Line::styled("…", theme.muted()));
     } else if app.raw_view() {
-        for raw in generation.text.trim_end_matches('\n').split('\n') {
-            for line in
-                markdown::wrap_text(Text::from(vec![Line::raw(raw.to_string())]), width).lines
-            {
-                lines.push(line);
-            }
-        }
+        let lines = generation
+            .text
+            .trim_end_matches('\n')
+            .split('\n')
+            .map(|raw| Line::raw(raw.to_string()))
+            .collect();
+        append_wrapped_lines(built, lines, width);
     } else {
-        lines.extend(markdown::render(&generation.text, width, theme).lines);
+        built.extend_rendered(None, markdown::render(&generation.text, width, theme));
     }
 
-    lines.push(Line::styled(
+    built.push(Line::styled(
         "streaming — Esc stops",
         theme.muted().add_modifier(Modifier::ITALIC),
     ));
@@ -232,14 +343,13 @@ fn live_role_line(chat: &Chat, theme: Theme) -> Line<'static> {
     ])
 }
 
-fn markdown_lines(app: &App, message: &Message, width: u16) -> Vec<Line<'static>> {
+fn markdown_lines(app: &App, message: &Message, width: u16) -> Rendered {
     if let Some(cached) = app.cached_markdown(message.id, width) {
-        return cached.lines;
+        return cached;
     }
     let rendered = markdown::render(&message.content, width, app.theme());
-    let lines = rendered.lines.clone();
-    app.cache_markdown(message.id, width, rendered);
-    lines
+    app.cache_markdown(message.id, width, rendered.clone());
+    rendered
 }
 
 fn role_line(message: &Message, theme: Theme) -> Line<'static> {
@@ -273,10 +383,10 @@ fn append_thinking(
     expanded: bool,
     theme: Theme,
     width: u16,
-    lines: &mut Vec<Line<'static>>,
+    built: &mut BuiltConversation,
 ) {
     let line_count = thinking.lines().count().max(1);
-    lines.push(Line::styled(
+    built.push(Line::styled(
         format!(
             "Thinking · {line_count} line{} ({})",
             if line_count == 1 { "" } else { "s" },
@@ -288,16 +398,12 @@ fn append_thinking(
         return;
     }
     let style = theme.muted().add_modifier(Modifier::ITALIC);
-    for raw in thinking.trim_end_matches('\n').split('\n') {
-        for line in markdown::wrap_text(
-            Text::from(vec![Line::styled(raw.to_string(), style)]),
-            width,
-        )
-        .lines
-        {
-            lines.push(line);
-        }
-    }
+    let lines = thinking
+        .trim_end_matches('\n')
+        .split('\n')
+        .map(|raw| Line::styled(raw.to_string(), style))
+        .collect();
+    append_wrapped_lines(built, lines, width);
 }
 
 fn attachment_line(
@@ -600,13 +706,13 @@ mod tests {
             .unwrap_or_else(|| panic!("the sample app should have a conversation"));
         assert_eq!(app.cached_entries(), 0);
 
-        let first = conversation_lines(&app, conversation, 40).0;
+        let first = conversation_lines(&app, conversation, 40).lines;
         assert_eq!(app.cached_entries(), 2);
-        let second = conversation_lines(&app, conversation, 40).0;
+        let second = conversation_lines(&app, conversation, 40).lines;
         assert_eq!(app.cached_entries(), 2);
         assert_eq!(first.len(), second.len());
 
-        let other_width = conversation_lines(&app, conversation, 50).0;
+        let other_width = conversation_lines(&app, conversation, 50).lines;
         assert_eq!(app.cached_entries(), 4);
         assert!(other_width.len() <= first.len());
     }

@@ -180,6 +180,7 @@ impl App {
         });
         self.view.selected_message = None;
         self.view.expanded_thinking.clear();
+        self.view.text_selection = None;
         self.clear_render_cache();
         self.view.scroll_back = 0;
         self.focus = Focus::Conversation;

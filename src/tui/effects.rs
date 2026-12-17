@@ -26,6 +26,7 @@ pub(crate) enum UiEvent {
     },
     Copied {
         copy: Result<clipboard::PendingCopy, String>,
+        selection: bool,
     },
 }
 
@@ -43,6 +44,8 @@ pub(crate) enum Effect {
     Send,
     CopyToClipboard {
         text: String,
+        /// Prefix the status with `Selection: `.
+        selection: bool,
     },
     OpenImage {
         path: PathBuf,
@@ -90,7 +93,9 @@ fn perform_one(effect: Effect, app: &mut App, context: &Context) {
         Effect::ExportChat { chat_id } => start_export(app, context, chat_id),
         Effect::ListModels { provider } => start_model_list(app, context, provider),
         Effect::Send => start_send(app, context),
-        Effect::CopyToClipboard { text } => start_copy(app, context, &text),
+        Effect::CopyToClipboard { text, selection } => {
+            start_copy(app, context, &text, selection);
+        }
         Effect::OpenImage { path } => open_image(app, &path),
         Effect::EditPrompt => edit_prompt(app),
         Effect::EditPromptFile { path } => edit_prompt_file(app, &path),
@@ -122,7 +127,7 @@ fn start_send(app: &mut App, context: &Context) {
 }
 
 /// Runs the planned tools on a blocking thread; OSC 52 is written by the UI loop.
-fn start_copy(app: &mut App, context: &Context, text: &str) {
+fn start_copy(app: &mut App, context: &Context, text: &str, selection: bool) {
     let routes = clipboard::plan(app.clipboard_env(), &app.config().settings);
     let text = text.to_string();
     let events = context.events.clone();
@@ -130,7 +135,10 @@ fn start_copy(app: &mut App, context: &Context, text: &str) {
         let result = tokio::task::spawn_blocking(move || clipboard::run_processes(&text, &routes))
             .await
             .map_err(|error| format!("clipboard task failed: {error}"));
-        let _ = events.send(UiEvent::Copied { copy: result });
+        let _ = events.send(UiEvent::Copied {
+            copy: result,
+            selection,
+        });
     });
 }
 
@@ -231,13 +239,14 @@ mod tests {
         perform(
             vec![Effect::CopyToClipboard {
                 text: "hello".to_string(),
+                selection: false,
             }],
             &mut app,
             &context,
         );
 
         match tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv()).await {
-            Ok(Some(UiEvent::Copied { copy })) => {
+            Ok(Some(UiEvent::Copied { copy, .. })) => {
                 let pending = copy.unwrap_or_else(|error| panic!("copy task failed: {error}"));
                 let report = clipboard::complete(pending, &mut |_| Ok(()));
                 assert_eq!(clipboard::status_line(&report), "Copied 5 characters (sh)");

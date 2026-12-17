@@ -274,6 +274,13 @@ pub(crate) const BINDINGS: &[Binding] = &[
     },
     Binding {
         scope: Scope::Conversation,
+        code: KeyCode::Char('c'),
+        modifiers: KeyModifiers::NONE,
+        action: Action::CopyCodeBlock,
+        label: "c",
+    },
+    Binding {
+        scope: Scope::Conversation,
         code: KeyCode::Char('t'),
         modifiers: KeyModifiers::NONE,
         action: Action::ToggleThinking,
@@ -570,6 +577,7 @@ mod tests {
             (KeyCode::Char('r'), Action::RegenerateMessage),
             (KeyCode::Char('d'), Action::DeleteMessage),
             (KeyCode::Char('y'), Action::CopyMessage),
+            (KeyCode::Char('c'), Action::CopyCodeBlock),
             (KeyCode::Char('t'), Action::ToggleThinking),
             (KeyCode::Char('o'), Action::OpenImage),
             (KeyCode::Char('l'), Action::ShowMessageExchange),
@@ -704,7 +712,7 @@ mod tests {
             ('r', Action::RenameChat, Some(Action::RegenerateMessage)),
             ('u', Action::NextUnreadChat, None),
             ('p', Action::TogglePin, None),
-            ('c', Action::DuplicateChat, None),
+            ('c', Action::DuplicateChat, Some(Action::CopyCodeBlock)),
             ('d', Action::DeleteChat, Some(Action::DeleteMessage)),
             ('x', Action::ExportChat, None),
         ];
