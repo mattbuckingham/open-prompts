@@ -22,6 +22,46 @@ pub(super) enum ArrowMove {
     Stay,
 }
 
+/// Which way to reveal an off-screen selected message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RevealDirection {
+    Up,
+    Down,
+    Nearest,
+}
+
+fn reveal_direction(delta: isize) -> RevealDirection {
+    if delta < 0 {
+        RevealDirection::Up
+    } else {
+        RevealDirection::Down
+    }
+}
+
+/// The scroll offset that reveals an entirely off-screen message, or `None`
+/// when any line of it is already in the visible window.
+pub(super) fn reveal_offset(
+    span: (usize, usize),
+    offset: usize,
+    visible_rows: usize,
+    direction: RevealDirection,
+) -> Option<usize> {
+    let bottom = offset.saturating_add(visible_rows);
+    if span.0 < bottom && span.1 > offset {
+        return None;
+    }
+    let reveal_end = match direction {
+        RevealDirection::Up => true,
+        RevealDirection::Down => false,
+        RevealDirection::Nearest => span.1 <= offset,
+    };
+    Some(if reveal_end {
+        span.1.saturating_sub(visible_rows)
+    } else {
+        span.0
+    })
+}
+
 /// `offset` is the first visible line and `visible_rows` is the pane height.
 /// An arrow scrolls through a tall message until its relevant edge is visible,
 /// then steps to the neighbouring message when there is one.
@@ -91,7 +131,7 @@ impl App {
             return;
         }
         self.view.move_message_selection(delta);
-        self.scroll_selected_into_view();
+        self.scroll_selected_into_view(reveal_direction(delta));
         self.needs_redraw = true;
     }
 
@@ -107,7 +147,7 @@ impl App {
         let visible = usize::from(self.view.visible_rows.get()).max(1);
         let mut offset = max_back.saturating_sub(usize::from(self.view.scroll_back));
         if span.end <= offset || span.start >= offset.saturating_add(visible) {
-            self.scroll_selected_into_view();
+            self.scroll_selected_into_view(RevealDirection::Nearest);
             offset = max_back.saturating_sub(usize::from(self.view.scroll_back));
         }
         let has_neighbor = self.selected_has_neighbor(delta);
@@ -125,7 +165,7 @@ impl App {
             }
             ArrowMove::Step => {
                 self.view.move_message_selection(delta);
-                self.scroll_selected_into_view();
+                self.scroll_selected_into_view(reveal_direction(delta));
             }
             ArrowMove::Stay => {}
         }
@@ -176,19 +216,14 @@ impl App {
     /// A selection made while the message is off-screen moves the scroll window
     /// to it instead of leaving the marker hidden. Nothing to scroll against
     /// until the view has drawn the open chat once.
-    fn scroll_selected_into_view(&mut self) {
+    fn scroll_selected_into_view(&mut self, direction: RevealDirection) {
         let Some(span) = self.selected_span() else {
             return;
         };
-        let start = span.start;
         let height = usize::from(self.view.visible_rows.get()).max(1);
         let max_back = usize::from(self.view.max_scroll_back.get());
         let offset = max_back.saturating_sub(usize::from(self.view.scroll_back));
-        let desired = if start < offset {
-            start
-        } else if start >= offset + height {
-            start + 1 - height
-        } else {
+        let Some(desired) = reveal_offset((span.start, span.end), offset, height, direction) else {
             return;
         };
         let desired = desired.min(max_back);
