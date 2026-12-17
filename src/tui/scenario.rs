@@ -35,6 +35,7 @@ use super::view;
 mod mock;
 mod mouse_tests;
 mod scroll_tests;
+mod t42_tests;
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 

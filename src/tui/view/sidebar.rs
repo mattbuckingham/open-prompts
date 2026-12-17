@@ -145,7 +145,14 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &App, theme: Theme) {
         .iter()
         .skip(app.list_top())
         .take(visible)
-        .map(|chat| chat_item(chat, app.is_streaming(chat.id), theme))
+        .map(|chat| {
+            chat_item(
+                chat,
+                app.is_streaming(chat.id),
+                app.is_unread(chat.id),
+                theme,
+            )
+        })
         .collect::<Vec<_>>();
 
     let mut state = ListState::default();
@@ -164,19 +171,23 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &App, theme: Theme) {
     );
 }
 
-fn chat_item(chat: &ChatSummary, streaming: bool, theme: Theme) -> ListItem<'static> {
+fn chat_item(chat: &ChatSummary, streaming: bool, unread: bool, theme: Theme) -> ListItem<'static> {
     let pin = if chat.pinned { "*" } else { " " };
     let live = if streaming { "~" } else { " " };
     // The live mark sits before the title so a long title cannot hide it.
-    let title = Line::from(vec![
+    let mut title_spans = vec![
         Span::styled(pin, theme.warning()),
         Span::styled(live, theme.success()),
         Span::raw(" "),
-        Span::styled(
-            chat.title.clone(),
-            Style::new().add_modifier(Modifier::BOLD),
-        ),
-    ]);
+    ];
+    if unread {
+        title_spans.push(Span::styled("• ", theme.accent()));
+    }
+    title_spans.push(Span::styled(
+        chat.title.clone(),
+        Style::new().add_modifier(Modifier::BOLD),
+    ));
+    let title = Line::from(title_spans);
     let target = Line::from(vec![
         Span::raw("   "),
         Span::styled(chat.model.clone(), theme.muted()),

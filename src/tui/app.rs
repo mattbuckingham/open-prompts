@@ -163,6 +163,7 @@ pub(crate) struct ChatList {
     pub(super) search: String,
     pub(super) search_due: Option<Instant>,
     pub(super) search_focused: bool,
+    pub(super) unread: HashSet<ChatId>,
 }
 
 impl ChatList {
@@ -174,6 +175,7 @@ impl ChatList {
             search: String::new(),
             search_due: None,
             search_focused: false,
+            unread: HashSet::new(),
         }
     }
 
@@ -515,6 +517,14 @@ impl App {
 
     pub(crate) fn search_focused(&self) -> bool {
         self.list.search_focused
+    }
+
+    pub(crate) fn is_unread(&self, chat_id: ChatId) -> bool {
+        self.list.unread.contains(&chat_id)
+    }
+
+    pub(crate) fn has_unread_chats(&self) -> bool {
+        !self.list.unread.is_empty()
     }
 
     pub(crate) fn status(&self) -> Option<&str> {

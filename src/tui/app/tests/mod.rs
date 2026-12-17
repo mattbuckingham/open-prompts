@@ -100,6 +100,10 @@ impl App {
         self.list.list_top = 0;
     }
 
+    pub(crate) fn set_unread_for_test(&mut self, chat_id: crate::storage::ChatId) {
+        self.list.unread.insert(chat_id);
+    }
+
     pub(crate) fn screen_mut_for_test(&mut self) -> Option<&mut Screen> {
         self.screen.as_mut()
     }

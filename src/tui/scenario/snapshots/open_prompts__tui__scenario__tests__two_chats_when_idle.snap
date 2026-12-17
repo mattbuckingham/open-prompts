@@ -5,7 +5,7 @@ expression: scenario.screen()
 " First chat · anthropic:claude-opus-5-5 · prompt: none                                                                  "
 "┌ Chats ────────── + New ┐┌ Conversation ──────────────────────────────────────────────────────────────────────────────┐"
 "│> search…               ││You                                                                                         │"
-"│   Second chat          ││from the second chat                                                                        │"
+"│   • Second chat        ││from the second chat                                                                        │"
 "│   claude-opus-5-5      ││                                                                                            │"
 "│   First chat           ││Assistant · anthropic:claude-opus-5-5                                                       │"
 "│   claude-opus-5-5      ││Hello, world                                                                                │"

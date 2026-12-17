@@ -144,7 +144,7 @@ fn fitted_hints(app: &App, width: u16) -> Vec<Hint> {
             vec![(keymap::first_label(Action::FocusSearch), "search")],
             "new chat",
         ),
-        Focus::Sidebar => (sidebar_hints(), "new"),
+        Focus::Sidebar => (sidebar_hints(app), "new"),
         Focus::Conversation => (conversation_hints(app), "new"),
         Focus::Prompt if app.conversation().is_none() => (
             vec![(keymap::first_label(Action::FocusNext), "focus")],
@@ -165,15 +165,17 @@ fn search_hints() -> Vec<Hint> {
     SEARCH_KEYS.to_vec()
 }
 
-fn sidebar_hints() -> Vec<Hint> {
-    vec![
-        (key_label(SIDEBAR_KEYS, "open"), "open"),
-        (keymap::first_label(Action::RenameChat), "rename"),
-        (keymap::first_label(Action::TogglePin), "pin"),
-        (keymap::first_label(Action::DuplicateChat), "dup"),
-        (keymap::first_label(Action::DeleteChat), "delete"),
-        (keymap::first_label(Action::ExportChat), "export"),
-    ]
+fn sidebar_hints(app: &App) -> Vec<Hint> {
+    let mut hints = vec![(key_label(SIDEBAR_KEYS, "open"), "open")];
+    if app.has_unread_chats() {
+        hints.push((keymap::first_label(Action::NextUnreadChat), "next unread"));
+    }
+    hints.push((keymap::first_label(Action::RenameChat), "rename"));
+    hints.push((keymap::first_label(Action::TogglePin), "pin"));
+    hints.push((keymap::first_label(Action::DuplicateChat), "dup"));
+    hints.push((keymap::first_label(Action::DeleteChat), "delete"));
+    hints.push((keymap::first_label(Action::ExportChat), "export"));
+    hints
 }
 
 fn prompt_hints(app: &App) -> Vec<Hint> {
@@ -513,6 +515,14 @@ mod tests {
         press(&mut prompt_no_chat, KeyCode::Tab);
         let line = hints(&prompt_no_chat, 80);
         assert!(line.contains("Tab focus"), "`{line}`");
+
+        let mut unread = with_chats();
+        unread.set_unread_for_test(1);
+        let line = hints(&unread, 120);
+        assert!(
+            line.contains("Enter open · u next unread · r rename"),
+            "unread: `{line}`"
+        );
     }
 
     #[test]

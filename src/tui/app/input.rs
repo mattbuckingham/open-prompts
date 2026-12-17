@@ -297,6 +297,7 @@ impl App {
             Action::NewChat => self.open_picker(PickerPurpose::NewChat),
             Action::ChangeTarget => self.open_picker(PickerPurpose::ChangeTarget),
             Action::RenameChat => self.open_rename(),
+            Action::NextUnreadChat => self.next_unread_chat(),
             Action::TogglePin => self.toggle_pin(),
             Action::DuplicateChat => self.duplicate_selected(),
             Action::DeleteChat => self.confirm_delete(),
@@ -370,6 +371,13 @@ impl App {
         }
 
         let suggestions = super::target::model_suggestions(&self.config, &configured);
+        let recent = match self.store.recent_targets(5) {
+            Ok(recent) => recent,
+            Err(error) => {
+                self.status = Some(format!("Cannot load recent targets: {error}"));
+                Vec::new()
+            }
+        };
         let effects = configured
             .iter()
             .cloned()
@@ -378,6 +386,7 @@ impl App {
         self.screen = Some(Screen::Picker(ModelPicker::new(
             purpose,
             configured,
+            recent,
             suggestions,
         )));
         effects

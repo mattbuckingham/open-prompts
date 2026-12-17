@@ -113,6 +113,31 @@ fn escape_closes_the_picker_without_creating_a_chat() {
 }
 
 #[test]
+fn next_unread_chat_opens_below_the_open_one_and_wraps() {
+    let mut app = app_with_titles(&["First", "Second", "Third"]);
+    let top = app.list.chats[0].id;
+    let middle = app.list.chats[1].id;
+    let bottom = app.list.chats[2].id;
+    app.open_chat(middle);
+    app.set_unread_for_test(bottom);
+    app.set_unread_for_test(top);
+
+    app.next_unread_chat();
+    assert_eq!(
+        app.conversation().map(|conversation| conversation.chat.id),
+        Some(bottom)
+    );
+    assert!(!app.is_unread(bottom));
+
+    app.next_unread_chat();
+    assert_eq!(
+        app.conversation().map(|conversation| conversation.chat.id),
+        Some(top)
+    );
+    assert!(!app.is_unread(top));
+}
+
+#[test]
 fn enter_opens_the_selected_chat_and_loads_its_messages() {
     let mut app = app_with_titles(&["First", "Second"]);
     let chat_id = app.list.chats[0].id;
