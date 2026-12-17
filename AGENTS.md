@@ -101,7 +101,7 @@ library when it is just as clear.
 
 ## How to work (git, branches and PRs)
 
-The repo is `mattbuckingham/open-prompts` (private). A CI path guard enforces branch prefixes:
+The repo is `mattbuckingham/open-prompts` (public). A CI path guard enforces branch prefixes:
 
 | Branch prefix | Who | May change |
 |---|---|---|
