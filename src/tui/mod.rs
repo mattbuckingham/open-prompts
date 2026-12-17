@@ -212,6 +212,9 @@ async fn event_loop(
                     effects::UiEvent::Exported { result } => {
                         app.export_finished(result);
                     }
+                    effects::UiEvent::Copied { copy } => {
+                        finish_copy(terminal, &mut app, copy);
+                    }
                 }
             }
         }
@@ -225,6 +228,27 @@ async fn event_loop(
     }
 
     Ok(None)
+}
+
+/// Writes any OSC 52 sequence through the terminal between frames, then shows
+/// the clipboard status line.
+fn finish_copy(
+    terminal: &mut TuiTerminal,
+    app: &mut App,
+    copy: Result<clipboard::PendingCopy, String>,
+) {
+    let status = match copy {
+        Ok(pending) => {
+            let writer = terminal.backend_mut();
+            let report = clipboard::complete(pending, &mut |sequence| {
+                writer.write_all(sequence.as_bytes())?;
+                std::io::Write::flush(writer)
+            });
+            clipboard::status_line(&report)
+        }
+        Err(error) => format!("Cannot copy: {error}"),
+    };
+    app.set_status(status);
 }
 
 /// Returns false when the event stream ended.

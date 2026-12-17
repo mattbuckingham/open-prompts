@@ -29,6 +29,7 @@ use crate::engine::{self, AppEvent};
 use crate::storage::{ChatId, NewChat, Store};
 
 use super::app::App;
+use super::clipboard::{self, ClipboardEnv};
 use super::effects::{self, Context, Effect, UiEvent};
 use super::view;
 
@@ -36,6 +37,7 @@ mod mock;
 mod mouse_tests;
 mod scroll_tests;
 mod t42_tests;
+mod t45_tests;
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -125,6 +127,7 @@ impl Scenario {
 
         let mut app = App::test_app_with(config, store, directory.path().to_path_buf());
         app.set_screen_size(width, height);
+        app.set_clipboard_env_for_test(ClipboardEnv::none());
 
         let client = match engine::new_client() {
             Ok(client) => client,
@@ -338,6 +341,15 @@ impl Scenario {
         match event {
             UiEvent::Models { provider, result } => self.app.models_loaded(provider, result),
             UiEvent::Exported { result } => self.app.export_finished(result),
+            UiEvent::Copied { copy } => {
+                let status = match copy {
+                    Ok(pending) => {
+                        clipboard::status_line(&clipboard::complete(pending, &mut |_| Ok(())))
+                    }
+                    Err(error) => format!("Cannot copy: {error}"),
+                };
+                self.app.set_status(status);
+            }
         }
     }
 

@@ -10,7 +10,7 @@ use crate::target::Target;
 
 use super::models::model_from;
 use super::providers::blank_provider;
-use super::{Config, ConfigError, ProviderConfig, ProviderType, Settings};
+use super::{ClipboardMode, Config, ConfigError, ProviderConfig, ProviderType, Settings};
 
 impl Config {
     /// Built-in providers keep omitted fields; new ones need `type` and `base_url`.
@@ -212,8 +212,26 @@ fn settings_with(defaults: &Settings, table: &toml::Table) -> Result<Settings, C
             "image_warn_bytes" => settings.image_warn_bytes = u64_field(context, field, value)?,
             "theme" => settings.theme = string_field(context, field, value)?,
             "mouse" => settings.mouse = bool_field(context, field, value)?,
+            "clipboard" => {
+                let name = string_field(context, field, value)?;
+                settings.clipboard = ClipboardMode::parse(&name).ok_or_else(|| {
+                    invalid(context, field, "must be one of auto, osc52 or command")
+                })?;
+            }
+            "clipboard_command" => {
+                settings.clipboard_command = Some(command_field(context, field, value)?);
+            }
             other => return Err(unknown_field(context, other)),
         }
+    }
+
+    if settings.clipboard == ClipboardMode::Command && settings.clipboard_command.is_none() {
+        return Err(ConfigError::InvalidField {
+            context: context.to_string(),
+            problem:
+                "`clipboard = \"command\"` needs `clipboard_command` (an argv list, text on stdin)"
+                    .to_string(),
+        });
     }
 
     // A changed `prompts_dir` moves the default prompt file with it, unless the
@@ -269,6 +287,27 @@ fn u64_field(context: &str, field: &str, value: &toml::Value) -> Result<u64, Con
         )
     })?;
     u64::try_from(number).map_err(|_| invalid(context, field, "must be a non-negative integer"))
+}
+
+fn command_field(
+    context: &str,
+    field: &str,
+    value: &toml::Value,
+) -> Result<Vec<String>, ConfigError> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| invalid(context, field, "must be an array of strings"))?;
+    if items.is_empty() {
+        return Err(invalid(context, field, "must not be empty"));
+    }
+    let mut argv = Vec::with_capacity(items.len());
+    for item in items {
+        let part = item
+            .as_str()
+            .ok_or_else(|| invalid(context, field, "must be an array of strings"))?;
+        argv.push(part.to_string());
+    }
+    Ok(argv)
 }
 
 fn models_field(
@@ -748,6 +787,56 @@ prompts_dir = "/prompts"
         let config = Config::from_toml("[settings]\n", Path::new("/cfg"))?;
         assert!(config.settings.mouse);
         Ok(())
+    }
+
+    #[test]
+    fn clipboard_settings_parse_and_default_to_auto() -> Result<(), Box<dyn Error>> {
+        let defaults = Config::from_toml("[settings]\n", Path::new("/cfg"))?;
+        assert_eq!(defaults.settings.clipboard, ClipboardMode::Auto);
+        assert_eq!(defaults.settings.clipboard_command, None);
+
+        let text = r#"
+[settings]
+clipboard = "command"
+clipboard_command = ["wl-copy", "--type", "text/plain"]
+"#;
+        let config = Config::from_toml(text, Path::new("/cfg"))?;
+        assert_eq!(config.settings.clipboard, ClipboardMode::Command);
+        assert_eq!(
+            config.settings.clipboard_command,
+            Some(vec![
+                "wl-copy".to_string(),
+                "--type".to_string(),
+                "text/plain".to_string(),
+            ])
+        );
+
+        let osc52 = Config::from_toml("[settings]\nclipboard = \"osc52\"\n", Path::new("/cfg"))?;
+        assert_eq!(osc52.settings.clipboard, ClipboardMode::Osc52);
+        Ok(())
+    }
+
+    #[test]
+    fn clipboard_command_mode_needs_a_command() {
+        let error = from_toml_error("[settings]\nclipboard = \"command\"\n");
+        let text = error.to_string();
+        assert!(text.contains("clipboard_command"), "error: {text}");
+        assert!(text.contains("clipboard"), "error: {text}");
+    }
+
+    #[test]
+    fn an_unknown_clipboard_mode_is_rejected() {
+        let error = from_toml_error("[settings]\nclipboard = \"bogus\"\n");
+        assert!(error.to_string().contains("clipboard"), "error: {error}");
+        assert!(
+            error.to_string().contains("auto, osc52 or command"),
+            "error: {error}"
+        );
+        let error = from_toml_error("[settings]\nclipboard_command = []\n");
+        assert!(
+            error.to_string().contains("clipboard_command"),
+            "error: {error}"
+        );
     }
 
     #[test]

@@ -1429,7 +1429,7 @@ seem to send the text to my system clipboard." Two causes, found on main (a74770
 T45 makes `y` reach the clipboard and tell the truth; T46 gives in-app ways to copy just what
 you want. T45 first: T46's copies go through it. Neither changes the mouse fixes in T43.
 
-### [ ] T45. Copy reaches the system clipboard, with honest feedback (F8 Copying, F8.5–F8.7)
+### [x] T45. Copy reaches the system clipboard, with honest feedback (F8 Copying, F8.5–F8.7)
 - **Routes** (`tui/clipboard.rs`, rewrite the module doc). Replace `copy(text)` with:
   - a pure `plan(env: &ClipboardEnv, settings) -> Vec<Route>` where `ClipboardEnv` holds what
     it needs to decide (`WAYLAND_DISPLAY`, `DISPLAY`, `TMUX`, `SSH_TTY`/`SSH_CONNECTION`, the OS,
@@ -1597,3 +1597,4 @@ Needs T45.
 - T41 — 2026-12-17 — PR #72 — Model prices and context windows in `[models]`, cache/reasoning usage from every adapter, migration 2 for usage/cost/first-token timing, cost estimates, reply usage footer, sidebar context panel, hidden-sidebar header summary and help prices note.
 - T44 — 2026-12-17 — PR #3 — Off-screen message selection reveals by the edge in the direction of travel, so ↑ reads tall replies from their end without jumping; Alt/Ctrl+↑/↓ follow the same rule; scenario and unit tests cover F10.20.
 - T42 — 2026-12-17 — PR #5 — In-memory unread marks with sidebar dot, `u` next unread chat with footer hint, recent-target storage query and picker Recent group with de-duplication and filter ordering.
+- T45 — 2026-12-17 — PR #6 — Clipboard routes (`wl-copy`/`xclip`/`xsel`/`pbcopy`, tmux `load-buffer -w -` with OSC 52 fallback, OSC 52 via the terminal handle), `clipboard`/`clipboard_command` settings, honest per-route status text, Copying help section, scenario and tmux clipboard tests.

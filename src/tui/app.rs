@@ -20,6 +20,7 @@ use crate::storage::{
 };
 
 use super::action::Action;
+use super::clipboard::{self, ClipboardEnv};
 use super::keymap;
 use super::screens::attach_path::AttachPath;
 use super::screens::confirm::Confirm;
@@ -394,6 +395,7 @@ pub(crate) struct App {
     new_chat_rects: RefCell<Vec<Rect>>,
     target_rect: RefCell<Option<Rect>>,
     footer_keys: RefCell<Vec<(Rect, KeyEvent)>>,
+    clipboard_env: ClipboardEnv,
 }
 
 impl App {
@@ -429,6 +431,7 @@ impl App {
             new_chat_rects: RefCell::new(Vec::new()),
             target_rect: RefCell::new(None),
             footer_keys: RefCell::new(Vec::new()),
+            clipboard_env: ClipboardEnv::detect(),
         };
         app.reload_chats();
         let mut notices = Vec::new();
@@ -446,6 +449,19 @@ impl App {
 
     pub(crate) fn config(&self) -> &Config {
         &self.config
+    }
+
+    pub(crate) fn clipboard_env(&self) -> &ClipboardEnv {
+        &self.clipboard_env
+    }
+
+    pub(crate) fn clipboard_summary(&self) -> String {
+        clipboard::describe(&clipboard::plan(&self.clipboard_env, &self.config.settings))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_clipboard_env_for_test(&mut self, env: ClipboardEnv) {
+        self.clipboard_env = env;
     }
 
     pub(crate) fn data_dir(&self) -> &Path {
