@@ -80,7 +80,7 @@ src/
     editor.rs          suspend terminal, run $VISUAL/$EDITOR, resume
     scenario.rs        #[cfg(test)] scenario harness: App + TestBackend + wiremock, key
                        sequences, screen snapshots with cursor/focus/status (T27a)
-    clipboard.rs       OSC 52 copy
+    clipboard.rs       copy routes: native tool (wl-copy/xclip/xsel/pbcopy), OSC 52, tmux (T45)
     markdown/          mod.rs, render.rs (pulldown-cmark → ratatui Text), wrap.rs
     highlight.rs       lazy syntect (OnceLock) for fenced code blocks; one syntect theme
                        per app theme (bundled, or vendored from themes/, T33)
@@ -140,6 +140,8 @@ pub struct Settings {
     pub log_bodies: bool,                      // true
     pub image_warn_bytes: u64,                 // 5_000_000
     pub theme: String,                         // "dark" | "light" | "gruvbox-dark" | … (F10)
+    pub clipboard: ClipboardMode,              // Auto | Osc52 | Command (T45)
+    pub clipboard_command: Option<Vec<String>>,// argv, text on stdin
 }
 ```
 
