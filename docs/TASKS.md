@@ -1495,7 +1495,7 @@ you want. T45 first: T46's copies go through it. Neither changes the mouse fixes
     and `tmux show-buffer` prints the reply's text (F8.6).
 - **Checks:** CI checks pass. No new crate. The PR says which test covers F8.5–F8.7.
 
-### [ ] T46. Copy just what you want: code blocks and in-pane drag selection (F8 Copying, F8.8–F8.9)
+### [x] T46. Copy just what you want: code blocks and in-pane drag selection (F8 Copying, F8.8–F8.9)
 Needs T45.
 - **`c` copies a code block** from the selected message (`Action::CopyCodeBlock`, keymap next
   to `y`, footer hint `c code` only when the message has a block, help, palette). Find blocks
@@ -1598,3 +1598,4 @@ Needs T45.
 - T44 — 2026-12-17 — PR #3 — Off-screen message selection reveals by the edge in the direction of travel, so ↑ reads tall replies from their end without jumping; Alt/Ctrl+↑/↓ follow the same rule; scenario and unit tests cover F10.20.
 - T42 — 2026-12-17 — PR #5 — In-memory unread marks with sidebar dot, `u` next unread chat with footer hint, recent-target storage query and picker Recent group with de-duplication and filter ordering.
 - T45 — 2026-12-17 — PR #6 — Clipboard routes (`wl-copy`/`xclip`/`xsel`/`pbcopy`, tmux `load-buffer -w -` with OSC 52 fallback, OSC 52 via the terminal handle), `clipboard`/`clipboard_command` settings, honest per-route status text, Copying help section, scenario and tmux clipboard tests.
+- T46 — 2026-12-17 — PR #7 — `c` copies fenced/indented code blocks (pick list for several), clickable `copy` label lines on fenced blocks, conversation drag selection with reversed highlight and wrap-aware copy text (`Selection: ` status), help and snapshot updates.
