@@ -53,7 +53,9 @@ async fn the_export_effect_writes_files_and_reports_back() {
         UiEvent::Exported { result } => {
             result.unwrap_or_else(|error| panic!("the export failed: {error}"));
         }
-        UiEvent::Models { .. } => panic!("the export task sent the wrong event"),
+        UiEvent::Models { .. } | UiEvent::Copied { .. } => {
+            panic!("the export task sent the wrong event")
+        }
     }
     assert!(
         directory
@@ -100,7 +102,9 @@ async fn the_list_models_effect_reports_the_live_models() {
                 Err(error) => panic!("the model list failed: {error}"),
             }
         }
-        UiEvent::Exported { .. } => panic!("the model task sent the wrong event"),
+        UiEvent::Exported { .. } | UiEvent::Copied { .. } => {
+            panic!("the model task sent the wrong event")
+        }
     }
 }
 
@@ -137,6 +141,8 @@ async fn the_list_models_effect_reports_a_provider_error() {
                 "unexpected error: {error}"
             ),
         },
-        UiEvent::Exported { .. } => panic!("the model task sent the wrong event"),
+        UiEvent::Exported { .. } | UiEvent::Copied { .. } => {
+            panic!("the model task sent the wrong event")
+        }
     }
 }

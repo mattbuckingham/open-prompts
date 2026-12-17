@@ -60,7 +60,13 @@ pub(crate) struct HelpLayout {
 }
 
 /// Draw the help screen over `area` and report its scroll limits.
-pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> HelpLayout {
+pub(crate) fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    theme: Theme,
+    scroll: u16,
+    clipboard: &str,
+) -> HelpLayout {
     super::clear(frame, area);
     theme::fill(frame, area, theme);
     let block = Block::bordered()
@@ -104,7 +110,7 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, theme: Theme, scroll: u16) -> 
         .map(|pane| pane.width)
         .min()
         .unwrap_or(inner.width);
-    let columns = split_sections(theme, column_width);
+    let columns = split_sections(theme, column_width, clipboard);
     let longest = columns[0].len().max(columns[1].len());
     let page_rows = rows[1].height.max(1);
     let max =
@@ -159,7 +165,7 @@ fn intro_text() -> String {
 }
 
 /// Build the two columns, adding each section to the shorter side.
-fn split_sections(theme: Theme, width: u16) -> [Vec<Line<'static>>; 2] {
+fn split_sections(theme: Theme, width: u16, clipboard: &str) -> [Vec<Line<'static>>; 2] {
     let mut columns: [Vec<Line<'static>>; 2] = [Vec::new(), Vec::new()];
     for section in SECTIONS {
         let side = if columns[0].len() <= columns[1].len() {
@@ -183,7 +189,31 @@ fn split_sections(theme: Theme, width: u16) -> [Vec<Line<'static>>; 2] {
         1
     };
     append_clashes(&mut columns[side], theme, width);
+    let side = if columns[0].len() <= columns[1].len() {
+        0
+    } else {
+        1
+    };
+    append_copying(&mut columns[side], clipboard, theme, width);
     columns
+}
+
+fn append_copying(lines: &mut Vec<Line<'static>>, clipboard: &str, theme: Theme, width: u16) {
+    let heading_style = theme.accent().add_modifier(Modifier::BOLD);
+    push_text(lines, "COPYING", 1, heading_style, width);
+    let notes = [
+        format!("Clipboard: {clipboard}"),
+        "Install wl-clipboard (Wayland) or xclip (X11).".to_string(),
+        "In tmux add: set -g set-clipboard on".to_string(),
+        "GNOME Terminal, Ptyxis and Tilix ignore OSC 52; or set clipboard_command.".to_string(),
+        format!(
+            "{} hides the sidebar so a Shift+drag terminal selection picks up less.",
+            keymap::first_label(Action::ToggleSidebar)
+        ),
+    ];
+    for note in notes {
+        push_text(lines, &note, 1, theme.muted(), width);
+    }
 }
 
 fn append_section(lines: &mut Vec<Line<'static>>, section: HelpSection, theme: Theme, width: u16) {
@@ -275,7 +305,15 @@ mod tests {
             page_rows: 1,
         };
         terminal
-            .draw(|frame| layout = draw(frame, frame.area(), Theme::Dark, scroll))
+            .draw(|frame| {
+                layout = draw(
+                    frame,
+                    frame.area(),
+                    Theme::Dark,
+                    scroll,
+                    "wl-copy, then tmux",
+                );
+            })
             .unwrap_or_else(|error| panic!("failed to draw the help screen: {error}"));
         (terminal.backend().to_string(), layout)
     }
@@ -333,6 +371,15 @@ mod tests {
             }
         }
         assert!(seen.contains("KEY CLASHES"), "key clashes missing:\n{seen}");
+        assert!(seen.contains("COPYING"), "copying section missing:\n{seen}");
+        assert!(
+            seen.contains("Clipboard: wl-copy, then tmux"),
+            "planned clipboard routes missing:\n{seen}"
+        );
+        assert!(
+            seen.contains("set -g set-clipboard on"),
+            "the tmux clipboard fix is missing:\n{seen}"
+        );
     }
 
     #[test]
@@ -352,7 +399,7 @@ mod tests {
         let height = 38;
         draw_at(0, width, height);
         let column_width = (width - 2) / 2;
-        let columns = split_sections(Theme::Dark, column_width);
+        let columns = split_sections(Theme::Dark, column_width, "wl-copy, then tmux");
         let mut scroll = 0;
         let mut pages = Vec::new();
         loop {
@@ -391,7 +438,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("failed to create the test terminal: {error}"));
         terminal
             .draw(|frame| {
-                draw(frame, frame.area(), Theme::GruvboxDark, 0);
+                draw(frame, frame.area(), Theme::GruvboxDark, 0, "OSC 52");
             })
             .unwrap_or_else(|error| panic!("failed to draw the help screen: {error}"));
         let screen = terminal.backend().to_string();

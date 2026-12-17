@@ -277,6 +277,24 @@ fn seed_messages(database: &Path, chat_id: ChatId, contents: &[&str]) {
     }
 }
 
+fn seed_assistant_message(database: &Path, chat_id: ChatId, content: &str) {
+    let mut store = match Store::open(database) {
+        Ok(store) => store,
+        Err(error) => panic!("failed to open the seed database: {error}"),
+    };
+    store
+        .append_message(
+            chat_id,
+            &NewMessage::assistant(
+                content.to_string(),
+                "anthropic".to_string(),
+                "claude-opus-5-5".to_string(),
+            ),
+            &[],
+        )
+        .unwrap_or_else(|error| panic!("failed to seed a reply: {error}"));
+}
+
 /// The 0-based cell where `text` first appears on a captured screen.
 fn find_cell(screen: &str, text: &str) -> (u16, u16) {
     for (row, line) in screen.lines().enumerate() {
@@ -600,6 +618,49 @@ async fn mouse_capture_is_off_while_the_editor_runs() {
     }
     session.wait_for("edited by the editor");
     session.wait_for_format("#{mouse_sgr_flag}", "1");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "real-terminal tmux smoke test; run with cargo test --test tmux -- --ignored"]
+async fn copying_a_reply_puts_it_in_the_tmux_buffer() {
+    if !tmux_available() {
+        eprintln!("tmux is not installed; skipping the clipboard smoke test");
+        return;
+    }
+    let server = MockServer::start().await;
+    let env = TestEnv::new();
+    env.write_config(&server, "clipboard = \"osc52\"");
+    let chat_id = seed_chats(&env.database(), &["Copy chat"]);
+    seed_messages(&env.database(), chat_id, &["question"]);
+    seed_assistant_message(&env.database(), chat_id, "reply text for tmux");
+
+    let session = Session::start(&env.script());
+    session.wait_for("Enter open");
+    session.send(&["Enter"]);
+    let screen = session.wait_for("reply text for tmux");
+    let (column, row) = find_cell(&screen, "reply text for tmux");
+    session.send_mouse(0, column, row, true);
+    session.send_mouse(0, column, row, false);
+    session.wait_for("e edit");
+    session.send(&["y"]);
+
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        let output = Command::new("tmux").arg("show-buffer").output();
+        if let Ok(output) = output
+            && output.status.success()
+            && String::from_utf8_lossy(&output.stdout).contains("reply text for tmux")
+        {
+            break;
+        }
+        if Instant::now() >= deadline {
+            panic!(
+                "timed out waiting for the tmux buffer; screen:\n{}",
+                session.capture()
+            );
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

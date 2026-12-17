@@ -182,6 +182,24 @@ pub(crate) enum KeySource {
     None,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardMode {
+    Auto,
+    Osc52,
+    Command,
+}
+
+impl ClipboardMode {
+    pub fn parse(name: &str) -> Option<ClipboardMode> {
+        match name {
+            "auto" => Some(ClipboardMode::Auto),
+            "osc52" => Some(ClipboardMode::Osc52),
+            "command" => Some(ClipboardMode::Command),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub default_target: String,
@@ -195,6 +213,9 @@ pub struct Settings {
     /// Capture hides the terminal's text selection; hold Shift (Option on macOS
     /// terminals) to select text, or turn this off.
     pub mouse: bool,
+    pub clipboard: ClipboardMode,
+    /// Argv run with `clipboard = "command"`; the text goes to its stdin.
+    pub clipboard_command: Option<Vec<String>>,
 }
 
 impl Settings {
@@ -209,6 +230,8 @@ impl Settings {
             image_warn_bytes: 5_000_000,
             theme: "dark".to_string(),
             mouse: true,
+            clipboard: ClipboardMode::Auto,
+            clipboard_command: None,
         }
     }
 }

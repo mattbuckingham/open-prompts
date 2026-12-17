@@ -11,6 +11,7 @@ use crate::storage::ChatId;
 
 use super::app::App;
 use super::app::export;
+use super::clipboard;
 
 /// A finished background job reported to the UI loop.
 #[derive(Debug)]
@@ -22,6 +23,9 @@ pub(crate) enum UiEvent {
     Exported {
         /// The two written paths, or the error to show.
         result: Result<(PathBuf, PathBuf), String>,
+    },
+    Copied {
+        copy: Result<clipboard::PendingCopy, String>,
     },
 }
 
@@ -86,7 +90,7 @@ fn perform_one(effect: Effect, app: &mut App, context: &Context) {
         Effect::ExportChat { chat_id } => start_export(app, context, chat_id),
         Effect::ListModels { provider } => start_model_list(app, context, provider),
         Effect::Send => start_send(app, context),
-        Effect::CopyToClipboard { text } => copy_to_clipboard(app, &text),
+        Effect::CopyToClipboard { text } => start_copy(app, context, &text),
         Effect::OpenImage { path } => open_image(app, &path),
         Effect::EditPrompt => edit_prompt(app),
         Effect::EditPromptFile { path } => edit_prompt_file(app, &path),
@@ -117,11 +121,17 @@ fn start_send(app: &mut App, context: &Context) {
     }
 }
 
-fn copy_to_clipboard(app: &mut App, text: &str) {
-    match super::clipboard::copy(text) {
-        Ok(()) => app.set_status("Sent to the terminal clipboard (OSC 52)".to_string()),
-        Err(error) => app.set_status(format!("Cannot copy: {error}")),
-    }
+/// Runs the planned tools on a blocking thread; OSC 52 is written by the UI loop.
+fn start_copy(app: &mut App, context: &Context, text: &str) {
+    let routes = clipboard::plan(app.clipboard_env(), &app.config().settings);
+    let text = text.to_string();
+    let events = context.events.clone();
+    tokio::spawn(async move {
+        let result = tokio::task::spawn_blocking(move || clipboard::run_processes(&text, &routes))
+            .await
+            .map_err(|error| format!("clipboard task failed: {error}"));
+        let _ = events.send(UiEvent::Copied { copy: result });
+    });
 }
 
 /// Opens the viewer detached so a slow viewer does not block the UI.
@@ -192,13 +202,51 @@ fn start_model_list(app: &App, context: &Context, provider: String) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn copying_says_it_went_to_the_terminal_clipboard() {
-        let mut app = App::test_app();
-        copy_to_clipboard(&mut app, "hello");
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_copy_effect_runs_the_configured_command_and_reports_back() {
+        let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("tempdir: {error}"));
+        let output = directory.path().join("out.txt");
+        let mut config = crate::test_support::test_config("anthropic");
+        config.settings.clipboard = crate::config::ClipboardMode::Command;
+        config.settings.clipboard_command = Some(vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            "cat > \"$1\"".to_string(),
+            "sh".to_string(),
+            output.display().to_string(),
+        ]);
+        let store = crate::storage::Store::open_in_memory()
+            .unwrap_or_else(|error| panic!("failed to open the test store: {error}"));
+        let mut app = App::test_app_with(config, store, directory.path().to_path_buf());
+        app.set_clipboard_env_for_test(clipboard::ClipboardEnv::none());
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let context = Context {
+            client: crate::engine::new_client()
+                .unwrap_or_else(|error| panic!("failed to build the test client: {error}")),
+            events: sender,
+            generation_events: mpsc::unbounded_channel().0,
+        };
+
+        perform(
+            vec![Effect::CopyToClipboard {
+                text: "hello".to_string(),
+            }],
+            &mut app,
+            &context,
+        );
+
+        match tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv()).await {
+            Ok(Some(UiEvent::Copied { copy })) => {
+                let pending = copy.unwrap_or_else(|error| panic!("copy task failed: {error}"));
+                let report = clipboard::complete(pending, &mut |_| Ok(()));
+                assert_eq!(clipboard::status_line(&report), "Copied 5 characters (sh)");
+            }
+            other => panic!("expected a copy event, got {other:?}"),
+        }
         assert_eq!(
-            app.status(),
-            Some("Sent to the terminal clipboard (OSC 52)")
+            std::fs::read_to_string(&output).unwrap_or_else(|error| panic!("read output: {error}")),
+            "hello"
         );
     }
 }

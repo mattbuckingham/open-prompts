@@ -23,6 +23,8 @@ default_target = "anthropic:claude-opus-5-5"
 # mouse = true
 # Set mouse = false to keep the terminal's own text selection and copy without
 # holding Shift.
+# clipboard = "auto"  # auto, osc52, command
+# clipboard_command = ["wl-copy"]  # used with clipboard = "command"; argv, text on stdin
 
 [providers.anthropic]
 api_key_env = "ANTHROPIC_API_KEY"
