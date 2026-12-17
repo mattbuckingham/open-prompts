@@ -12,9 +12,9 @@ Prompt to give OpenCode for each task:
 > its steps and checks. Tick the task and add its Done log line in that PR, open it as a draft
 > to main when the checks pass, then stop.
 
-**Status (2026-12-16):** every agent task up to T37 has merged. Open for agents: T38–T40
-(from the 2026-12-16 bug hunt). T38 goes first, T39 can run alongside it, and T40 starts
-after T38 has merged (see "Order" in that section). Bucky's own items are in the list below.
+**Status (2026-12-17):** open for agents: T42, T44, T45 and T46. T44 (arrows and wheel skip
+the body of long replies) and T45 (copy to the system clipboard) are bug fixes and can run
+alongside each other and T42; T46 needs T45. Bucky's own items are in the list below.
 
 **Bucky's to-do** (on `human/` branches, or by hand; agents don't do these):
 - [ ] T24 manual run: `OPEN_PROMPTS_LIVE=1 cargo test -- --ignored` with real keys, plus the
@@ -81,6 +81,9 @@ merged, so it records the order they were built in; T38–T40's order is in thei
   in `tui/screens/`, which T41 and T42 also change. If they are already in flight, whichever
   merges second rebases. It can run alongside T40 (CLI files and `tests/tmux.rs`; if both add
   tmux tests, the second rebases).
+- **Reading long replies upward:** T44 needs T43 and T37 (both merged). It touches
+  `tui/app/history.rs`, `tui/app/keys.rs` and their scenario tests, which T42 doesn't, so the
+  two can run in parallel.
 - **Copying:** T45 needs nothing open: it touches `tui/clipboard.rs`, `tui/effects.rs`,
   `config/` (two settings), `tui/screens/help.rs` and `tests/tmux.rs`. T46 needs T45 and
   touches `tui/app/mouse.rs`, `tui/view/conversation.rs` and `tui/markdown/`, which T42 and
@@ -1355,6 +1358,59 @@ scenario test that fails before the change.
   capture, with no key sent after the click.
 - **Checks:** CI checks pass. No new crate. The PR lists which scenario covers each of
   F10.16–F10.19.
+
+### [ ] T44. ↑ and the wheel read long replies line by line instead of jumping to their tops (F8, F10.14, F10.20)
+**Bug (Bucky, 2026-12-16, on main after T43):** in a chat whose replies are taller than the
+pane, ↑ (and the wheel, in terminals where it arrives as ↑/↓) moves the highlight from reply to
+reply and never scrolls through one, so the body of a long reply can't be read going up.
+Reproduced on `ac8558a` in tmux (120×30, two 60-paragraph replies):
+1. With the view at the bottom of the last reply, ↑ in the empty prompt selects that reply and
+   **jumps to its first line**: everything between its top and its end is skipped.
+2. ↑ again (the reply's top is now visible) selects the user message above it, and the next ↑
+   selects the previous reply and again **jumps to its first line**, skipping its whole body.
+3. ↓ and the wheel *with mouse capture on* work: both scroll 3 lines inside the reply.
+
+Cause: `App::scroll_selected_into_view` (`tui/app/history.rs`) always brings the selected
+message's **first line** into view (`desired = start` when `start < offset`). It runs on every
+new selection: from `move_message_selection` (↑ in an empty prompt via `keys.rs`, Alt/Ctrl+↑/↓)
+and from the `ArrowMove::Step` branch of `scroll_or_step_message`. Going down, the first line of
+the next message is the edge you meet, so it looks right; going up, the edge you meet is the
+**last** line of the previous message, and jumping to its first line skips the rest. The wheel
+shows the same bug whenever mouse capture is off (`mouse = false`, or a terminal or multiplexer
+that doesn't pass mouse events): terminals then send ↑/↓ for the wheel on the alternate screen.
+
+- **Selecting never moves the view if the message is already on screen.** Change
+  `scroll_selected_into_view` to take the direction of travel and do nothing when any line of
+  the selected message (`span.start..span.end`) is inside the visible window. Only when the
+  message is entirely off-screen does the view move, and then to the edge nearest the direction
+  of travel: moving **up**, put the message's **last** line on the bottom row; moving **down**,
+  put its **first** line on the top row. With no direction (a click, or re-showing the
+  selection before an arrow step as `scroll_or_step_message` does today), use the nearer edge.
+- **↑ in an empty prompt** selects the last message without moving the view when any of it is
+  visible (the usual case: you were reading its end). The next ↑ then scrolls up through it 3
+  lines at a time via `arrow_move`, as ↓ already does going down.
+- **Stepping up keeps reading.** After `ArrowMove::Step` upward, the previous message's end is
+  usually right above the old selection, so nothing jumps; the next ↑ scrolls through the
+  previous message from its bottom. Stepping down is unchanged in effect.
+- **Alt/Ctrl+↑/↓ follow the same rule** (they share `move_message_selection`).
+- **Wheel:** no change to `mouse.rs`; with capture on, the wheel already scrolls by lines and
+  leaves the selection. Add a scenario test that proves it for a reply taller than the pane.
+- **Spec:** F8's scrolling bullet already says ↑/↓ scroll through tall messages; add to it that
+  ↑ reads a long reply from its end, and add F10.20 (below).
+- **Tests** (scenario snapshots, failing first per AGENTS.md; build replies at least three panes
+  tall, as T37's tests do):
+  - two tall replies, view at the bottom: ↑ in the empty prompt selects the last reply and the
+    pane's text doesn't change; each further ↑ moves the view up 3 lines until the reply's first
+    line is visible; the next ↑ selects the user message; the next selects the earlier reply
+    **and its last line is still visible**; ↑ again scrolls up inside it (fails on `main`);
+  - the mirror going down from the first message: every line of both replies is shown at some
+    point, and no ↓ skips a line;
+  - Alt+↑ from the prompt with the last reply partly visible doesn't move the view;
+  - with the selection scrolled far off-screen (PgUp ×3), ↓ brings the selected message back
+    by its nearer edge before stepping, as today;
+  - the wheel (SGR scroll events through the harness) over a tall reply moves the view 3 lines
+    per step and leaves the selection and focus unchanged.
+- **Checks:** CI checks pass. No new crate. The PR says which test covers F10.20.
 
 ## Copying (from Bucky's 2026-12-17 report)
 

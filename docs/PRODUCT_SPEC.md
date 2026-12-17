@@ -242,7 +242,10 @@ marked *(manual)*.
   conversation; **Home/End** jump to the start / end with the conversation focused. When the
   selected message is taller than the pane, **↑/↓** first scroll through it (a few lines at a
   time) and only move to the neighbouring message once its edge is in view, so every line of
-  a long reply can be read with the arrows alone, the last reply included.
+  a long reply can be read with the arrows alone, the last reply included. Selecting a message
+  never moves the view while any of it is on screen; going up, a long reply is read from its
+  end, so ↑ from the bottom of a chat scrolls up through the last reply rather than jumping to
+  its top.
 - On a **user** message: **e** edit. The text (and its attachments) load into the prompt
   box in edit mode. Sending replaces that message, **deletes every later message**, and
   requests a new reply. A confirm dialog states how many messages will be deleted.
@@ -445,6 +448,10 @@ marked *(manual)*.
   outside the request preview, params editor, a text input or a dialog changes nothing.
 - F10.19 Clicking any key shown in the footer has the same result as pressing that key in the
   same focus; a hint that was dropped to fit, or the footer while a pop-up is open, does nothing.
+- F10.20 In a chat of replies taller than the pane, pressing ↑ from the bottom (starting in an
+  empty prompt) until the first message is selected shows every line of every reply on the way,
+  and so does ↓ back down; the wheel over the conversation scrolls by lines without changing the
+  selection.
 
 ### F11. Command-line interface
 
