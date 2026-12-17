@@ -14,8 +14,8 @@ use super::super::keymap;
 use super::super::markdown::wrap_text;
 use super::super::theme::{self, Theme};
 use super::{
-    attach_path, confirm, exchange_log, model_picker, palette, params_editor, request_preview,
-    text_input,
+    attach_path, code_blocks, confirm, exchange_log, model_picker, palette, params_editor,
+    request_preview, text_input,
 };
 
 const SECTIONS: [HelpSection; 6] = [
@@ -40,17 +40,19 @@ const KEY_SECTIONS: &[(&str, &[(&str, &str)])] = &[
     ("Exchange log detail", exchange_log::DETAIL_KEYS),
     ("Text input", text_input::KEYS),
     ("Attach path", attach_path::KEYS),
+    ("Code blocks", code_blocks::KEYS),
     ("Confirm dialogs", confirm::KEYS),
 ];
 
-const NOTE_ROWS: u16 = 8;
+const NOTE_ROWS: u16 = 9;
 
-const MOUSE_LINES: [&str; 5] = [
+const MOUSE_LINES: [&str; 6] = [
     " Click a pane to focus it; the wheel scrolls the pane or pop-up under it.",
     " Click outside a list pop-up to close it; the header target changes it.",
-    " Footer keys are buttons. Hold Shift (Option on macOS terminals) to",
-    " select text; mouse = false turns capture off; edit pop-ups ignore",
-    " outside clicks.",
+    " Drag in the conversation to copy text; click a block's copy label or c",
+    " on a selected message for a code block. Footer keys are buttons.",
+    " Hold Shift (Option on macOS terminals) to select text; mouse = false turns",
+    " capture off; edit pop-ups ignore outside clicks.",
 ];
 
 /// How far the help body scrolls and how many lines a page moves it.
@@ -203,6 +205,10 @@ fn append_copying(lines: &mut Vec<Line<'static>>, clipboard: &str, theme: Theme,
     push_text(lines, "COPYING", 1, heading_style, width);
     let notes = [
         format!("Clipboard: {clipboard}"),
+        format!(
+            "{} on a selected message copies a code block; click a block's copy label or drag in the conversation to copy text.",
+            keymap::first_label(Action::CopyCodeBlock)
+        ),
         "Install wl-clipboard (Wayland) or xclip (X11).".to_string(),
         "In tmux add: set -g set-clipboard on".to_string(),
         "GNOME Terminal, Ptyxis and Tilix ignore OSC 52; or set clipboard_command.".to_string(),

@@ -17,6 +17,7 @@ pub(crate) mod conversation;
 pub(crate) mod footer;
 pub(crate) mod header;
 pub(crate) mod prompt;
+pub(crate) mod selection;
 pub(crate) mod sidebar;
 
 /// The rectangles one frame is split into. `draw` and the mouse handler both
@@ -63,6 +64,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     app.clear_new_chat_rects();
     app.clear_target_rect();
     app.clear_footer_keys();
+    app.clear_copy_rects();
     let panes = layout(area, app);
 
     header::draw(frame, panes.header, app);
@@ -86,6 +88,7 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
             Screen::ExchangeLog(log) => log.draw(frame, area, theme),
             Screen::Palette(palette) => palette.draw(frame, area, theme),
             Screen::AttachPath(path) => path.draw(frame, area, theme),
+            Screen::CodeBlocks(blocks) => blocks.draw(frame, area, theme),
         }
     }
 

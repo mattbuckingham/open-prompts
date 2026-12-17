@@ -53,6 +53,7 @@ impl App {
             self.status = None;
             self.needs_redraw = true;
         }
+        self.set_text_selection(None);
         // Quitting and help stay available behind every modal.
         if key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('q' | 'Q'))

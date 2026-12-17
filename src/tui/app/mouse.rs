@@ -8,13 +8,15 @@ use ratatui::widgets::Block;
 use ratatui_textarea::CursorMove;
 
 use super::super::effects::Effect;
+use super::super::markdown;
+use super::super::screens::code_blocks::CodeBlocksEvent;
 use super::super::screens::exchange_log::ExchangeLogEvent;
 use super::super::screens::model_picker::PickerEvent;
 use super::super::screens::palette::PaletteEvent;
 use super::super::screens::textarea_click::textarea_cell;
 use super::super::view::{self, PaneAreas};
 use super::chat_list::CHAT_ROW_LINES;
-use super::{App, Focus, Screen};
+use super::{App, Focus, LineColumn, Screen, TextSelection};
 
 /// Lines one wheel step scrolls a pane.
 const WHEEL_LINES: i32 = 3;
@@ -28,6 +30,7 @@ impl App {
         if matches!(mouse.kind, MouseEventKind::Down(_)) {
             self.needs_redraw = true;
             self.status = None;
+            self.set_text_selection(None);
         }
         if self.help_visible {
             self.handle_help_mouse(mouse, point);
@@ -44,6 +47,11 @@ impl App {
         let panes = view::layout(self.screen_area(), self);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.click(point, &panes),
+            MouseEventKind::Drag(MouseButton::Left) => {
+                self.drag_conversation(point, &panes);
+                Vec::new()
+            }
+            MouseEventKind::Up(MouseButton::Left) => self.finish_conversation_drag(&panes),
             MouseEventKind::ScrollUp => self.wheel(point, &panes, -WHEEL_LINES),
             MouseEventKind::ScrollDown => self.wheel(point, &panes, WHEEL_LINES),
             _ => Vec::new(),
@@ -53,6 +61,9 @@ impl App {
     /// A click never confirms a dialog or opens a chat from inside a pop-up;
     /// those paths only run from the screen handlers.
     fn click(&mut self, point: Position, panes: &PaneAreas) -> Vec<Effect> {
+        if let Some((message_id, block)) = self.copy_label_at(point) {
+            return self.copy_code_block(message_id, block);
+        }
         if self.new_chat_at(point) {
             return self.apply(super::super::action::Action::NewChat);
         }
@@ -127,23 +138,104 @@ impl App {
             .iter()
             .find(|(_, start)| *start == line)
             .map(|(id, _)| *id);
+        let mut effects = Vec::new();
         if let Some(id) = thinking {
             self.view.selected_message = Some(id);
-            return self.toggle_selected_thinking();
+            effects = self.toggle_selected_thinking();
+        } else {
+            let selected = self
+                .view
+                .message_spans
+                .borrow()
+                .iter()
+                .filter(|span| span.start <= line)
+                .max_by_key(|span| span.start)
+                .map(|span| span.id);
+            if let Some(id) = selected {
+                self.view.selected_message = Some(id);
+            }
         }
+        if let Some(cell) = view::conversation::cell_at(self, inner, point) {
+            self.set_text_selection(Some(TextSelection {
+                anchor: cell,
+                head: cell,
+            }));
+        }
+        effects
+    }
 
-        let selected = self
+    fn copy_code_block(&mut self, message_id: super::MessageId, block: usize) -> Vec<Effect> {
+        let text = self
             .view
-            .message_spans
-            .borrow()
-            .iter()
-            .filter(|span| span.start <= line)
-            .max_by_key(|span| span.start)
-            .map(|span| span.id);
-        if let Some(id) = selected {
-            self.view.selected_message = Some(id);
+            .conversation
+            .as_ref()
+            .and_then(|conversation| {
+                conversation
+                    .messages
+                    .iter()
+                    .find(|message| message.id == message_id)
+            })
+            .and_then(|message| markdown::code_blocks(&message.content).get(block).cloned());
+        match text {
+            Some(block) => vec![Effect::CopyToClipboard {
+                text: block.text,
+                selection: false,
+            }],
+            None => Vec::new(),
         }
-        Vec::new()
+    }
+
+    fn drag_conversation(&mut self, point: Position, panes: &PaneAreas) {
+        let Some(selection) = self.text_selection() else {
+            return;
+        };
+        let inner = Block::bordered().inner(panes.conversation);
+        if inner.width == 0 || inner.height == 0 {
+            return;
+        }
+        let column = point
+            .x
+            .saturating_sub(inner.x)
+            .min(inner.width.saturating_sub(1));
+        let height = usize::from(inner.height);
+        let max_back = usize::from(self.view.max_scroll_back.get());
+        let line = if point.y < inner.y {
+            self.view.scroll_lines(-1);
+            max_back.saturating_sub(usize::from(self.view.scroll_back))
+        } else if point.y >= inner.y.saturating_add(inner.height) {
+            self.view.scroll_lines(1);
+            let offset = max_back.saturating_sub(usize::from(self.view.scroll_back));
+            offset.saturating_add(height.saturating_sub(1))
+        } else {
+            let offset = max_back.saturating_sub(usize::from(self.view.scroll_back));
+            offset.saturating_add(usize::from(point.y - inner.y))
+        };
+        let line_count = self.view.continuations.borrow().len();
+        let line = if line_count > 0 {
+            line.min(line_count - 1)
+        } else {
+            line
+        };
+        self.set_text_selection(Some(TextSelection {
+            anchor: selection.anchor,
+            head: LineColumn { line, column },
+        }));
+        self.needs_redraw = true;
+    }
+
+    fn finish_conversation_drag(&mut self, panes: &PaneAreas) -> Vec<Effect> {
+        let Some(selection) = self.text_selection() else {
+            return Vec::new();
+        };
+        if selection.anchor == selection.head {
+            return Vec::new();
+        }
+        let inner = Block::bordered().inner(panes.conversation);
+        let text = view::conversation::selected_text(self, inner.width).unwrap_or_default();
+        vec![Effect::CopyToClipboard {
+            text,
+            selection: true,
+        }]
     }
 
     fn click_prompt(&mut self, point: Position, area: Rect) {
@@ -250,6 +342,17 @@ impl App {
                 self.screen = Some(Screen::Params(editor));
                 Vec::new()
             }
+            Screen::CodeBlocks(mut blocks) => match blocks.handle_mouse(mouse, area) {
+                None => {
+                    self.screen = Some(Screen::CodeBlocks(blocks));
+                    Vec::new()
+                }
+                Some(CodeBlocksEvent::Cancel) => self.close_screen(),
+                Some(CodeBlocksEvent::Copy(text)) => vec![Effect::CopyToClipboard {
+                    text,
+                    selection: false,
+                }],
+            },
             // A click never confirms a dialog or edits a value; these screens
             // take no mouse input.
             other => {

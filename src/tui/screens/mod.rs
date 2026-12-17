@@ -58,6 +58,12 @@ pub(crate) fn key_events_for_label(label: &str) -> Vec<ratatui::crossterm::event
             events.push(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
             continue;
         }
+        if token == "1–9" || token == "1-9" {
+            for digit in '1'..='9' {
+                events.push(KeyEvent::new(KeyCode::Char(digit), KeyModifiers::NONE));
+            }
+            continue;
+        }
         let mut modifiers = KeyModifiers::NONE;
         let mut name = token;
         for (prefix, modifier) in [
@@ -113,6 +119,7 @@ pub(crate) fn key_events_for_label(label: &str) -> Vec<ratatui::crossterm::event
 }
 
 pub(crate) mod attach_path;
+pub(crate) mod code_blocks;
 pub(crate) mod confirm;
 pub(crate) mod exchange_log;
 pub(crate) mod help;

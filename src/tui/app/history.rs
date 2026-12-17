@@ -7,6 +7,8 @@ use ratatui::widgets::Block;
 use crate::storage::{ChatId, Message, MessageId, Role};
 
 use super::super::effects::Effect;
+use super::super::markdown;
+use super::super::screens::code_blocks::CodeBlocks;
 use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::exchange_log::ExchangeLog;
 use super::{App, Focus, MessageSpan, Screen};
@@ -372,7 +374,32 @@ impl App {
             }
             message.content.clone()
         };
-        vec![Effect::CopyToClipboard { text }]
+        vec![Effect::CopyToClipboard {
+            text,
+            selection: false,
+        }]
+    }
+
+    pub(super) fn copy_selected_code_block(&mut self) -> Vec<Effect> {
+        let Some(message) = self.view.selected_message() else {
+            self.set_status("Select a message first".to_string());
+            return Vec::new();
+        };
+        let blocks = markdown::code_blocks(&message.content);
+        match blocks.len() {
+            0 => {
+                self.set_status("No code blocks in this message".to_string());
+                Vec::new()
+            }
+            1 => vec![Effect::CopyToClipboard {
+                text: blocks[0].text.clone(),
+                selection: false,
+            }],
+            _ => {
+                self.screen = Some(Screen::CodeBlocks(CodeBlocks::new(blocks)));
+                Vec::new()
+            }
+        }
     }
 
     pub(super) fn toggle_selected_thinking(&mut self) -> Vec<Effect> {

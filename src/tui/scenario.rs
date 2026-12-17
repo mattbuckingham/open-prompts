@@ -38,6 +38,7 @@ mod mouse_tests;
 mod scroll_tests;
 mod t42_tests;
 mod t45_tests;
+mod t46_tests;
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -211,6 +212,26 @@ impl Scenario {
         self.run_effects();
     }
 
+    pub(crate) fn drag(&mut self, from: (u16, u16), to: (u16, u16)) {
+        self.feed_mouse(MouseEventKind::Down(MouseButton::Left), from.0, from.1);
+        self.run_effects();
+        self.feed_mouse(MouseEventKind::Drag(MouseButton::Left), to.0, to.1);
+        self.run_effects();
+        self.feed_mouse(MouseEventKind::Up(MouseButton::Left), to.0, to.1);
+        self.run_effects();
+    }
+
+    pub(crate) fn mouse_down(&mut self, column: u16, row: u16) {
+        self.feed_mouse(MouseEventKind::Down(MouseButton::Left), column, row);
+        self.run_effects();
+    }
+
+    /// One more drag event without pressing or releasing the button.
+    pub(crate) fn drag_to(&mut self, column: u16, row: u16) {
+        self.feed_mouse(MouseEventKind::Drag(MouseButton::Left), column, row);
+        self.run_effects();
+    }
+
     pub(crate) fn wheel_up(&mut self, column: u16, row: u16) {
         self.feed_mouse(MouseEventKind::ScrollUp, column, row);
         self.run_effects();
@@ -341,14 +362,15 @@ impl Scenario {
         match event {
             UiEvent::Models { provider, result } => self.app.models_loaded(provider, result),
             UiEvent::Exported { result } => self.app.export_finished(result),
-            UiEvent::Copied { copy } => {
+            UiEvent::Copied { copy, selection } => {
                 let status = match copy {
                     Ok(pending) => {
                         clipboard::status_line(&clipboard::complete(pending, &mut |_| Ok(())))
                     }
                     Err(error) => format!("Cannot copy: {error}"),
                 };
-                self.app.set_status(status);
+                self.app
+                    .set_status(clipboard::prefixed_status(status, selection));
             }
         }
     }

@@ -1,0 +1,7 @@
+---
+source: src/tui/scenario/t46_tests.rs
+expression: snapshot
+---
+│                        ││rust                                                                                    copy│
+rust: fg=Some(Rgb(100, 104, 112)) bg=Some(Rgb(250, 250, 247))
+copy: fg=Some(Rgb(0, 92, 170)) bg=Some(Rgb(250, 250, 247))

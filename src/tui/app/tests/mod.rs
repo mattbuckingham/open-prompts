@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui::text::Text;
 
 use crate::config::{Config, ProviderType};
 use crate::storage::{NewChat, Store};
@@ -278,7 +277,7 @@ fn f1_toggles_the_help_overlay() {
 #[test]
 fn ctrl_r_toggles_raw_view_and_clears_the_cache() {
     let mut app = App::test_app();
-    app.cache_markdown(1, 80, Text::raw("rendered"));
+    app.cache_markdown(1, 80, crate::tui::markdown::Rendered::plain("rendered"));
     assert!(!app.raw_view());
     assert_eq!(app.cached_entries(), 1);
 
@@ -392,7 +391,7 @@ fn key_releases_are_ignored() {
 #[test]
 fn resize_requests_a_redraw_and_drops_cached_renderings() {
     let mut app = App::test_app();
-    app.cache_markdown(1, 80, Text::raw("rendered"));
+    app.cache_markdown(1, 80, crate::tui::markdown::Rendered::plain("rendered"));
     app.needs_redraw = false;
 
     assert_eq!(app.update(Event::Resize(80, 24)), Vec::new());

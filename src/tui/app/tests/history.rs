@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
-use ratatui::text::Text;
 use wiremock::matchers::{method, path as request_path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -153,9 +152,9 @@ fn editing_a_reply_changes_the_next_request_and_only_its_cache() {
     let reply_id = append_reply(&mut store, chat.id, "old answer");
     let mut app = app_over(store, chat.id);
     app.view.selected_message = Some(reply_id);
-    app.cache_markdown(user_id, 80, Text::raw("user"));
-    app.cache_markdown(reply_id, 80, Text::raw("reply"));
-    app.cache_markdown(reply_id, 40, Text::raw("reply"));
+    app.cache_markdown(user_id, 80, crate::tui::markdown::Rendered::plain("user"));
+    app.cache_markdown(reply_id, 80, crate::tui::markdown::Rendered::plain("reply"));
+    app.cache_markdown(reply_id, 40, crate::tui::markdown::Rendered::plain("reply"));
     assert_eq!(app.cached_entries(), 3);
 
     app.update(key(KeyCode::Char('e')));
@@ -344,7 +343,8 @@ fn deleting_a_message_renumbers_and_copying_returns_its_text() {
     assert_eq!(
         app.update(key(KeyCode::Char('y'))),
         vec![Effect::CopyToClipboard {
-            text: "second".to_string()
+            text: "second".to_string(),
+            selection: false,
         }]
     );
 }

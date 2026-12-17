@@ -6,7 +6,7 @@ use crate::tui::theme::Theme;
 
 use super::*;
 
-fn render_dark(markdown: &str, width: u16) -> ratatui::text::Text<'static> {
+fn render_dark(markdown: &str, width: u16) -> Rendered {
     render(markdown, width, Theme::Dark)
 }
 
@@ -84,9 +84,12 @@ fn renders_links_as_text_and_destination() {
 }
 
 #[test]
-fn renders_fenced_code_as_its_text() {
+fn renders_fenced_code_with_a_label_line_and_its_text() {
     let rendered = lines("```rust\nfn main() {}\n```");
-    assert_eq!(rendered, vec!["fn main() {}"]);
+    assert_eq!(rendered.len(), 2);
+    assert!(rendered[0].starts_with("rust"), "label:\n{}", rendered[0]);
+    assert!(rendered[0].ends_with("copy"), "label:\n{}", rendered[0]);
+    assert_eq!(rendered[1], "fn main() {}");
 }
 
 #[test]
@@ -102,7 +105,7 @@ fn wraps_long_code_lines_at_the_pane_width() {
                 .collect()
         })
         .collect();
-    assert_eq!(text, vec!["abc", "def"]);
+    assert_eq!(&text[text.len() - 2..], ["abc", "def"]);
 }
 
 #[test]

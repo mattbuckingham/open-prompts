@@ -212,8 +212,8 @@ async fn event_loop(
                     effects::UiEvent::Exported { result } => {
                         app.export_finished(result);
                     }
-                    effects::UiEvent::Copied { copy } => {
-                        finish_copy(terminal, &mut app, copy);
+                    effects::UiEvent::Copied { copy, selection } => {
+                        finish_copy(terminal, &mut app, copy, selection);
                     }
                 }
             }
@@ -236,6 +236,7 @@ fn finish_copy(
     terminal: &mut TuiTerminal,
     app: &mut App,
     copy: Result<clipboard::PendingCopy, String>,
+    selection: bool,
 ) {
     let status = match copy {
         Ok(pending) => {
@@ -248,7 +249,7 @@ fn finish_copy(
         }
         Err(error) => format!("Cannot copy: {error}"),
     };
-    app.set_status(status);
+    app.set_status(clipboard::prefixed_status(status, selection));
 }
 
 /// Returns false when the event stream ended.

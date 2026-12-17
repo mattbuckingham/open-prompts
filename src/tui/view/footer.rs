@@ -12,6 +12,7 @@ use super::super::action::Action;
 use super::super::app::keys::{CHIP_KEYS, PROMPT_KEYS, SEARCH_KEYS, SIDEBAR_KEYS};
 use super::super::app::{App, Focus};
 use super::super::keymap;
+use super::super::markdown;
 use super::super::screens::{key_events_for_label, key_label};
 
 type Hint = (&'static str, &'static str);
@@ -217,17 +218,20 @@ fn conversation_hints(app: &App) -> Vec<Hint> {
             (keymap::first_label(Action::ShowExchangeLog), "log"),
         ];
     };
+    let selected_message = app
+        .conversation()
+        .and_then(|conversation| conversation.messages.iter().find(|m| m.id == selected));
     let mut hints = vec![
         (keymap::first_label(Action::EditMessage), "edit"),
         (keymap::first_label(Action::RegenerateMessage), "regen"),
         (keymap::first_label(Action::DeleteMessage), "delete"),
         (keymap::first_label(Action::CopyMessage), "copy"),
-        (keymap::first_label(Action::ShowMessageExchange), "log"),
     ];
-    let selected = app
-        .conversation()
-        .and_then(|conversation| conversation.messages.iter().find(|m| m.id == selected));
-    if let Some(message) = selected {
+    if selected_message.is_some_and(|message| !markdown::code_blocks(&message.content).is_empty()) {
+        hints.push((keymap::first_label(Action::CopyCodeBlock), "code"));
+    }
+    hints.push((keymap::first_label(Action::ShowMessageExchange), "log"));
+    if let Some(message) = selected_message {
         if message.role == Role::Assistant
             && message
                 .thinking

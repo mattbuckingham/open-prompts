@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
-use ratatui::text::Text;
 use ratatui::widgets::Block;
 use ratatui_textarea::TextArea;
 
@@ -22,7 +21,9 @@ use crate::storage::{
 use super::action::Action;
 use super::clipboard::{self, ClipboardEnv};
 use super::keymap;
+use super::markdown::{Continuation, Rendered};
 use super::screens::attach_path::AttachPath;
+use super::screens::code_blocks::CodeBlocks;
 use super::screens::confirm::Confirm;
 use super::screens::exchange_log::ExchangeLog;
 use super::screens::model_picker::ModelPicker;
@@ -221,6 +222,28 @@ pub(crate) struct MessageSpan {
     pub(super) end: usize,
 }
 
+/// A cell in the rendered conversation: a line index and a display column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LineColumn {
+    pub(crate) line: usize,
+    pub(crate) column: u16,
+}
+
+/// A drag selection in the conversation pane, both ends inclusive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TextSelection {
+    pub(crate) anchor: LineColumn,
+    pub(crate) head: LineColumn,
+}
+
+/// A rendered line that is the label of a fenced code block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CodeLabelLine {
+    pub(crate) line: usize,
+    pub(crate) message_id: Option<MessageId>,
+    pub(crate) block: usize,
+}
+
 /// The open conversation and everything derived from where it is scrolled.
 pub(crate) struct ConversationView {
     pub(super) conversation: Option<Conversation>,
@@ -234,11 +257,15 @@ pub(crate) struct ConversationView {
     pub(super) max_scroll_back: Cell<u16>,
     pub(super) message_spans: RefCell<Vec<MessageSpan>>,
     pub(super) thinking_starts: RefCell<Vec<(MessageId, usize)>>,
+    /// Parallel to the rendered conversation lines.
+    pub(super) continuations: RefCell<Vec<Continuation>>,
+    pub(super) code_labels: RefCell<Vec<CodeLabelLine>>,
+    pub(super) text_selection: Option<TextSelection>,
     pub(super) visible_rows: Cell<u16>,
     /// This is derived data, not app state: `update` clears it when the width,
     /// raw mode or highlighting assets change, and the view fills it on first
     /// use.
-    pub(super) render_cache: RefCell<HashMap<(MessageId, u16), Text<'static>>>,
+    pub(super) render_cache: RefCell<HashMap<(MessageId, u16), Rendered>>,
 }
 
 impl ConversationView {
@@ -252,6 +279,9 @@ impl ConversationView {
             max_scroll_back: Cell::new(0),
             message_spans: RefCell::new(Vec::new()),
             thinking_starts: RefCell::new(Vec::new()),
+            continuations: RefCell::new(Vec::new()),
+            code_labels: RefCell::new(Vec::new()),
+            text_selection: None,
             visible_rows: Cell::new(0),
             render_cache: RefCell::new(HashMap::new()),
         }
@@ -315,12 +345,12 @@ impl ConversationView {
         }
     }
 
-    fn cached_markdown(&self, id: MessageId, width: u16) -> Option<Text<'static>> {
+    fn cached_markdown(&self, id: MessageId, width: u16) -> Option<Rendered> {
         self.render_cache.borrow().get(&(id, width)).cloned()
     }
 
-    fn cache_markdown(&self, id: MessageId, width: u16, text: Text<'static>) {
-        self.render_cache.borrow_mut().insert((id, width), text);
+    fn cache_markdown(&self, id: MessageId, width: u16, rendered: Rendered) {
+        self.render_cache.borrow_mut().insert((id, width), rendered);
     }
 
     fn clear_render_cache(&self) {
@@ -346,6 +376,7 @@ pub(crate) enum Screen {
     ExchangeLog(ExchangeLog),
     Palette(Palette),
     AttachPath(Box<AttachPath>),
+    CodeBlocks(CodeBlocks),
 }
 
 /// Rows outside the conversation's inner area when the prompt box is
@@ -395,6 +426,8 @@ pub(crate) struct App {
     new_chat_rects: RefCell<Vec<Rect>>,
     target_rect: RefCell<Option<Rect>>,
     footer_keys: RefCell<Vec<(Rect, KeyEvent)>>,
+    /// Each visible code block's `copy` label: rectangle, message and block.
+    copy_rects: RefCell<Vec<(Rect, MessageId, usize)>>,
     clipboard_env: ClipboardEnv,
 }
 
@@ -431,6 +464,7 @@ impl App {
             new_chat_rects: RefCell::new(Vec::new()),
             target_rect: RefCell::new(None),
             footer_keys: RefCell::new(Vec::new()),
+            copy_rects: RefCell::new(Vec::new()),
             clipboard_env: ClipboardEnv::detect(),
         };
         app.reload_chats();
@@ -653,6 +687,26 @@ impl App {
         self.view.visible_rows.set(visible_rows);
     }
 
+    pub(crate) fn set_conversation_meta(
+        &self,
+        continuations: Vec<Continuation>,
+        code_labels: Vec<CodeLabelLine>,
+    ) {
+        *self.view.continuations.borrow_mut() = continuations;
+        *self.view.code_labels.borrow_mut() = code_labels;
+    }
+
+    pub(crate) fn text_selection(&self) -> Option<TextSelection> {
+        self.view.text_selection
+    }
+
+    pub(crate) fn set_text_selection(&mut self, selection: Option<TextSelection>) {
+        if self.view.text_selection != selection {
+            self.view.text_selection = selection;
+            self.needs_redraw = true;
+        }
+    }
+
     pub(crate) fn set_chip_columns(&self, columns: Vec<(usize, u16, u16)>) {
         *self.composer.chip_columns.borrow_mut() = columns;
     }
@@ -665,12 +719,12 @@ impl App {
             .map(|(index, _, _)| *index)
     }
 
-    pub(crate) fn cached_markdown(&self, id: MessageId, width: u16) -> Option<Text<'static>> {
+    pub(crate) fn cached_markdown(&self, id: MessageId, width: u16) -> Option<Rendered> {
         self.view.cached_markdown(id, width)
     }
 
-    pub(crate) fn cache_markdown(&self, id: MessageId, width: u16, text: Text<'static>) {
-        self.view.cache_markdown(id, width, text);
+    pub(crate) fn cache_markdown(&self, id: MessageId, width: u16, rendered: Rendered) {
+        self.view.cache_markdown(id, width, rendered);
     }
 
     /// Called when something every rendering depends on changes: the pane
@@ -773,6 +827,27 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(point))
             .map(|(_, key)| *key)
+    }
+
+    pub(crate) fn clear_copy_rects(&self) {
+        self.copy_rects.borrow_mut().clear();
+    }
+
+    pub(crate) fn record_copy_rect(&self, rect: Rect, message_id: MessageId, block: usize) {
+        if rect.width > 0 && rect.height > 0 {
+            self.copy_rects.borrow_mut().push((rect, message_id, block));
+        }
+    }
+
+    pub(crate) fn copy_label_at(
+        &self,
+        point: ratatui::layout::Position,
+    ) -> Option<(MessageId, usize)> {
+        self.copy_rects
+            .borrow()
+            .iter()
+            .find(|(rect, _, _)| rect.contains(point))
+            .map(|(_, message_id, block)| (*message_id, *block))
     }
 
     pub(crate) fn live_reply(&self, chat_id: ChatId) -> Option<&Generation> {
