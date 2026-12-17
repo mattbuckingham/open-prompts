@@ -2,7 +2,7 @@
 //! Planning is pure; tools run on a blocking thread and OSC 52 is written between frames.
 
 use std::env;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{ChildStdin, Command, Stdio};
 use std::thread;
@@ -262,24 +262,7 @@ fn run_process(argv: &[String], text: &str) -> Result<(), String> {
         _ => error.to_string(),
     })?;
     let writer = spawn_stdin_writer(child.stdin.take(), text.to_string());
-    let deadline = Instant::now() + TOOL_TIMEOUT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {}
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(error.to_string());
-            }
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("timed out after {} s", TOOL_TIMEOUT.as_secs()));
-        }
-        thread::sleep(POLL_INTERVAL);
-    };
+    let status = wait_for_exit(&mut child)?;
     let write_error = writer.join().ok().and_then(|result| result.err());
     if !status.success() {
         return Err(status_reason(&status));
@@ -298,6 +281,27 @@ fn spawn_stdin_writer(
         Some(mut stdin) => stdin.write_all(text.as_bytes()),
         None => Ok(()),
     })
+}
+
+fn wait_for_exit(child: &mut std::process::Child) -> Result<std::process::ExitStatus, String> {
+    let deadline = Instant::now() + TOOL_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error.to_string());
+            }
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("timed out after {} s", TOOL_TIMEOUT.as_secs()));
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
 }
 
 fn status_reason(status: &std::process::ExitStatus) -> String {
@@ -319,7 +323,7 @@ fn run_tmux(text: &str) -> Result<(), String> {
 
 fn tmux_reason(reason: String) -> String {
     if !reason.starts_with("status ") {
-        return format!("{reason}; needs tmux 3.2+");
+        return reason;
     }
     match tmux_version() {
         Some(version) => format!("{reason}; {version} needs tmux 3.2+"),
@@ -328,11 +332,21 @@ fn tmux_reason(reason: String) -> String {
 }
 
 fn tmux_version() -> Option<String> {
-    let output = Command::new("tmux").arg("-V").output().ok()?;
-    if !output.status.success() {
+    let mut child = Command::new("tmux")
+        .arg("-V")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let status = wait_for_exit(&mut child).ok()?;
+    if !status.success() {
         return None;
     }
-    let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let mut text = String::new();
+    stdout.read_to_string(&mut text).ok()?;
+    let version = text.trim().to_string();
     (!version.is_empty()).then_some(version)
 }
 
@@ -722,6 +736,15 @@ mod tests {
             ],
         };
         assert!(!status_line(&with_native).contains("may be too long for OSC 52"));
+    }
+
+    #[test]
+    fn a_tmux_failure_with_a_reason_other_than_status_keeps_its_reason() {
+        assert_eq!(tmux_reason("not found".to_string()), "not found");
+        assert_eq!(
+            tmux_reason("timed out after 2 s".to_string()),
+            "timed out after 2 s"
+        );
     }
 
     #[test]
