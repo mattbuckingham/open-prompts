@@ -1231,7 +1231,7 @@ T28–T31 each UI change comes with a scenario test that fails before the change
   rewind; footer and panel snapshots at 80 and 130 columns, sidebar shown and hidden (F10.15);
   migration 1 → 2 on a database with existing rows.
 
-### [ ] T42. Unread chats and recent models (F2, F2.5, F5, F5.5)
+### [x] T42. Unread chats and recent models (F2, F2.5, F5, F5.5)
 - **Unread marks** (`tui/app/`, `tui/view/sidebar.rs`): when a generation finishes (ok, error
   or stopped) for a chat that isn't open, add it to an in-memory unread set on `App` and draw a
   dot before its title in the chat list, in the theme's accent colour. Opening the chat removes
@@ -1596,3 +1596,4 @@ Needs T45.
 - T43 — 2026-12-17 — PR #71 — Mouse clicks redraw and clear status at once, scenario harness draws only when dirty, wheel scrolls lists without moving selection, selected messages mark every line, textarea clicks place the cursor, outside clicks close list pop-ups, header target and footer keys are clickable, help Mouse note updated.
 - T41 — 2026-12-17 — PR #72 — Model prices and context windows in `[models]`, cache/reasoning usage from every adapter, migration 2 for usage/cost/first-token timing, cost estimates, reply usage footer, sidebar context panel, hidden-sidebar header summary and help prices note.
 - T44 — 2026-12-17 — PR #3 — Off-screen message selection reveals by the edge in the direction of travel, so ↑ reads tall replies from their end without jumping; Alt/Ctrl+↑/↓ follow the same rule; scenario and unit tests cover F10.20.
+- T42 — 2026-12-17 — PR #5 — In-memory unread marks with sidebar dot, `u` next unread chat with footer hint, recent-target storage query and picker Recent group with de-duplication and filter ordering.
