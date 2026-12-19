@@ -18,7 +18,10 @@ pub enum ModelListError {
     #[error("the models response from {url} is not valid JSON: {message}")]
     Json { url: String, message: String },
     #[error("cannot build the models request: {message}")]
-    Headers { message: String },
+    Headers {
+        /// Never the value itself for a secret.
+        message: String,
+    },
 }
 
 /// Sends headers and auth as configured; the error body is shown verbatim rather than
