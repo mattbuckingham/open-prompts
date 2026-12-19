@@ -24,7 +24,7 @@ All checks except AI review run as steps of one job, **CI / Checks** (`.github/w
 - [ ] **mattbuckingham/ai-review must be public.** A public repo can't call a reusable workflow that lives in a private repo, so AI Review fails until ai-review is public too. Check it for keys and personal details first.
 - [ ] Settings > Actions > General > **Fork pull request workflows from outside collaborators**: require approval for all outside collaborators, so a stranger's PR can't run workflows until you've read it.
 
-Fork PRs never get the API keys: both workflows use `pull_request` (not `pull_request_target`), and AI Review skips forks. Their Path guard and Risk tier labels steps fail (wrong branch prefix, read-only token); CONTRIBUTING.md tells contributors to expect that.
+Fork PRs never get the API keys: both workflows use `pull_request` (not `pull_request_target`), and AI Review skips forks. Their Path guard and Risk tier labels steps fail (wrong branch prefix, read-only token). CONTRIBUTING.md says outside PRs are not accepted, so close them unreviewed.
 
 ## Labels
 
