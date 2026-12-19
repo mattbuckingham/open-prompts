@@ -142,7 +142,10 @@ pub async fn init(paths: &Paths, force: bool) -> anyhow::Result<()> {
 
 pub async fn run(command: Command, config: &Config, paths: &Paths) -> anyhow::Result<()> {
     match command {
-        Command::Init { .. } => Ok(()),
+        Command::Init { .. } => {
+            // `main` handles init before loading the configuration.
+            Ok(())
+        }
         Command::Providers => report::providers(config, paths),
         Command::Models { provider } => report::models(config, provider.as_deref()).await,
         Command::Ask(args) => ask::run(config, paths, args).await,

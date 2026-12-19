@@ -39,6 +39,7 @@ async fn run(started_at: Instant) -> anyhow::Result<()> {
             .context("writing the starter configuration");
     }
 
+    // Reading the files is blocking work, so keep it off the async runtime.
     let config_paths = paths.clone();
     let config = tokio::task::spawn_blocking(move || load_configuration(&config_paths))
         .await

@@ -1,5 +1,6 @@
 //! The colour themes: one palette per theme, chosen from `Settings::theme`.
 //! Views paint the base colours first, then use the semantic colours.
+//! This module must not read the config or change state.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
