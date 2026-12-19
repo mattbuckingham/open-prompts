@@ -3,7 +3,7 @@
 set -euo pipefail
 
 workflow=.github/workflows/ai-review.yml
-expected=b998b3a7e1b945db4eb459907cca43f9d2c2563e
+expected=f00eacc7e5f6508229a7666cd8e6f188c6a02e4d
 
 count=$(grep -cE '^[[:space:]]*uses: mattbuckingham/ai-review/\.github/workflows/reusable-ai-review\.yml@' "$workflow" || true)
 if [ "$count" -ne 1 ]; then

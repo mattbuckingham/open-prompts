@@ -28,8 +28,9 @@ jobs:
     # Pinned to an ai-review commit so the code and keys cannot change underneath
     # this repo. Bump this SHA deliberately when ai-review is upgraded, and update
     # .github/scripts/check-workflows.sh to match.
-    # Source: mattbuckingham/ai-review#5 (commit b998b3a7e1b945db4eb459907cca43f9d2c2563e).
-    uses: mattbuckingham/ai-review/.github/workflows/reusable-ai-review.yml@b998b3a7e1b945db4eb459907cca43f9d2c2563e
+    # Source: the merge of ai-review PR 5. ai-review's history was rewritten on
+    # 2026-12-19; this is the same code as the earlier pin b998b3a.
+    uses: mattbuckingham/ai-review/.github/workflows/reusable-ai-review.yml@f00eacc7e5f6508229a7666cd8e6f188c6a02e4d
     with:
       config-dir: .github/review
       fail-on-blocker: 'true'
