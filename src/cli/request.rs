@@ -14,7 +14,6 @@ use crate::storage::{Attachment, Chat, NewChat, NewExchange, NewMessage, Store};
 use crate::target::Target;
 use crate::wire::WireRequest;
 
-/// Copied into the attachment store but not yet linked to a message.
 pub(super) struct PendingImage {
     imported: ImportedImage,
     filename: String,
@@ -120,7 +119,6 @@ fn draft_chat(
     }
 }
 
-/// In the shape the TUI preview shows.
 fn preview_text(wire: &WireRequest) -> anyhow::Result<String> {
     let masked = wire.masked();
     let mut text = format!("{} {}\n", masked.method, masked.url);

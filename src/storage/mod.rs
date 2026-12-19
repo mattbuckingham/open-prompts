@@ -35,11 +35,7 @@ pub enum StorageError {
     #[error("stored {column} value `{value}` is not recognised")]
     InvalidValue { column: &'static str, value: String },
     #[error("database schema version {found} is newer than this build supports ({supported})")]
-    SchemaTooNew {
-        /// Recorded in the database.
-        found: i64,
-        supported: i64,
-    },
+    SchemaTooNew { found: i64, supported: i64 },
     #[error("path `{}` is not valid UTF-8", path.display())]
     InvalidPath { path: PathBuf },
     #[error("chat {id} does not exist")]
@@ -78,16 +74,12 @@ fn absolute_database_path(database: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Methods touching attachment files ([`Store::vacuum_attachments`],
-/// [`Store::link_attachment`]) do file I/O on top of SQLite work.
 pub struct Store {
     conn: Connection,
     attachments_dir: Option<PathBuf>,
 }
 
 impl Store {
-    /// Attachment files go in an `attachments` directory next to the database; both are
-    /// created.
     pub fn open(database: &Path) -> Result<Store> {
         let database = absolute_database_path(database)?;
         if let Some(parent) = database.parent() {
@@ -101,7 +93,6 @@ impl Store {
         Store::prepare(conn, attachments_dir)
     }
 
-    /// In-memory stores have no attachment directory; vacuum only removes rows.
     pub fn open_in_memory() -> Result<Store> {
         Store::prepare(Connection::open_in_memory()?, None)
     }
@@ -152,7 +143,6 @@ impl Store {
         self.attachments_dir.as_deref()
     }
 
-    /// `<attachments>/<sha256>.<ext>`, or `None` for an in-memory store.
     pub fn attachment_path(&self, sha256: &str, ext: &str) -> Option<PathBuf> {
         self.attachments_dir
             .as_ref()
@@ -248,7 +238,6 @@ fn is_attachment_file(name: &str) -> bool {
     }
 }
 
-/// Unix milliseconds.
 pub(crate) fn now_millis() -> i64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         // The clock is far enough in the future that ordering by this value no

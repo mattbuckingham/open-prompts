@@ -44,7 +44,6 @@ impl Scenario {
         self.app.set_provider_base_url_for_test(provider_type, &url);
     }
 
-    /// In order.
     pub(crate) async fn requests(&self) -> Vec<Request> {
         match self.server.received_requests().await {
             Some(requests) => requests,

@@ -111,7 +111,6 @@ pub(crate) fn focus_block(block: Block<'static>, theme: Theme) -> Block<'static>
         .title_style(theme.accent().add_modifier(Modifier::BOLD))
 }
 
-/// `12345` → `12,345`.
 pub(crate) fn format_tokens(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
@@ -133,7 +132,6 @@ pub(crate) fn format_cost(cost: f64) -> String {
     }
 }
 
-/// Short token figure for the hidden-sidebar header: `41230` → `41.2k`.
 pub(crate) fn format_compact_tokens(tokens: u64) -> String {
     if tokens >= 1_000_000 {
         return format!("{}M", trimmed_decimal(tokens as f64 / 1_000_000.0));
@@ -144,7 +142,6 @@ pub(crate) fn format_compact_tokens(tokens: u64) -> String {
     tokens.to_string()
 }
 
-/// Context window in readable units: `1000000` → `1M`, `200000` → `200k`.
 pub(crate) fn format_context_window(window: u64) -> String {
     if window >= 1_000_000 {
         format!("{}M", trimmed_decimal(window as f64 / 1_000_000.0))

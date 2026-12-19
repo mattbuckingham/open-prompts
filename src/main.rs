@@ -46,7 +46,6 @@ async fn run(started_at: Instant) -> anyhow::Result<()> {
 
     match command {
         Some(command) => cli::run(command, &config, &paths).await,
-        // The TUI refuses a non-interactive stdin/stdout with a clear error (F11).
         None => run_tui(paths.clone(), config, bench_startup, started_at)
             .await
             .context("running the terminal interface"),

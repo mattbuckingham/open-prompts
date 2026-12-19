@@ -202,7 +202,6 @@ fn draft(image: bool) -> (String, HashMap<String, Vec<u8>>, Vec<DraftImage>) {
     )
 }
 
-/// The attachment store's file name.
 fn hex_sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()

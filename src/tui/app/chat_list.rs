@@ -13,7 +13,6 @@ pub(super) const CHAT_ROW_LINES: u16 = 2;
 /// The search line; the block borders are counted in `non_conversation_rows`.
 const SIDEBAR_CHROME_ROWS: u16 = 1;
 
-/// Context, tokens, spent.
 pub(super) const CONTEXT_PANEL_LINES: u16 = 3;
 
 pub(super) const MIN_PANEL_CHAT_ROWS: u16 = 5;
@@ -30,7 +29,6 @@ pub(crate) fn visible_chat_rows_for(screen_height: u16, prompt_height: u16) -> u
 }
 
 impl App {
-    /// Keeps the selected chat selected.
     pub(super) fn reload_chats(&mut self) {
         let selected_id = self.list.chats.get(self.list.selected).map(|chat| chat.id);
         let query = self.list.search.trim();

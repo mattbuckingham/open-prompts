@@ -24,15 +24,12 @@ use super::{WHEEL_ROWS, wrapped_keys_hint};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PickerPurpose {
     NewChat,
-    /// Keeps the open chat's history.
     ChangeTarget,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PickerEvent {
-    /// Esc.
     Cancel,
-    /// A validated `provider:model`.
     Target(String),
 }
 
@@ -51,19 +48,15 @@ pub(crate) struct ModelPicker {
     entries: Vec<String>,
     query: String,
     selected: usize,
-    /// The wheel moves it without the highlight.
     scroll: Cell<usize>,
-    /// Reported by the latest draw.
     visible_rows: Cell<usize>,
     error: Option<String>,
     fetch_errors: Vec<String>,
-    /// As the last draw placed them, for clicks.
     entries_area: Cell<Rect>,
     entries_offset: Cell<usize>,
 }
 
 impl ModelPicker {
-    /// Recent targets first, then config suggestions without repeats.
     pub(crate) fn new(
         purpose: PickerPurpose,
         configured: BTreeSet<String>,
@@ -160,8 +153,6 @@ impl ModelPicker {
         }
     }
 
-    /// The wheel scrolls without moving the highlight; a click selects and a second click
-    /// chooses. A click outside cancels.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PickerEvent> {
         let popup = centred_popup(area, 80, 20);
         let point = Position::new(mouse.column, mouse.row);
@@ -277,7 +268,6 @@ impl ModelPicker {
         }
     }
 
-    /// Doesn't check that the model exists.
     fn check_target(&self, text: &str) -> Result<String, String> {
         let target = Target::parse(text).map_err(|error| error.to_string())?;
         if !self.configured.contains(&target.provider) {

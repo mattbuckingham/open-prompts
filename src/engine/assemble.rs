@@ -15,13 +15,11 @@ use crate::wire::WireRequest;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserDraft {
     pub text: String,
-    /// In the order they were added.
     pub images: Vec<DraftImage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftImage {
-    /// Lowercase hex.
     pub sha256: String,
     pub mime: String,
 }
@@ -118,7 +116,6 @@ fn read_system_prompt(chat: &Chat) -> Result<Option<String>, SendBlocked> {
     }
 }
 
-/// Skips error replies.
 fn turns_for(chat: &Chat, messages: &[Message]) -> Vec<Turn> {
     let mut turns = Vec::with_capacity(messages.len());
     for message in messages {
@@ -202,7 +199,6 @@ fn merge_objects(target: &mut Map<String, Value>, source: &Map<String, Value>) {
     }
 }
 
-/// In the order the preview shows them.
 fn request_headers(
     provider: &ProviderConfig,
     chat: &Chat,

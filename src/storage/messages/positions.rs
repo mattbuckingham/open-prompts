@@ -64,7 +64,6 @@ impl Store {
         Ok(removed)
     }
 
-    /// `None` when the chat is empty; errors when positions aren't contiguous.
     fn contiguous_offset(&self, chat_id: ChatId) -> Result<Option<i64>> {
         let stats: (i64, Option<i64>) = self.conn.query_row(
             "SELECT COUNT(*), MAX(position) FROM messages WHERE chat_id = ?1",

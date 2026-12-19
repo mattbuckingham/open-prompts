@@ -19,11 +19,9 @@ use crate::wire::WireRequest;
 pub struct Generation {
     pub chat_id: ChatId,
     pub exchange_id: ExchangeId,
-    /// Esc calls it.
     pub cancel: CancellationToken,
     pub text: String,
     pub thinking: String,
-    /// Unix milliseconds of the first text or thinking delta.
     first_token_at: Option<i64>,
     /// Kept so a task that ends without reporting can be noticed instead of locking the chat.
     task: JoinHandle<()>,
@@ -135,7 +133,6 @@ impl Generations {
 pub struct GenerationTask {
     pub client: reqwest::Client,
     pub wire: WireRequest,
-    /// Attachment placeholders expanded.
     pub body: String,
     pub accumulator: Accumulator,
     pub chat_id: ChatId,
@@ -149,7 +146,6 @@ pub struct AlreadyStreaming {
     pub chat_id: ChatId,
 }
 
-/// Reports deltas and the outcome through `task.events`; the caller persists them.
 pub fn start(task: GenerationTask, generations: &mut Generations) -> Result<(), AlreadyStreaming> {
     let chat_id = task.chat_id;
     let exchange_id = task.exchange_id;
@@ -190,7 +186,6 @@ fn spawn(task: GenerationTask, cancel: CancellationToken) -> JoinHandle<()> {
     })
 }
 
-/// Both rows are written in one transaction.
 fn persist_finished(
     store: &mut Store,
     chat: &Chat,
@@ -259,7 +254,6 @@ fn exchange_outcome(result: &SendResult) -> Outcome {
     }
 }
 
-/// Drops values a `u32` column cannot hold.
 fn token_count(value: Option<u64>) -> Option<u32> {
     value.and_then(|count| u32::try_from(count).ok())
 }

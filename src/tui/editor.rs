@@ -19,7 +19,6 @@ pub(crate) fn edit(initial: &str) -> io::Result<String> {
     contents
 }
 
-/// The editor opens the real path, not a temporary copy.
 pub(crate) fn edit_file(path: &Path) -> io::Result<()> {
     with_terminal_restored(|| run_editor(path))
 }
@@ -71,7 +70,6 @@ fn run_editor_with(editor: &str, path: &Path) -> io::Result<()> {
     }
 }
 
-/// `$VISUAL`, then `$EDITOR`, then `vi`, skipping empty values.
 fn editor_command() -> String {
     let visual = std::env::var("VISUAL").ok();
     let editor = std::env::var("EDITOR").ok();

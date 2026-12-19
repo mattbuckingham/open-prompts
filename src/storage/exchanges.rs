@@ -43,7 +43,6 @@ impl Outcome {
 #[derive(Debug, Clone)]
 pub struct NewExchange {
     pub chat_id: ChatId,
-    /// Set once the reply is saved.
     pub message_id: Option<MessageId>,
     /// JSON `{method, url, headers (masked), body (placeholders)}`.
     pub request: String,
@@ -52,15 +51,11 @@ pub struct NewExchange {
 
 #[derive(Debug, Clone)]
 pub struct ExchangeUpdate {
-    /// `None` for a network error.
     pub status_code: Option<u16>,
     pub response_headers: Option<String>,
-    /// Raw SSE text or error body.
     pub response_raw: Option<String>,
     pub outcome: Outcome,
-    /// Unix milliseconds of the first text or thinking delta.
     pub first_token_at: Option<i64>,
-    /// Estimated cost in US dollars, `None` when unpriced.
     pub cost_usd: Option<f64>,
 }
 
@@ -69,14 +64,10 @@ pub struct ExchangeSummary {
     pub id: ExchangeId,
     pub chat_id: ChatId,
     pub message_id: Option<MessageId>,
-    /// Unix milliseconds.
     pub started_at: i64,
-    /// Unix milliseconds.
     pub finished_at: Option<i64>,
     pub edited: bool,
-    /// `None` for a network error.
     pub status_code: Option<u16>,
-    /// `None` while it is running.
     pub outcome: Option<Outcome>,
 }
 
@@ -85,19 +76,14 @@ pub struct Exchange {
     pub id: ExchangeId,
     pub chat_id: ChatId,
     pub message_id: Option<MessageId>,
-    /// Unix milliseconds.
     pub started_at: i64,
-    /// Unix milliseconds.
     pub finished_at: Option<i64>,
     /// JSON `{method, url, headers (masked), body (placeholders)}`.
     pub request: String,
     pub edited: bool,
-    /// `None` for a network error.
     pub status_code: Option<u16>,
     pub response_headers: Option<String>,
-    /// Raw SSE text or error body.
     pub response_raw: Option<String>,
-    /// `None` while it is running.
     pub outcome: Option<Outcome>,
     pub first_token_at: Option<i64>,
     pub cost_usd: Option<f64>,
@@ -170,7 +156,6 @@ impl Store {
         }
     }
 
-    /// Oldest first, without their bodies.
     pub fn list_exchanges(&self, chat_id: ChatId) -> Result<Vec<ExchangeSummary>> {
         let mut statement = self.conn.prepare(
             "SELECT id, chat_id, message_id, started_at, finished_at, edited,
@@ -208,7 +193,6 @@ impl Store {
     }
 }
 
-/// Takes a `Connection` so it can run inside the caller's transaction.
 fn finish_exchange_row(
     conn: &Connection,
     id: ExchangeId,
@@ -367,7 +351,6 @@ fn redact_message(message: &NewMessage, secrets: &[String]) -> NewMessage {
     redacted
 }
 
-/// Values shorter than `MIN_SECRET_LEN` are ignored so they can't rewrite prose.
 fn redact_secrets(text: &str, secrets: &[String]) -> String {
     let mut redacted = text.to_string();
     for secret in secrets {

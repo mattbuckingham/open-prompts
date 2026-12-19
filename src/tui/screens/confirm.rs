@@ -25,7 +25,6 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConfirmKind {
     DeleteChat(ChatId),
-    /// Delete one message and renumber the messages after it.
     DeleteMessage(MessageId),
     Rewind(RewindAction),
     DuplicateChat {
@@ -33,34 +32,26 @@ pub(crate) enum ConfirmKind {
         copy_history: bool,
     },
     AttachPastedImage(PathBuf),
-    /// An image is larger than the warning limit.
     SendLargeImages,
     ChangeTarget {
         chat_id: ChatId,
         provider: String,
         model: String,
-        /// Use the new provider's `default_params`.
         replace_params: bool,
     },
-    /// Cancel streaming replies and quit once their partial text is saved.
     QuitStreaming,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RewindAction {
-    /// Replace a user message and delete what followed.
     ReplaceUser,
-    /// Delete an assistant message and what followed, then ask for a new reply.
     Regenerate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConfirmEvent {
-    /// Esc.
     Cancel,
-    /// Enter or `y`.
     Confirmed,
-    /// `n`, on a dialog with a second positive choice.
     Alternate,
 }
 
@@ -101,7 +92,6 @@ impl Confirm {
         }
     }
 
-    /// Enter or `y` performs `kind`, `n` performs `alternate_kind`, Esc cancels.
     pub(crate) fn with_alternate(
         title: &str,
         message: String,

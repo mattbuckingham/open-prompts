@@ -53,7 +53,6 @@ impl App {
         }
     }
 
-    /// Scenario snapshots use a stable duration instead of real wall-clock timings.
     pub(crate) fn freeze_reply_timings_for_test(&mut self) {
         if let Some(conversation) = &mut self.view.conversation {
             for message in &mut conversation.messages {

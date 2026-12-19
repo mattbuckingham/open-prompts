@@ -7,7 +7,6 @@ use super::super::screens::exchange_log::ExchangeLog;
 use super::{App, Screen};
 
 impl App {
-    /// F7.
     pub(super) fn open_exchange_log(&mut self) -> Vec<Effect> {
         let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status(super::no_chat_status());

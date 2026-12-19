@@ -18,7 +18,6 @@ use super::{App, Screen};
 const DEFAULT_KEY_ENV: &str = "OPEN_PROMPTS_API_KEY";
 
 impl App {
-    /// Shows the request without sending it (F5).
     pub(super) fn preview_request(&mut self) -> Vec<Effect> {
         let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status(super::no_chat_status());

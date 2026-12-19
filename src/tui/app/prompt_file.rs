@@ -11,7 +11,6 @@ use super::super::screens::text_input::{TextInput, TextPurpose};
 use super::{App, PromptState, Screen};
 
 impl App {
-    /// An empty value clears the file; nothing is deleted on disk.
     pub(super) fn open_prompt_file_dialog(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.view.conversation else {
             self.set_status(super::no_chat_status());
@@ -56,7 +55,6 @@ impl App {
         self.link_prompt_file(path);
     }
 
-    /// The file itself is kept.
     pub(super) fn clear_prompt_file(&mut self) -> Vec<Effect> {
         self.link_prompt_file(None);
         Vec::new()

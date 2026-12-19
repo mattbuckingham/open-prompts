@@ -3,7 +3,6 @@
 //! Adding a variant requires adding it to [`Action::all`], so every command
 //! stays reachable.
 
-/// Independent of the key or screen that produced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
     Quit,
@@ -50,7 +49,6 @@ pub(crate) enum Action {
     ClearPromptFile,
 }
 
-/// A group of commands on the help screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HelpSection {
     General,

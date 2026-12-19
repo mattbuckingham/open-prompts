@@ -19,7 +19,6 @@ pub struct WireRequest {
     pub url: String,
     /// Auth values are real here; [`Self::masked`] is what may be shown.
     pub headers: Vec<(String, String)>,
-    /// With attachment placeholders still in place.
     pub body: serde_json::Value,
 }
 

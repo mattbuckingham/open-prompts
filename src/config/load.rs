@@ -77,7 +77,6 @@ fn provider_from(
     fields: &toml::Table,
     builtin: Option<&ProviderConfig>,
 ) -> Result<ProviderConfig, ConfigError> {
-    // A built-in supplies its type; a new provider must name one.
     let (mut provider, mut type_seen) = match builtin {
         Some(builtin) => (builtin.clone(), true),
         None => (blank_provider(name), false),
@@ -359,7 +358,6 @@ fn merge_headers(
     Ok(())
 }
 
-/// TOML dates have no JSON form, so they fail.
 fn toml_to_json(value: &toml::Value) -> Option<Value> {
     match value {
         toml::Value::String(text) => Some(Value::String(text.clone())),

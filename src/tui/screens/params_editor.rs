@@ -31,10 +31,8 @@ use super::text_input::centred_popup;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ParamsEdits {
-    /// Stored verbatim.
     pub(crate) params: Map<String, Value>,
     pub(crate) headers: BTreeMap<String, String>,
-    /// `None` uses the global setting.
     pub(crate) preview_before_send: Option<bool>,
 }
 
@@ -47,7 +45,6 @@ pub(crate) enum ParamsEvent {
 pub(crate) struct ParamsEditor {
     textarea: TextArea<'static>,
     provider: String,
-    /// Owned by the adapter; the chat may not set them.
     reserved: &'static [&'static str],
     preview_before_send: Option<bool>,
     global_preview: bool,
@@ -78,7 +75,6 @@ impl ParamsEditor {
         }
     }
 
-    /// Invalid JSON leaves the editor open with the reason on its hint line.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<ParamsEvent> {
         match key.code {
             KeyCode::Esc => Some(ParamsEvent::Cancel),
@@ -98,7 +94,6 @@ impl ParamsEditor {
         }
     }
 
-    /// A click outside the pop-up changes nothing.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) {
         let popup = centred_popup(area, 110, area.height);
         let point = Position::new(mouse.column, mouse.row);
@@ -183,7 +178,6 @@ impl ParamsEditor {
         }
     }
 
-    /// Global, always, never.
     fn cycle_preview(&mut self) {
         self.preview_before_send = match self.preview_before_send {
             None => Some(true),

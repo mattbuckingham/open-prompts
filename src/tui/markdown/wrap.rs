@@ -17,9 +17,7 @@ pub(crate) enum Continuation {
 
 pub(crate) struct Wrapped {
     pub(crate) text: Text<'static>,
-    /// Parallel to `text.lines`.
     pub(crate) continuations: Vec<Continuation>,
-    /// The first output line of each input line.
     pub(crate) starts: Vec<usize>,
 }
 

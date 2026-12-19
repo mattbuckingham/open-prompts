@@ -17,7 +17,6 @@ fn ordered(selection: TextSelection) -> (LineColumn, LineColumn) {
     }
 }
 
-/// Doesn't touch the layout.
 pub(crate) fn apply_highlight(
     lines: &mut [Line<'static>],
     selection: TextSelection,

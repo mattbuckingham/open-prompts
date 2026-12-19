@@ -15,7 +15,6 @@ pub(crate) const WHEEL_LINES: i16 = 3;
 
 pub(crate) const WHEEL_ROWS: usize = 3;
 
-/// "label what it does" hints joined by dots.
 pub(crate) fn keys_hint(keys: &[(&str, &str)]) -> String {
     keys.iter()
         .map(|(label, description)| format!("{label} {description}"))
@@ -28,7 +27,6 @@ pub(crate) fn wrapped_keys_hint(keys: &[(&str, &str)], width: u16) -> Text<'stat
     wrapped_text(keys_hint(keys), width)
 }
 
-/// Every line indented by one column.
 pub(crate) fn wrapped_text(text: String, width: u16) -> Text<'static> {
     let content_width = width.saturating_sub(1).max(1);
     let mut wrapped = wrap_text(Text::raw(text), content_width);

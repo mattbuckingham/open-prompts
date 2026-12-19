@@ -14,7 +14,6 @@ use super::{App, Screen};
 
 pub(crate) struct PreparedSend {
     pub(crate) chat_id: ChatId,
-    /// With attachment placeholders.
     pub(crate) wire: WireRequest,
     pub(crate) body: String,
     pub(crate) accumulator: Accumulator,
@@ -28,7 +27,6 @@ impl App {
         self.send_prompt(true)
     }
 
-    /// Skips the large-image confirmation once the user has accepted it.
     pub(super) fn send_prompt(&mut self, check_large: bool) -> Vec<Effect> {
         if self.editing_role() == Some(Role::Assistant) {
             return self.save_assistant_edit();
@@ -83,8 +81,6 @@ impl App {
         }
     }
 
-    /// Ask before an oversized send; returns true when it opened the dialog.
-    ///
     /// A preview is the user's own review, so it needs no second warning.
     fn confirm_large_send(&mut self, check_large: bool, preview: bool) -> bool {
         if !check_large || preview {

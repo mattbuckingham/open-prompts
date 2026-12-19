@@ -17,7 +17,6 @@ pub enum SseError {
 pub struct SseEvent {
     /// `None` means the SSE default, `message`.
     pub event: Option<String>,
-    /// Every `data:` line joined with `\n`, no trailing newline.
     pub data: String,
     pub id: Option<String>,
 }
@@ -40,7 +39,6 @@ pub struct SseParser {
     event: Option<String>,
     data: Vec<String>,
     id: Option<String>,
-    /// So a leading BOM is stripped once.
     started: bool,
 }
 
@@ -119,7 +117,6 @@ impl SseParser {
             "event" => self.event = Some(value.to_string()),
             "data" => self.data.push(value.to_string()),
             "id" => self.id = Some(value.to_string()),
-            // `retry:` and unknown fields do not affect what we send.
             _ => {}
         }
     }
@@ -134,7 +131,6 @@ impl SseParser {
     /// or a single empty `data:` line), and resets the event type either way.
     fn dispatch(&mut self, events: &mut Vec<SseEvent>) {
         let data = self.data.join("\n");
-        // `take` resets the event type at every dispatch, as the spec says.
         let event = self.event.take();
         let id = self.id.take();
         self.data.clear();

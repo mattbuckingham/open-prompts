@@ -9,7 +9,6 @@ pub(crate) struct CodeBlock {
 }
 
 impl CodeBlock {
-    /// `text` when the fence names none.
     pub(crate) fn language_label(&self) -> &str {
         if self.language.is_empty() {
             "text"
@@ -18,7 +17,6 @@ impl CodeBlock {
         }
     }
 
-    /// Trimmed, for the pick list.
     pub(crate) fn first_line(&self) -> &str {
         self.text
             .lines()

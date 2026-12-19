@@ -32,7 +32,6 @@ fn theme_name(theme: Theme) -> &'static str {
     }
 }
 
-/// `None` while the background load runs.
 static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
 static LOAD_STARTED: Once = Once::new();
 static READY_REPORTED: AtomicBool = AtomicBool::new(false);
@@ -51,7 +50,6 @@ pub(crate) fn take_ready_notice() -> bool {
     HIGHLIGHTER.get().is_some() && !READY_REPORTED.swap(true, Ordering::SeqCst)
 }
 
-/// `None` while assets are loading or when the language is unknown.
 pub(crate) fn highlight_code(
     language: &str,
     code: &str,

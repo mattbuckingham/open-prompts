@@ -58,12 +58,10 @@ pub(crate) struct Scenario {
 }
 
 impl Scenario {
-    /// A 120×40 scenario with `(title, provider, model)` chats.
     pub(crate) async fn with_chats(chats: &[(&str, &str, &str)]) -> Scenario {
         Scenario::new(120, 40, chats, |_| {}).await
     }
 
-    /// A 120×40 scenario whose settings `adjust` changes before the app starts.
     pub(crate) async fn with_settings(
         chats: &[(&str, &str, &str)],
         adjust: impl FnOnce(&mut Settings),
@@ -75,7 +73,6 @@ impl Scenario {
         Scenario::new(width, height, &[], |_| {}).await
     }
 
-    /// A scenario of another size with `(title, provider, model)` chats.
     pub(crate) async fn with_size_and_chats(
         width: u16,
         height: u16,
@@ -172,7 +169,6 @@ impl Scenario {
         &mut self.app
     }
 
-    /// The chat created at `index`, in creation order.
     pub(crate) fn chat_id(&self, index: usize) -> ChatId {
         match self.chat_ids.get(index) {
             Some(id) => *id,
@@ -180,7 +176,6 @@ impl Scenario {
         }
     }
 
-    /// Effects that need the terminal or the OS, in the order asked for.
     pub(crate) fn recorded_effects(&self) -> &[Effect] {
         &self.recorded
     }
@@ -249,7 +244,6 @@ impl Scenario {
         cell
     }
 
-    /// 0-based.
     pub(crate) fn find_text(&self, text: &str) -> (u16, u16) {
         let height = self.terminal.backend().buffer().area.height;
         for row in 0..height {
@@ -339,7 +333,6 @@ impl Scenario {
         view::style_summary(self.terminal.backend().buffer())
     }
 
-    /// Trailing spaces included.
     pub(crate) fn row(&self, y: u16) -> String {
         let buffer = self.terminal.backend().buffer();
         (0..buffer.area.width)
@@ -401,7 +394,6 @@ enum Arrived {
     Ui(UiEvent),
 }
 
-/// Parse one key name, with optional `ctrl+`, `alt+` and `shift+` prefixes.
 fn parse_key(spec: &str) -> KeyEvent {
     let mut modifiers = KeyModifiers::NONE;
     let mut name = spec;

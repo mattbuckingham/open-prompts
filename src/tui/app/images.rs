@@ -14,10 +14,8 @@ use super::{App, Focus, Screen};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PendingImage {
-    /// Lowercase hex.
     pub(crate) sha256: String,
     pub(crate) mime: String,
-    /// Without the dot.
     pub(crate) ext: String,
     pub(crate) filename: String,
     pub(crate) bytes: u32,
@@ -269,7 +267,6 @@ impl App {
     }
 }
 
-/// Compact, for the chip row.
 pub(crate) fn format_bytes(bytes: u64) -> String {
     if bytes >= 1_000_000 {
         format!("{:.1} MB", bytes as f64 / 1_000_000.0)

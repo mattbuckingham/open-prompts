@@ -16,9 +16,7 @@ use super::wrapped_keys_hint;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AttachPathEvent {
-    /// Esc.
     Cancel,
-    /// Enter.
     Submit(String),
 }
 
@@ -64,7 +62,6 @@ impl AttachPath {
         }
     }
 
-    /// Ignores a multi-line paste.
     pub(crate) fn paste(&mut self, text: &str) {
         let text = text.trim();
         if !text.is_empty() && !text.contains('\n') {
@@ -122,7 +119,6 @@ impl AttachPath {
     }
 }
 
-/// After one Tab press; the candidates are set when it is ambiguous.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Completion {
     pub(crate) value: String,
@@ -178,7 +174,6 @@ fn completion_target(text: &str) -> (PathBuf, String, bool) {
     (parent.to_path_buf(), prefix, expanded_is_absolute)
 }
 
-/// Sorted by name.
 fn matching_entries(directory: &Path, prefix: &str) -> Vec<(String, PathBuf)> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
@@ -190,7 +185,6 @@ fn matching_entries(directory: &Path, prefix: &str) -> Vec<(String, PathBuf)> {
             if !name.starts_with(prefix) {
                 return None;
             }
-            // Hidden entries appear only when the user asked for them.
             if name.starts_with('.') && !prefix.starts_with('.') {
                 return None;
             }
@@ -242,7 +236,6 @@ fn completion_from(
     }
 }
 
-/// Counted in characters.
 fn common_prefix<'a>(mut names: impl Iterator<Item = &'a str>) -> String {
     let Some(first) = names.next() else {
         return String::new();
@@ -276,7 +269,6 @@ fn expand_home(text: &str) -> PathBuf {
     }
 }
 
-/// Quotes and `~` resolved.
 pub(crate) fn input_path(text: &str) -> PathBuf {
     expand_home(unquote(text.trim()))
 }

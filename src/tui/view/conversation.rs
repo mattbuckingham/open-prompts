@@ -66,7 +66,6 @@ impl BuiltConversation {
     }
 }
 
-/// Scrolled to `App::scroll_back` lines from the end.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let block = Block::bordered().title(" Conversation ");
     let block = if app.focus() == Focus::Conversation {
@@ -149,7 +148,6 @@ pub(crate) fn cell_at(app: &App, inner: Rect, point: Position) -> Option<LineCol
     Some(LineColumn { line, column })
 }
 
-/// `width` is the inner width.
 pub(crate) fn selected_text(app: &App, width: u16) -> Option<String> {
     let selection: TextSelection = app.text_selection()?;
     let conversation = app.conversation()?;
@@ -198,8 +196,6 @@ fn draw_empty(frame: &mut Frame, inner: Rect, app: &App) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Records each message's span and each thinking summary's line so clicks can land on
-/// them.
 fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> BuiltConversation {
     let mut built = BuiltConversation::new();
     for message in &conversation.messages {

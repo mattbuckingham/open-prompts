@@ -465,7 +465,6 @@ async fn log_prints_the_masked_exchange() {
     );
 }
 
-/// Whether a column looks like the `YYYY-MM-DD HH:MM:SS` of a local time.
 fn is_local_time(column: &str) -> bool {
     let bytes = column.as_bytes();
     if bytes.len() != 19 {

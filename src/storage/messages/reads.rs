@@ -39,7 +39,6 @@ impl Store {
             None => Ok(None),
         }
     }
-    /// In position order. A corrupt stored value is an error, not skipped.
     pub fn messages(&self, chat_id: ChatId) -> Result<Vec<Message>> {
         let mut statement = self.conn.prepare(
             "SELECT m.id, m.chat_id, m.position, m.role, m.content, m.provider,
@@ -69,7 +68,6 @@ impl Store {
         Ok(messages)
     }
 
-    /// In ordinal order.
     fn attachments_for_message(&self, message_id: MessageId) -> Result<Vec<MessageAttachment>> {
         let mut statement = self.conn.prepare(
             "SELECT link.sha256, link.filename, link.ordinal, a.mime, a.ext,
@@ -201,7 +199,6 @@ impl RawMessage {
     }
 }
 
-/// Reads columns starting at `offset`.
 fn attachment_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<MessageAttachment> {
     Ok(MessageAttachment {
         sha256: row.get(offset)?,

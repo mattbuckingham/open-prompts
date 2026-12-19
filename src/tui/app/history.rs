@@ -11,7 +11,6 @@ use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::exchange_log::ExchangeLog;
 use super::{App, Focus, MessageSpan, Screen};
 
-/// Lines an arrow moves the conversation inside a tall selected message.
 const ARROW_SCROLL_LINES: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +35,6 @@ fn reveal_direction(delta: isize) -> RevealDirection {
     }
 }
 
-/// `None` when any line of it is already visible.
 pub(super) fn reveal_offset(
     span: (usize, usize),
     offset: usize,
@@ -79,7 +77,6 @@ pub(super) fn arrow_move(
         }
     } else {
         let bottom = offset.saturating_add(visible_rows);
-        // `span.1` is exclusive; the last display line is `span.1 - 1`.
         let last_line = span.1.saturating_sub(1);
         if last_line >= bottom {
             let step = (last_line - bottom + 1).min(ARROW_SCROLL_LINES);
@@ -96,7 +93,6 @@ pub(super) fn arrow_move(
 pub(crate) struct EditTarget {
     pub(crate) chat_id: ChatId,
     pub(crate) message_id: MessageId,
-    /// Zero-based position, used to cut the history.
     pub(crate) position: i64,
     pub(crate) role: Role,
 }
@@ -209,7 +205,6 @@ impl App {
         }
     }
 
-    /// Does nothing until the view has drawn the open chat once.
     fn scroll_selected_into_view(&mut self, direction: RevealDirection) {
         let Some(span) = self.selected_span() else {
             return;
@@ -473,7 +468,6 @@ impl App {
         Vec::new()
     }
 
-    /// What a rewind leaves.
     pub(super) fn messages_before(
         &self,
         chat_id: ChatId,

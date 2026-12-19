@@ -158,7 +158,6 @@ fn header_secrets(chat: &Chat) -> Vec<String> {
     secrets
 }
 
-/// The full header value plus the token or cookie value inside it.
 fn secret_parts(value: &str) -> Vec<String> {
     let mut parts = vec![value.to_string()];
     for token in value.split_whitespace() {

@@ -20,7 +20,6 @@ pub struct NewChat {
     pub params: Map<String, Value>,
     /// Extra headers sent with every request; credentials belong in the provider config.
     pub headers: BTreeMap<String, String>,
-    /// Overrides the global preview setting.
     pub preview_before_send: Option<bool>,
     pub pinned: bool,
 }
@@ -50,10 +49,8 @@ pub struct Chat {
     pub params: Map<String, Value>,
     /// Extra headers sent with every request; credentials belong in the provider config.
     pub headers: BTreeMap<String, String>,
-    /// Overrides the global preview setting.
     pub preview_before_send: Option<bool>,
     pub pinned: bool,
-    /// Unix milliseconds.
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -65,7 +62,6 @@ pub struct ChatSummary {
     pub provider: String,
     pub model: String,
     pub pinned: bool,
-    /// Unix milliseconds.
     pub updated_at: i64,
 }
 
@@ -78,7 +74,6 @@ impl Store {
         load_chat(&self.conn, id)
     }
 
-    /// Pinned first, then most recently updated.
     pub fn list_chats(&self) -> Result<Vec<ChatSummary>> {
         let mut statement = self.conn.prepare(
             "SELECT id, title, provider, model, pinned, updated_at
@@ -102,7 +97,6 @@ impl Store {
         Ok(chats)
     }
 
-    /// The most recently updated distinct `provider:model` targets, newest first.
     pub fn recent_targets(&self, limit: usize) -> Result<Vec<String>> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut statement = self.conn.prepare(
@@ -124,7 +118,6 @@ impl Store {
         Ok(targets)
     }
 
-    /// Returns `false` when the chat is gone.
     pub fn rename_chat(&mut self, id: ChatId, title: &str) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE chats SET title = ?2, updated_at = ?3 WHERE id = ?1",
@@ -133,7 +126,6 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Returns `false` when the chat is gone.
     pub fn set_chat_pinned(&mut self, id: ChatId, pinned: bool) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE chats SET pinned = ?2, updated_at = ?3 WHERE id = ?1",
@@ -152,7 +144,6 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// The file itself is not created here; returns `false` when the chat is gone.
     pub fn set_chat_prompt_path(&mut self, id: ChatId, prompt_path: Option<&Path>) -> Result<bool> {
         let path = match prompt_path {
             Some(path) => Some(path_to_string(path)?),
@@ -217,7 +208,6 @@ impl Store {
         Ok(Some(copy_id))
     }
 
-    /// Messages, attachment links and exchanges cascade with it.
     pub fn delete_chat(&mut self, id: ChatId) -> Result<bool> {
         let changed = self.conn.execute("DELETE FROM chats WHERE id = ?1", [id])?;
         Ok(changed > 0)
@@ -362,7 +352,6 @@ fn escape_like(value: &str) -> String {
     escaped
 }
 
-/// Refuses paths SQLite can't round-trip.
 fn path_to_string(path: &Path) -> Result<String> {
     match path.to_str() {
         Some(text) => Ok(text.to_string()),

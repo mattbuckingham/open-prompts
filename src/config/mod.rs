@@ -32,7 +32,6 @@ pub enum ProviderType {
 }
 
 impl ProviderType {
-    /// Returns `None` when no adapter exists for the TOML `type` value.
     pub fn parse(name: &str) -> Option<ProviderType> {
         match name {
             "anthropic" => Some(ProviderType::Anthropic),
@@ -49,18 +48,14 @@ pub struct ProviderConfig {
     pub provider_type: ProviderType,
     pub api_key: Option<String>,
     pub api_key_env: Option<String>,
-    /// Endpoint base; each adapter appends its API path.
     pub base_url: String,
     pub default_model: Option<String>,
-    /// Suggestions for the picker; live lists are added to them.
     pub models: Vec<String>,
     pub default_params: Map<String, Value>,
     pub headers: BTreeMap<String, String>,
-    /// Role of the system message for OpenAI-compatible providers.
     pub system_role: String,
     /// Local endpoints count as configured without a key (F1.7).
     pub local: bool,
-    /// Disabled providers are hidden from the picker and never ready.
     pub enabled: bool,
 }
 
@@ -168,7 +163,6 @@ impl ProviderConfig {
     }
 }
 
-/// Which source supplied the key; never holds the key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum KeySource {
     EnvVar(String),
@@ -199,7 +193,6 @@ impl ClipboardMode {
 pub struct Settings {
     pub default_target: String,
     pub prompts_dir: PathBuf,
-    /// May live outside `prompts_dir` when the user points it elsewhere.
     pub default_prompt_file: PathBuf,
     pub preview_before_send: bool,
     pub log_bodies: bool,
@@ -209,7 +202,6 @@ pub struct Settings {
     /// terminals) to select text, or turn this off.
     pub mouse: bool,
     pub clipboard: ClipboardMode,
-    /// Argv run with `clipboard = "command"`; the text goes to its stdin.
     pub clipboard_command: Option<Vec<String>>,
 }
 
@@ -272,11 +264,7 @@ pub enum ConfigError {
     #[error("provider `{provider}` has no `base_url`")]
     MissingBaseUrl { provider: String },
     #[error("{context}: {problem}")]
-    InvalidField {
-        /// Where the field lives, e.g. ``provider `anthropic`, field `models` ``.
-        context: String,
-        problem: String,
-    },
+    InvalidField { context: String, problem: String },
     #[error("`settings` must be a table")]
     SettingsNotTable,
     #[error("`providers` must be a table")]
@@ -286,19 +274,13 @@ pub enum ConfigError {
     #[error("`default_target` is not a valid target: {0}")]
     InvalidDefaultTarget(TargetError),
     #[error("`default_target` names unknown provider `{provider}`")]
-    UnknownDefaultProvider {
-        /// From `default_target`.
-        provider: String,
-    },
+    UnknownDefaultProvider { provider: String },
     #[error("invalid TOML: {0}")]
     Toml(toml::de::Error),
     #[error("failed to read {path}: {source}")]
     Read { path: PathBuf, source: io::Error },
     #[error("{path} already exists (use --force to overwrite)")]
-    Exists {
-        /// Left alone.
-        path: PathBuf,
-    },
+    Exists { path: PathBuf },
     #[error("failed to write {path}: {source}")]
     Write { path: PathBuf, source: io::Error },
 }

@@ -85,19 +85,22 @@ library when it is just as clear.
   Split by responsibility, following the module map in ARCHITECTURE.md.
 - **Names say what things are:** `assemble_request`, `ChatId`, `StreamEvent::TextDelta`.
   No abbreviations except `id`, `url`, `json`, `http`, `sse`, `db`.
-- **Let names and types do the explaining; comment only what they can't say.** This is a
-  binary, so nobody reads rustdoc: a `///` comment is optional, on `pub` items too. Write one
-  (or a `//` line) only when a reader would otherwise have to ask:
-  - **why** the code is this way: a provider quirk, a spec rule (cite the F-number or the
-    SSE/HTTP spec), a bug it avoids, a choice that looks wrong but isn't;
-  - **a contract the signature hides:** units, ordering, what `None` or an error means, side
-    effects such as writing to disk or SQLite, or an invariant that justifies an `expect`.
+- **Comments say why, never what.** Code should explain itself through names and types;
+  this is a binary, so nobody reads rustdoc and `///` is never required. Write a comment
+  (`///` or `//`) only for something a reader can't get from the code:
+  - **why** it is this way: a provider quirk, a spec rule (cite the F-number or the
+    SSE/HTTP spec), a bug or race it avoids, a choice that looks wrong but isn't;
+  - **a constraint the code can't show:** a security or data-loss rule ("never logs the
+    key"), the invariant behind an `expect` or a cast, a unit that no name or type can carry.
 
-  Don't write comments that restate the name or type (`/// The chat's id.` on `chat_id`,
-  `/// PNG.` on `Png`, `/// An empty registry.` on `new`), narrate the next line, or describe
-  what a test checks when its name already says it. If a comment is needed to say *what* an
-  item is, rename the item instead. When you change code, fix or delete the comments on it:
-  a wrong comment is worse than none. Don't add comments to code your task doesn't touch.
+  Everything else goes, however short: comments that restate the name or type
+  (`/// The chat's id.`, `/// Lowercase hex.`, `/// In bytes.`), say what a function
+  returns in a case the signature or body already shows (``/// `—` while running.``),
+  label struct fields, enum variants or the key that triggers them, narrate the next
+  line, or describe what a test checks. If a comment is needed to say *what* something is
+  or does, rename it or change its type instead. When you change code, fix or delete the
+  comments on it: a wrong comment is worse than none. Don't add comments to code your
+  task doesn't touch.
 
 ## How to work (git, branches and PRs)
 

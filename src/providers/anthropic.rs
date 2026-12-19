@@ -32,7 +32,6 @@ impl Adapter for AnthropicAdapter {
     fn build(&self, provider: &ProviderConfig, input: &BuildInput) -> BuiltRequest {
         let mut body = Map::new();
         body.insert("model".to_string(), Value::String(input.model.clone()));
-        // The API omits the field entirely when the chat has no prompt.
         if let Some(system) = &input.system {
             body.insert("system".to_string(), Value::String(system.clone()));
         }
@@ -149,14 +148,12 @@ pub struct AnthropicAccumulator {
     output_tokens: Option<u64>,
     stop_reason: Option<String>,
     stop_details: Option<Value>,
-    /// Whether `Stop` has been reported, so a repeated delta cannot emit it twice.
     stop_reported: bool,
 }
 
 impl AnthropicAccumulator {
     /// The JSON `type` decides, not the SSE `event:` name; a frame without one is ignored.
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
-        // Non-JSON frames are kept only in the raw log.
         let Ok(data) = serde_json::from_str::<Value>(&event.data) else {
             return Vec::new();
         };
@@ -173,7 +170,6 @@ impl AnthropicAccumulator {
             "content_block_delta" => self.apply_delta(&data),
             "message_delta" => self.finish_message(&data),
             "error" => vec![StreamEvent::ProviderError(data)],
-            // Nothing here for the neutral types; the raw log still has them.
             _ => Vec::new(),
         }
     }

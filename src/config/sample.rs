@@ -65,8 +65,6 @@ default_model = "llama3.3"
 
 const DEFAULT_PROMPT: &str = "You are a helpful assistant.\n";
 
-/// Blocking file I/O. The config is created with mode 0600 on Unix and replaced only
-/// with `force`; `default.md` is created only when missing.
 pub fn write_sample_config(
     config_file: &Path,
     prompts_dir: &Path,
@@ -84,7 +82,6 @@ pub fn write_sample_config(
     write_config_file(config_file, force)
 }
 
-/// Mode 0600 on Unix.
 fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError> {
     create_parent(config_file)?;
     let mut file = open_config_file(config_file, force)?;
@@ -141,7 +138,6 @@ fn create_private_file(path: &Path) -> Result<fs::File, io::Error> {
     options.open(path)
 }
 
-/// Leaves an existing file untouched.
 fn write_default_prompt(prompts_dir: &Path) -> Result<(), ConfigError> {
     let prompt_file = prompts_dir.join("default.md");
     create_parent(&prompt_file)?;

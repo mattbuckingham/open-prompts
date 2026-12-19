@@ -121,7 +121,6 @@ fn editing_a_user_message_asks_with_the_right_later_count() {
         "confirmation:\n{message}"
     );
 
-    // Cancelling leaves the edit loaded and the store untouched.
     app.update(key(KeyCode::Esc));
     assert!(app.screen().is_none());
     assert_eq!(app.prompt_text(), "second");

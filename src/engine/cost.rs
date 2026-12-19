@@ -4,8 +4,8 @@
 use crate::config::ModelInfo;
 use crate::providers::Usage;
 
-/// `None` when the model has no input or output price. Missing cache prices fall back
-/// to the input price, and missing long-prompt keys to the normal ones
+/// US dollars; `None` when the model has no input or output price. Missing cache prices
+/// fall back to the input price, and missing long-prompt keys to the normal ones
 /// (PROVIDERS.md § Usage and cost).
 pub fn cost(usage: &Usage, model: &ModelInfo) -> Option<f64> {
     let input_tokens = usage.input_tokens?;

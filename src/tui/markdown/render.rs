@@ -8,7 +8,6 @@ use super::super::highlight;
 use super::super::theme::Theme;
 use super::wrap::{Continuation, wrap_marked};
 
-/// A code block's label line and the block it copies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CodeLabel {
     pub(crate) line: usize,
@@ -18,7 +17,6 @@ pub(crate) struct CodeLabel {
 #[derive(Debug, Clone)]
 pub(crate) struct Rendered {
     pub(crate) lines: Vec<Line<'static>>,
-    /// Parallel to `lines`.
     pub(crate) continuations: Vec<Continuation>,
     pub(crate) code_labels: Vec<CodeLabel>,
 }
@@ -35,7 +33,6 @@ impl Rendered {
     }
 }
 
-/// `width` is the conversation pane's, used for rules and wrapping.
 pub(crate) fn render(markdown: &str, width: u16, theme: Theme) -> Rendered {
     let mut renderer = Renderer::new(width, theme);
     for event in Parser::new_ext(markdown, Options::empty()) {
@@ -58,16 +55,13 @@ pub(crate) fn render(markdown: &str, width: u16, theme: Theme) -> Rendered {
 }
 
 struct ListState {
-    /// `None` for a bullet list.
     next: Option<u64>,
 }
 
 struct CodeBlock {
-    /// Empty when the fence names none.
     language: String,
     text: String,
     fenced: bool,
-    /// Among all code blocks in the message.
     index: usize,
 }
 
@@ -79,16 +73,11 @@ struct Renderer {
     style: Style,
     style_stack: Vec<Style>,
     quote_depth: usize,
-    /// Innermost last.
     lists: Vec<ListState>,
-    /// Held until the next list-item line starts.
     pending_marker: Option<String>,
     code: Option<CodeBlock>,
-    /// Indented blocks included.
     block_count: usize,
-    /// `(line index, block index)`.
     code_labels: Vec<(usize, usize)>,
-    /// Innermost last.
     link_destinations: Vec<String>,
     width: usize,
     theme: Theme,

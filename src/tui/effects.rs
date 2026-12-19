@@ -20,7 +20,6 @@ pub(crate) enum UiEvent {
         result: Result<Vec<String>, ModelListError>,
     },
     Exported {
-        /// The two written paths, or the error to show.
         result: Result<(PathBuf, PathBuf), String>,
     },
     Copied {
@@ -32,25 +31,13 @@ pub(crate) enum UiEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Effect {
     Quit,
-    ListModels {
-        provider: String,
-    },
-    ExportChat {
-        chat_id: ChatId,
-    },
+    ListModels { provider: String },
+    ExportChat { chat_id: ChatId },
     Send,
-    CopyToClipboard {
-        text: String,
-        /// Prefix the status with `Selection: `.
-        selection: bool,
-    },
-    OpenImage {
-        path: PathBuf,
-    },
+    CopyToClipboard { text: String, selection: bool },
+    OpenImage { path: PathBuf },
     EditPrompt,
-    EditPromptFile {
-        path: PathBuf,
-    },
+    EditPromptFile { path: PathBuf },
 }
 
 pub(crate) struct Context {
@@ -99,8 +86,6 @@ fn perform_one(effect: Effect, app: &mut App, context: &Context) {
     }
 }
 
-/// A send from the request preview is already prepared; anything else is assembled
-/// here.
 fn start_send(app: &mut App, context: &Context) {
     let prepared = match app.take_pending_send() {
         Some(prepared) => prepared,
@@ -172,7 +157,6 @@ fn edit_prompt_file(app: &mut App, path: &Path) {
     app.request_full_redraw();
 }
 
-/// Loads on the UI loop, writes on a blocking thread.
 fn start_export(app: &mut App, context: &Context, chat_id: ChatId) {
     let payload = match app.export_payload(chat_id) {
         Ok(payload) => payload,

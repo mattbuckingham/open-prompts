@@ -402,7 +402,6 @@ pub(crate) const BINDINGS: &[Binding] = &[
     },
 ];
 
-/// `None` when the key does nothing in this focus.
 pub(crate) fn action_for_key(key: KeyEvent, focus: Focus) -> Option<Action> {
     if let Some(action) = action_in_scope(key, Scope::Global) {
         return Some(action);
@@ -417,7 +416,6 @@ fn action_in_scope(key: KeyEvent, scope: Scope) -> Option<Action> {
         .map(|binding| binding.action)
 }
 
-/// In table order and without duplicates.
 pub(crate) fn labels(action: Action) -> String {
     let mut seen: Vec<&'static str> = Vec::new();
     for binding in BINDINGS.iter().filter(|binding| binding.action == action) {

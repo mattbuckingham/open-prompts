@@ -145,7 +145,6 @@ fn report_event(event: AppEvent) -> anyhow::Result<bool> {
     }
 }
 
-/// Flushes so a stream is visible as it arrives.
 fn print_stdout(text: &str) -> anyhow::Result<()> {
     let mut stdout = std::io::stdout().lock();
     stdout

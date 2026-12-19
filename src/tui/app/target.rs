@@ -214,7 +214,6 @@ impl App {
     }
 }
 
-/// The default target, then every configured provider's models, without duplicates.
 pub(super) fn model_suggestions(config: &Config, configured: &BTreeSet<String>) -> Vec<String> {
     let mut suggestions = Vec::new();
     if let Ok(target) = Target::parse(&config.settings.default_target)

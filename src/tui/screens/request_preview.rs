@@ -32,7 +32,6 @@ use super::text_input::centred_popup;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PreviewEvent {
     Cancel,
-    /// Ctrl+S: send this body once, leaving the chat params alone.
     Send {
         wire: WireRequest,
         draft: Option<UserDraft>,
@@ -81,8 +80,6 @@ impl RequestPreview {
         }
     }
 
-    /// Ctrl+S and Ctrl+K validate first; invalid JSON leaves the screen open
-    /// with the reason on its hint line, so nothing is lost.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<PreviewEvent> {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
@@ -101,7 +98,6 @@ impl RequestPreview {
         None
     }
 
-    /// A click outside the pop-up changes nothing.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) {
         let popup = centred_popup(area, 110, area.height);
         let point = Position::new(mouse.column, mouse.row);

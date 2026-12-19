@@ -29,9 +29,7 @@ pub enum AppEvent {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SendOutcome {
     pub finished: Finished,
-    /// `None` for a network or pre-send error.
     pub status_code: Option<u16>,
-    /// `name: value` lines.
     pub response_headers: Option<String>,
     /// Raw SSE text or the error body; a failed transfer ends with the error text so the
     /// exchange log shows why it stopped.
@@ -42,10 +40,7 @@ pub struct SendOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendResult {
     Completed,
-    /// Safe to show the user.
-    Error {
-        message: String,
-    },
+    Error { message: String },
     Stopped,
 }
 
@@ -63,7 +58,6 @@ pub fn new_client() -> Result<reqwest::Client, reqwest::Error> {
     builder.build()
 }
 
-/// Only performs HTTP; every complete SSE frame goes out as [`AppEvent::Stream`].
 pub async fn send(
     client: &reqwest::Client,
     wire: &WireRequest,
@@ -186,7 +180,6 @@ where
             Ok(bytes) => bytes,
             Err(error) => {
                 let message = error_message(&error);
-                // Keep what arrived and add why it stopped, for the exchange log.
                 if !raw.is_empty() {
                     raw.extend_from_slice(b"\n\n");
                 }

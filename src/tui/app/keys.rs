@@ -10,10 +10,8 @@ use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::palette::Palette;
 use super::{App, Focus, Screen};
 
-/// How long the search box waits after the last key before querying messages.
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
 
-/// Handled before the keymap.
 pub(crate) const SIDEBAR_KEYS: &[(&str, &str)] = &[
     ("↑/↓", "select"),
     ("Enter", "open"),
@@ -28,10 +26,8 @@ pub(crate) const SEARCH_KEYS: &[(&str, &str)] = &[
     ("Backspace", "delete a character"),
 ];
 
-/// Handled before the keymap.
 pub(crate) const PROMPT_KEYS: &[(&str, &str)] = &[("↑", "select message when empty")];
 
-/// Handled before the keymap.
 pub(crate) const CHIP_KEYS: &[(&str, &str)] = &[
     ("←/→", "select"),
     ("Delete", "remove"),
@@ -202,7 +198,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// False for keys the sidebar doesn't own, so they fall through to the keymap.
     fn search_key(&mut self, key: KeyEvent) -> bool {
         if key
             .modifiers
@@ -235,7 +230,6 @@ impl App {
         Vec::new()
     }
 
-    /// While help is open, scroll keys move it instead of the conversation behind it.
     fn scroll_help_key(&mut self, key: KeyEvent) -> bool {
         if key
             .modifiers

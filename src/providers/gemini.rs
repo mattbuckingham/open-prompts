@@ -135,7 +135,6 @@ fn supports_generate_content(item: &Value) -> bool {
         .unwrap_or(false)
 }
 
-/// The API names models `models/<id>`; the picker uses the bare id.
 fn strip_models_prefix(name: &str) -> String {
     name.strip_prefix("models/").unwrap_or(name).to_string()
 }
@@ -144,7 +143,6 @@ fn strip_models_prefix(name: &str) -> String {
 /// parts keep signatures and any field this adapter doesn't understand.
 #[derive(Debug, Default)]
 pub struct GeminiAccumulator {
-    /// Becomes `native`.
     parts: Vec<Value>,
     text: String,
     thinking: String,
@@ -155,15 +153,12 @@ pub struct GeminiAccumulator {
     reasoning_tokens: Option<u64>,
     /// The usage last reported, so an unchanged count is not repeated.
     reported_usage: Usage,
-    /// Later chunks may repeat it.
     stop_reason: Option<String>,
-    /// Whether `Stop` has been reported, so a repeated reason cannot emit it twice.
     stop_reported: bool,
 }
 
 impl GeminiAccumulator {
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
-        // Non-JSON frames are kept only in the raw log.
         let Ok(data) = serde_json::from_str::<Value>(&event.data) else {
             return Vec::new();
         };

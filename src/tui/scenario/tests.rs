@@ -340,7 +340,6 @@ async fn the_focused_pane_draws_an_accent_border() {
     let mut scenario = Scenario::with_chats(&[("Test chat", "anthropic", "claude-opus-5-5")]).await;
     let accent = scenario.app().theme().accent().fg;
 
-    // The sidebar starts focused: its left border and bold title.
     assert_eq!(scenario.app().focus(), Focus::Sidebar);
     assert_eq!(scenario.cell_style(0, 1).fg, accent);
     assert!(
@@ -1352,7 +1351,6 @@ async fn question_mark_opens_help_and_esc_closes_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn clicking_the_new_chat_labels_opens_the_picker() {
-    // The sidebar border label.
     let mut scenario = Scenario::with_size(120, 40).await;
     scenario.click_text("+ New");
     assert!(
@@ -1364,14 +1362,12 @@ async fn clicking_the_new_chat_labels_opens_the_picker() {
     assert!(scenario.app().conversation().is_some());
     assert_eq!(scenario.app().focus(), Focus::Prompt);
 
-    // The header label when the sidebar is hidden.
     let mut hidden = Scenario::with_size(120, 40).await;
     hidden.keys("ctrl+b");
     hidden.click_text("+ New");
     assert!(matches!(hidden.app().screen(), Some(Screen::Picker(_))));
     hidden.keys("esc");
 
-    // The empty conversation pane label.
     let mut pane = Scenario::with_size(120, 40).await;
     pane.click_text("+ New chat");
     assert!(matches!(pane.app().screen(), Some(Screen::Picker(_))));

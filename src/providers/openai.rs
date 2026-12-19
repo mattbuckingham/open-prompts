@@ -148,7 +148,6 @@ impl OpenAiAccumulator {
         if event.is_done() {
             return Vec::new();
         }
-        // Non-JSON frames are kept only in the raw log.
         let Ok(data) = serde_json::from_str::<Value>(&event.data) else {
             return Vec::new();
         };

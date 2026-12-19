@@ -21,8 +21,6 @@ pub mod wire;
 #[cfg(test)]
 mod test_support;
 
-/// With `bench_startup`, draws one frame, prints the time since `started_at` to
-/// stderr and returns.
 pub async fn run_tui(
     paths: paths::Paths,
     config: config::Config,

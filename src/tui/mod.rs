@@ -146,8 +146,6 @@ async fn terminal_events() -> io::Result<EventStream> {
     Ok(EventStream::new())
 }
 
-/// Returns the elapsed time when `bench_startup` stops the loop after the first
-/// frame, and `None` when the user quits.
 async fn event_loop(
     terminal: &mut TuiTerminal,
     data_dir: std::path::PathBuf,
@@ -219,8 +217,6 @@ async fn event_loop(
     Ok(None)
 }
 
-/// Writes any OSC 52 sequence through the terminal between frames, then shows
-/// the clipboard status line.
 fn finish_copy(
     terminal: &mut TuiTerminal,
     app: &mut App,
@@ -241,7 +237,6 @@ fn finish_copy(
     app.set_status(clipboard::prefixed_status(status, selection));
 }
 
-/// Returns false when the event stream ended.
 fn apply_event(
     app: &mut App,
     event: Option<io::Result<Event>>,

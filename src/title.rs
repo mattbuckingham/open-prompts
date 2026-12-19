@@ -1,8 +1,6 @@
 //! Chat titles from the first line of a prompt.
 //! Shared by the TUI and `ask` so a saved chat is titled the same either way.
 
-/// From the first non-empty line (`ask` for empty input), at most `limit` characters.
-/// With `cut_at_word`, cuts after the last space that fits; "…" marks a shortened title.
 pub fn from_prompt(prompt: &str, limit: usize, cut_at_word: bool) -> String {
     let first = prompt
         .lines()

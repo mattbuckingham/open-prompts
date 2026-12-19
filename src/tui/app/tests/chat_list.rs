@@ -76,14 +76,12 @@ fn picker_keys_filter_and_recover_after_backspace() {
     let mut app = App::test_app();
     app.update(ctrl('n'));
 
-    // No entry matches, so Enter keeps the picker open with an explanation.
     for character in "zzz".chars() {
         app.update(key(KeyCode::Char(character)));
     }
     app.update(key(KeyCode::Enter));
     assert!(matches!(app.screen(), Some(Screen::Picker(_))));
 
-    // Backspace widens the filter again; the arrows stay inside the list.
     for _ in 0..3 {
         app.update(key(KeyCode::Backspace));
     }
@@ -224,7 +222,6 @@ fn duplicate_asks_and_can_copy_settings_without_history() {
         .unwrap_or_else(|error| panic!("failed to append a message: {error}"));
 
     app.update(key(KeyCode::Char('c')));
-    // The dialog opens first; `n` chooses settings only.
     app.update(key(KeyCode::Char('n')));
 
     assert_eq!(app.list.chats.len(), 2);

@@ -13,7 +13,6 @@ use super::wrapped_keys_hint;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TextPurpose {
     RenameChat,
-    /// Empty clears the prompt.
     PromptFile,
 }
 
@@ -32,7 +31,6 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
     ("Esc", "cancel"),
 ];
 
-/// The cursor stays on a character boundary.
 pub(crate) struct TextInput {
     title: String,
     value: Vec<char>,
@@ -134,7 +132,6 @@ impl TextInput {
     }
 }
 
-/// At most `width` by `height`, inside `area`.
 pub(crate) fn centred_popup(area: Rect, width: u16, height: u16) -> Rect {
     let width = area.width.saturating_sub(4).min(width).max(1);
     let height = area.height.saturating_sub(2).min(height).max(1);

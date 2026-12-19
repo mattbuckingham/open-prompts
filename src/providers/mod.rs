@@ -23,7 +23,6 @@ pub enum Role {
 pub enum Part {
     Text(String),
     Image {
-        /// Lowercase hex.
         sha256: String,
         /// Media type of stored bytes; the importer only stores types providers accept.
         mime: String,
@@ -42,18 +41,14 @@ pub struct Turn {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuildInput {
     pub model: String,
-    /// `None` omits the provider's system field.
     pub system: Option<String>,
-    /// Oldest first.
     pub turns: Vec<Turn>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuiltRequest {
     pub url: String,
-    /// The engine wraps these with the common, provider, chat and auth headers.
     pub headers: Vec<(String, String)>,
-    /// Attachment placeholders still in place.
     pub body: Value,
 }
 
@@ -84,17 +79,14 @@ pub enum StreamEvent {
     },
     Stop {
         reason: String,
-        /// Extra stop information, such as Anthropic's `stop_details`.
         details: Option<Value>,
     },
-    /// Sent inside the stream; verbatim.
     ProviderError(Value),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finished {
     pub text: String,
-    /// Empty when the provider sent none or omitted it.
     pub thinking: String,
     pub native: Option<Value>,
     pub usage: Usage,
@@ -106,10 +98,8 @@ pub trait Adapter: Sync {
     /// a chat param may not override them.
     fn reserved_body_keys(&self) -> &'static [&'static str];
 
-    /// Auth headers are separate.
     fn build(&self, provider: &ProviderConfig, input: &BuildInput) -> BuiltRequest;
 
-    /// Sent last.
     fn auth_headers(&self, api_key: &str) -> Vec<(String, String)>;
 
     fn new_accumulator(&self) -> Accumulator;

@@ -14,7 +14,6 @@ const MAX_SLUG_LENGTH: usize = 48;
 pub struct PromptFileInfo {
     pub path: PathBuf,
     pub bytes: u64,
-    /// `None` when the platform does not report a modification time.
     pub modified: Option<SystemTime>,
 }
 
@@ -49,7 +48,6 @@ pub enum PromptError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedPrompt {
     pub path: PathBuf,
-    /// False when the file already existed.
     pub created: bool,
 }
 
@@ -77,7 +75,6 @@ pub fn create_for_chat(
         .open(&path)
     {
         Ok(file) => file,
-        // Already there: leave it as it stands.
         Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
             return Ok(CreatedPrompt {
                 path,
@@ -148,8 +145,6 @@ pub fn is_blank(contents: &str) -> bool {
     contents.trim().is_empty()
 }
 
-/// ASCII letters and digits, lowercased and joined by single hyphens; an
-/// all-punctuation title becomes `chat`.
 fn slug(title: &str) -> String {
     let mut slug = String::new();
     let mut separator = false;

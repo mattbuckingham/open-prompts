@@ -19,7 +19,6 @@ use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 use super::{WHEEL_LINES, WHEEL_ROWS, wrapped_keys_hint};
 
-/// How many lines PageUp and PageDown move in the detail panes.
 const DETAIL_PAGE: u16 = 10;
 
 pub(crate) const LIST_KEYS: &[(&str, &str)] = &[
@@ -39,9 +38,7 @@ pub(crate) const DETAIL_KEYS: &[(&str, &str)] = &[
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExchangeLogEvent {
-    /// Esc in the list: close the viewer.
     Cancel,
-    /// Enter, Right or `l` on a row: load and show this exchange's detail.
     Open(ExchangeId),
 }
 
@@ -59,7 +56,6 @@ struct Detail {
     /// Recorded by the draw, which is the only place that knows how the wrapped text fits.
     max_request_scroll: Cell<u16>,
     max_response_scroll: Cell<u16>,
-    /// As the latest draw placed it, for the wheel.
     request_area: Cell<Rect>,
     response_area: Cell<Rect>,
 }
@@ -105,14 +101,10 @@ impl Detail {
 
 pub(crate) struct ExchangeLog {
     title: String,
-    /// Oldest first, as stored.
     exchanges: Vec<ExchangeSummary>,
     selected: usize,
-    /// First exchange row shown; the wheel moves it without the highlight.
     scroll_top: Cell<usize>,
-    /// How many exchange rows fit below the header, reported by the latest draw.
     visible_rows: Cell<u16>,
-    /// The first exchange row and the body rows as the latest draw placed them.
     drawn_top: Cell<usize>,
     list_area: Cell<Rect>,
     detail: Option<Detail>,
@@ -226,7 +218,6 @@ impl ExchangeLog {
         }
     }
 
-    /// Zero when the list is empty.
     fn last_index(&self) -> usize {
         self.exchanges.len().saturating_sub(1)
     }
@@ -241,8 +232,6 @@ impl ExchangeLog {
         }
     }
 
-    /// In the list a click selects a row and a click on the selected row opens it. In a
-    /// detail the wheel scrolls the pane under the pointer. A click outside acts as Esc.
     pub(crate) fn handle_mouse(
         &mut self,
         mouse: MouseEvent,
@@ -505,7 +494,6 @@ fn draw_pane(
     );
 }
 
-/// Pretty-printed when it is JSON.
 fn request_text(exchange: &Exchange) -> String {
     match serde_json::from_str::<serde_json::Value>(&exchange.request) {
         Ok(value) => {
@@ -547,7 +535,6 @@ fn status_label(status_code: Option<u16>) -> String {
     }
 }
 
-/// `running` while it has no finish time.
 fn duration_label(started_at: i64, finished_at: Option<i64>) -> String {
     let Some(finished_at) = finished_at else {
         return "running".to_string();

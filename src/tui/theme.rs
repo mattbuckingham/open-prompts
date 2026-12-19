@@ -125,7 +125,6 @@ impl Theme {
         Theme::ALL.into_iter().find(|theme| theme.name() == name)
     }
 
-    /// Falls back to dark.
     pub(crate) fn from_setting(value: &str) -> Theme {
         Theme::parse_setting(value).unwrap_or(Theme::Dark)
     }
@@ -193,7 +192,6 @@ impl Theme {
     }
 }
 
-/// For a `theme` value that names no built-in theme.
 pub(crate) fn unknown_setting_status(value: &str) -> String {
     let names = Theme::ALL
         .iter()

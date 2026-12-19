@@ -349,7 +349,6 @@ impl App {
         }
     }
 
-    /// Stops a running reply, cancels an edit, or focuses the prompt (F10).
     fn stop_send(&mut self) -> Vec<Effect> {
         if let Some(conversation) = &self.view.conversation
             && self.generations.is_streaming(conversation.chat.id)

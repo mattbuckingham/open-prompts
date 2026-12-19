@@ -7,7 +7,6 @@ use crate::storage::{Chat, ChatId, Message, export};
 
 use super::App;
 
-/// Copied off the store on the UI loop.
 pub(crate) struct ExportPayload {
     pub(crate) chat: Chat,
     pub(crate) messages: Vec<Message>,
@@ -41,7 +40,6 @@ impl App {
     }
 }
 
-/// For a short status line.
 fn file_name(path: &Path) -> String {
     match path.file_name() {
         Some(name) => name.to_string_lossy().into_owned(),
@@ -56,7 +54,6 @@ fn directory_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Runs on a blocking thread.
 pub(crate) fn write(payload: ExportPayload, data_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let prompt = payload
         .chat
@@ -82,7 +79,6 @@ pub(crate) fn write(payload: ExportPayload, data_dir: &Path) -> Result<(PathBuf,
     Ok((markdown_path, json_path))
 }
 
-/// ASCII letters and digits only.
 fn export_slug(title: &str) -> String {
     let mut slug = String::new();
     for character in title.chars() {

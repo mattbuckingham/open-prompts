@@ -22,7 +22,6 @@ use super::{WHEEL_ROWS, wrapped_keys_hint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PaletteEvent {
-    /// Esc.
     Cancel,
     Run(Action),
 }
@@ -38,11 +37,8 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
 pub(crate) struct Palette {
     query: String,
     selected: usize,
-    /// The wheel moves it without the highlight.
     scroll: Cell<usize>,
-    /// Reported by the latest draw.
     visible_rows: Cell<usize>,
-    /// As the last draw placed them, for clicks.
     list_area: Cell<Rect>,
     list_offset: Cell<usize>,
 }
@@ -113,8 +109,6 @@ impl Palette {
         }
     }
 
-    /// The wheel scrolls without moving the highlight; a click selects and a second click
-    /// runs. A click outside cancels.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PaletteEvent> {
         let popup = centred_popup(area, 70, 24);
         let point = Position::new(mouse.column, mouse.row);

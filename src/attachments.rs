@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-/// Bytes needed to recognise every supported signature (WebP needs 12).
 const HEADER_BYTES: usize = 12;
 
 /// Formats come from the file signature, never from the file extension.
@@ -52,7 +51,6 @@ impl ImageFormat {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedImage {
-    /// Lowercase hex.
     pub sha256: String,
     pub format: ImageFormat,
     pub bytes: u32,
@@ -73,21 +71,13 @@ pub enum AttachmentError {
     #[error("image `{}` is too large to record", path.display())]
     TooLarge { path: PathBuf },
     #[error("the attachment `{}` already exists with different contents", path.display())]
-    Conflict {
-        /// Already occupied.
-        path: PathBuf,
-    },
+    Conflict { path: PathBuf },
     #[error("stored attachment `{}` does not match its hash", path.display())]
-    Corrupt {
-        /// Failed verification.
-        path: PathBuf,
-    },
+    Corrupt { path: PathBuf },
     #[error("invalid attachment reference `{value}`")]
     InvalidReference { value: String },
 }
 
-/// Stores the file as `<sha256>.<ext>`; re-importing the same bytes is a no-op, so the
-/// original can be deleted afterwards (F9.3). Blocking file I/O.
 pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, AttachmentError> {
     let metadata = fs::metadata(source).map_err(|source_error| AttachmentError::Io {
         path: source.to_path_buf(),

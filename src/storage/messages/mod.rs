@@ -22,7 +22,6 @@ pub enum Role {
 }
 
 impl Role {
-    /// Stored in the `role` column.
     pub fn as_str(self) -> &'static str {
         match self {
             Role::User => "user",
@@ -52,7 +51,6 @@ pub enum MessageStatus {
 }
 
 impl MessageStatus {
-    /// Stored in the `status` column.
     pub fn as_str(self) -> &'static str {
         match self {
             MessageStatus::Ok => "ok",
@@ -142,7 +140,6 @@ impl NewMessage {
 pub struct Message {
     pub id: MessageId,
     pub chat_id: ChatId,
-    /// Zero-based; positions are contiguous.
     pub position: i64,
     pub role: Role,
     pub content: String,
@@ -163,7 +160,6 @@ pub struct Message {
     pub reasoning_tokens: Option<u32>,
     pub cost_usd: Option<f64>,
     pub edited: bool,
-    /// Unix milliseconds.
     pub created_at: i64,
     #[serde(skip_serializing)]
     pub started_at: Option<i64>,
@@ -171,18 +167,14 @@ pub struct Message {
     pub finished_at: Option<i64>,
     #[serde(skip_serializing)]
     pub first_token_at: Option<i64>,
-    /// Ordered by ordinal.
     pub attachments: Vec<MessageAttachment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Attachment {
-    /// Lowercase hex.
     pub sha256: String,
     pub mime: String,
-    /// Without the dot.
     pub ext: String,
-    /// In bytes.
     pub bytes: u32,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -192,12 +184,9 @@ pub struct Attachment {
 pub struct MessageAttachment {
     pub sha256: String,
     pub filename: String,
-    /// Zero-based.
     pub ordinal: u32,
     pub mime: String,
-    /// Without the dot.
     pub ext: String,
-    /// In bytes.
     pub bytes: u32,
     pub width: Option<u32>,
     pub height: Option<u32>,
