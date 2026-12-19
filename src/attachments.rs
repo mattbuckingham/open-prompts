@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-/// Bytes needed to recognise every supported signature (WebP needs 12).
 const HEADER_BYTES: usize = 12;
 
 /// Formats come from the file signature, never from the file extension.
@@ -52,7 +51,6 @@ impl ImageFormat {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedImage {
-    /// Lowercase hex SHA-256 of the file contents.
     pub sha256: String,
     pub format: ImageFormat,
     pub bytes: u32,
@@ -69,43 +67,23 @@ pub enum AttachmentError {
         source: io::Error,
     },
     #[error("`{}` is not a readable PNG, JPEG, GIF or WebP image", path.display())]
-    NotImage {
-        /// The rejected source file.
-        path: PathBuf,
-    },
+    NotImage { path: PathBuf },
     #[error("image `{}` is too large to record", path.display())]
-    TooLarge {
-        /// The rejected source file.
-        path: PathBuf,
-    },
+    TooLarge { path: PathBuf },
     #[error("the attachment `{}` already exists with different contents", path.display())]
-    Conflict {
-        /// The path that is already occupied.
-        path: PathBuf,
-    },
+    Conflict { path: PathBuf },
     #[error("stored attachment `{}` does not match its hash", path.display())]
-    Corrupt {
-        /// The stored file that failed verification.
-        path: PathBuf,
-    },
+    Corrupt { path: PathBuf },
     #[error("invalid attachment reference `{value}`")]
-    InvalidReference {
-        /// The rejected value.
-        value: String,
-    },
+    InvalidReference { value: String },
 }
 
-/// Stores the file as `<sha256>.<ext>`; re-importing the same bytes is a no-op,
-/// so the original can be deleted afterwards (F9.3).
-///
-/// Blocking file I/O: async callers must run it through `spawn_blocking`.
 pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, AttachmentError> {
     let metadata = fs::metadata(source).map_err(|source_error| AttachmentError::Io {
         path: source.to_path_buf(),
         source: source_error,
     })?;
-    // Refuse before loading a huge file: images are small, but the stored byte
-    // count is a `u32`.
+    // The stored byte count is a `u32`; refuse before loading a huge file.
     if metadata.len() > u64::from(u32::MAX) {
         return Err(AttachmentError::TooLarge {
             path: source.to_path_buf(),
@@ -133,7 +111,6 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     })?;
     let sha256 = sha256_hex(&data);
 
-    // The directory appears only after the bytes are known to be a usable image.
     fs::create_dir_all(attachments_dir).map_err(|source| AttachmentError::Io {
         path: attachments_dir.to_path_buf(),
         source,
@@ -150,8 +127,8 @@ pub fn import(source: &Path, attachments_dir: &Path) -> Result<ImportedImage, At
     })
 }
 
-/// `create_new` never replaces an existing entry, so a re-import or race cannot
-/// overwrite it; an occupied path is accepted only when its bytes match `sha256`.
+/// `create_new` never replaces an entry; an occupied path is accepted only when its
+/// bytes match `sha256`.
 fn store_image(path: &Path, data: &[u8], sha256: &str) -> Result<(), AttachmentError> {
     match OpenOptions::new().write(true).create_new(true).open(path) {
         Ok(mut file) => {

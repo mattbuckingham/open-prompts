@@ -22,13 +22,10 @@ use super::{WHEEL_ROWS, wrapped_keys_hint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PaletteEvent {
-    /// Esc: close without running anything.
     Cancel,
-    /// Run this command.
     Run(Action),
 }
 
-/// The keys the palette handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
     ("type", "filter commands"),
     ("Backspace", "delete a character"),
@@ -40,11 +37,8 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
 pub(crate) struct Palette {
     query: String,
     selected: usize,
-    /// The first command row shown; the wheel moves it without the highlight.
     scroll: Cell<usize>,
-    /// How many command rows fit, reported by the latest draw.
     visible_rows: Cell<usize>,
-    /// The command rows as the last draw placed them, for clicks.
     list_area: Cell<Rect>,
     list_offset: Cell<usize>,
 }
@@ -115,9 +109,6 @@ impl Palette {
         }
     }
 
-    /// The wheel scrolls the rows without moving the highlight; a click selects
-    /// the row under the pointer and a click on that same row runs it, as Enter
-    /// does. A left click outside the pop-up cancels, as Esc does.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PaletteEvent> {
         let popup = centred_popup(area, 70, 24);
         let point = Position::new(mouse.column, mouse.row);

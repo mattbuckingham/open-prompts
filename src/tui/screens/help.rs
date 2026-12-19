@@ -55,13 +55,11 @@ const MOUSE_LINES: [&str; 6] = [
     " capture off; edit pop-ups ignore outside clicks.",
 ];
 
-/// How far the help body scrolls and how many lines a page moves it.
 pub(crate) struct HelpLayout {
     pub(crate) max_scroll: u16,
     pub(crate) page_rows: u16,
 }
 
-/// Draw the help screen over `area` and report its scroll limits.
 pub(crate) fn draw(
     frame: &mut Frame,
     area: Rect,
@@ -166,7 +164,6 @@ fn intro_text() -> String {
     )
 }
 
-/// Build the two columns, adding each section to the shorter side.
 fn split_sections(theme: Theme, width: u16, clipboard: &str) -> [Vec<Line<'static>>; 2] {
     let mut columns: [Vec<Line<'static>>; 2] = [Vec::new(), Vec::new()];
     for section in SECTIONS {

@@ -58,12 +58,10 @@ pub(crate) struct Scenario {
 }
 
 impl Scenario {
-    /// A 120×40 scenario with `(title, provider, model)` chats.
     pub(crate) async fn with_chats(chats: &[(&str, &str, &str)]) -> Scenario {
         Scenario::new(120, 40, chats, |_| {}).await
     }
 
-    /// A 120×40 scenario whose settings `adjust` changes before the app starts.
     pub(crate) async fn with_settings(
         chats: &[(&str, &str, &str)],
         adjust: impl FnOnce(&mut Settings),
@@ -75,7 +73,6 @@ impl Scenario {
         Scenario::new(width, height, &[], |_| {}).await
     }
 
-    /// A scenario of another size with `(title, provider, model)` chats.
     pub(crate) async fn with_size_and_chats(
         width: u16,
         height: u16,
@@ -172,7 +169,6 @@ impl Scenario {
         &mut self.app
     }
 
-    /// The chat created at `index`, in creation order.
     pub(crate) fn chat_id(&self, index: usize) -> ChatId {
         match self.chat_ids.get(index) {
             Some(id) => *id,
@@ -180,7 +176,6 @@ impl Scenario {
         }
     }
 
-    /// Effects that needed the terminal or the OS, in the order they were asked for.
     pub(crate) fn recorded_effects(&self) -> &[Effect] {
         &self.recorded
     }
@@ -226,7 +221,6 @@ impl Scenario {
         self.run_effects();
     }
 
-    /// One more drag event without pressing or releasing the button.
     pub(crate) fn drag_to(&mut self, column: u16, row: u16) {
         self.feed_mouse(MouseEventKind::Drag(MouseButton::Left), column, row);
         self.run_effects();
@@ -250,7 +244,6 @@ impl Scenario {
         cell
     }
 
-    /// The 0-based cell where `text` first appears on the current screen.
     pub(crate) fn find_text(&self, text: &str) -> (u16, u16) {
         let height = self.terminal.backend().buffer().area.height;
         for row in 0..height {
@@ -272,27 +265,22 @@ impl Scenario {
         }));
     }
 
-    /// Run every effect the last `update` returned, then draw a frame if the
-    /// app asked for one.
     pub(crate) fn run_effects(&mut self) {
         let effects = std::mem::take(&mut self.pending);
         effects::perform_recording(effects, &mut self.app, &self.context, &mut self.recorded);
         self.draw_pending();
     }
 
-    /// Draw a frame even when the app did not ask for one.
     pub(crate) fn redraw(&mut self) {
         self.app.needs_redraw = false;
         self.draw();
     }
 
-    /// Keep real reply timings in screenshots instead of the stable `0.0s` used
-    /// by the harness. Only tests that snapshot explicit timing values need this.
+    /// For tests that snapshot timings; the harness otherwise shows a stable `0.0s`.
     pub(crate) fn keep_reply_timings(&mut self) {
         self.freeze_reply_timings = false;
     }
 
-    /// Pump background reports until `condition` holds.
     pub(crate) async fn wait_until(&mut self, condition: impl Fn(&App) -> bool) {
         let deadline = tokio::time::Instant::now() + WAIT_TIMEOUT;
         while !condition(&self.app) {
@@ -318,8 +306,7 @@ impl Scenario {
         .await;
     }
 
-    /// The mock server's URL is replaced with `http://mock`: its port changes
-    /// on every run, and snapshots must not.
+    /// The mock server's URL becomes `http://mock`, since its port changes every run.
     pub(crate) fn screen(&self) -> String {
         let backend = self.terminal.backend();
         let cursor = if backend.cursor_visible() {
@@ -346,7 +333,6 @@ impl Scenario {
         view::style_summary(self.terminal.backend().buffer())
     }
 
-    /// One screen row as text, trailing spaces included.
     pub(crate) fn row(&self, y: u16) -> String {
         let buffer = self.terminal.backend().buffer();
         (0..buffer.area.width)
@@ -408,7 +394,6 @@ enum Arrived {
     Ui(UiEvent),
 }
 
-/// Parse one key name, with optional `ctrl+`, `alt+` and `shift+` prefixes.
 fn parse_key(spec: &str) -> KeyEvent {
     let mut modifiers = KeyModifiers::NONE;
     let mut name = spec;

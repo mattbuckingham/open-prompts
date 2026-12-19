@@ -5,22 +5,19 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 
-/// How a wrapped line continues the line before it.
+/// How a wrapped line joins the line before it, for copying.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Continuation {
-    /// The first line of something.
     None,
-    /// A line split inside a word: join with no separator.
+    /// Split inside a word: no separator.
     Word,
-    /// A line broken at a space: join with one space.
+    /// Broken at a space: one space.
     Space,
 }
 
 pub(crate) struct Wrapped {
     pub(crate) text: Text<'static>,
-    /// Parallel to `text.lines`.
     pub(crate) continuations: Vec<Continuation>,
-    /// The first output line for each input line.
     pub(crate) starts: Vec<usize>,
 }
 
@@ -52,8 +49,7 @@ struct Piece {
     style: Style,
 }
 
-/// A line breaks at its last space; a word longer than the whole line is split
-/// at the column count. The span styles come through unchanged.
+/// Breaks at the last space; a word longer than the line splits at the column count.
 fn wrap_line(line: Line<'static>, width: usize) -> Vec<(Line<'static>, Continuation)> {
     let mut pieces = Vec::new();
     for span in line.spans {
@@ -138,7 +134,7 @@ fn build_line(pieces: Vec<Piece>) -> Line<'static> {
     Line::from(spans)
 }
 
-/// One character's display width, measured the way ratatui measures spans.
+/// Measured the way ratatui measures spans.
 fn char_width(character: char) -> usize {
     Span::raw(character.to_string()).width()
 }

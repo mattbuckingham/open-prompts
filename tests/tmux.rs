@@ -82,7 +82,7 @@ impl TestEnv {
         self.data_home.join("open-prompts").join("chats.db")
     }
 
-    /// The app, its exit status, then a sleep so the pane survives the exit.
+    /// The sleep keeps the pane alive after the exit.
     fn script(&self) -> String {
         let home = self.directory.path();
         let editor = match &self.editor {
@@ -223,7 +223,6 @@ impl Session {
         }
     }
 
-    /// Send one SGR mouse report for `button` at a 0-based screen cell.
     fn send_mouse(&self, button: u8, column: u16, row: u16, press: bool) {
         let suffix = if press { 'M' } else { 'm' };
         self.send_text(&format!(
@@ -295,7 +294,6 @@ fn seed_assistant_message(database: &Path, chat_id: ChatId, content: &str) {
         .unwrap_or_else(|error| panic!("failed to seed a reply: {error}"));
 }
 
-/// The 0-based cell where `text` first appears on a captured screen.
 fn find_cell(screen: &str, text: &str) -> (u16, u16) {
     for (row, line) in screen.lines().enumerate() {
         if let Some(byte) = line.find(text) {
@@ -515,7 +513,6 @@ async fn a_click_opens_the_chat_under_the_pointer() {
     session.send_mouse(0, column, row, true);
     session.send_mouse(0, column, row, false);
 
-    // The header names the open chat; the sidebar lists only its title.
     let screen = session.wait_for("Second chat · anthropic");
     let header = screen.lines().next().unwrap_or_default();
     assert!(

@@ -78,7 +78,6 @@ async fn up_from_the_bottom_reads_both_tall_replies_line_by_line() {
     assert_eq!(scenario.app().focus(), Focus::Prompt);
     let bottom = visible_lines(&scenario);
 
-    // ↑ in the empty prompt selects the last reply without moving the view.
     scenario.keys("up");
     assert_eq!(scenario.app().focus(), Focus::Conversation);
     assert_eq!(
@@ -87,7 +86,6 @@ async fn up_from_the_bottom_reads_both_tall_replies_line_by_line() {
     );
     assert_eq!(visible_lines(&scenario), bottom);
 
-    // Further ↑ presses scroll up through the reply 3 lines at a time.
     let mut ups = 0;
     while !conversation_text(&scenario).contains("▌ Assistant") {
         let before = scenario.app().scroll_back();
@@ -105,14 +103,12 @@ async fn up_from_the_bottom_reads_both_tall_replies_line_by_line() {
         assert!(ups < 100, "never reached the top of the last reply");
     }
 
-    // The next ↑ selects the user message above the last reply.
     scenario.keys("up");
     assert_eq!(
         scenario.app().selected_message_id(),
         Some(message_id(&scenario, 2))
     );
 
-    // The next ↑ selects the earlier reply; its last line is already visible.
     scenario.keys("up");
     assert_eq!(
         scenario.app().selected_message_id(),

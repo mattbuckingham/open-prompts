@@ -1,5 +1,4 @@
-//! The starter config file written by `open-prompts init`.
-//! Created privately and never replaces an existing config unless forced; never parses or performs HTTP.
+//! The starter config file written by `open-prompts init`; never replaces one unless forced.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -66,32 +65,23 @@ default_model = "llama3.3"
 
 const DEFAULT_PROMPT: &str = "You are a helpful assistant.\n";
 
-/// Performs blocking file I/O, so callers on the async runtime (the CLI's `init`) must
-/// run it under `spawn_blocking`.
-///
-/// The config file is created with mode 0600 on Unix and is never replaced unless
-/// `force` is set. `default.md` is created only when missing, so `init` cannot throw
-/// away a prompt the user has edited.
 pub fn write_sample_config(
     config_file: &Path,
     prompts_dir: &Path,
     force: bool,
 ) -> Result<(), ConfigError> {
-    // Refuse before touching the filesystem: a failed init must not leave a
-    // prompt directory behind. `open_config_file` still checks again to cover
-    // a file that appears between this check and its `create_new`.
+    // Refuse before touching the filesystem, so a failed init leaves no prompt directory.
+    // `open_config_file` checks again for a file that appears meanwhile.
     if !force && config_file.exists() {
         return Err(ConfigError::Exists {
             path: config_file.to_path_buf(),
         });
     }
-    // `default.md` is safe to repeat, so create it first; a failed config write
-    // must not leave the user without a prompt file.
+    // A failed config write must not leave the user without a prompt file.
     write_default_prompt(prompts_dir)?;
     write_config_file(config_file, force)
 }
 
-/// Mode 0600 on Unix.
 fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError> {
     create_parent(config_file)?;
     let mut file = open_config_file(config_file, force)?;
@@ -102,8 +92,8 @@ fn write_config_file(config_file: &Path, force: bool) -> Result<(), ConfigError>
         })
 }
 
-/// A forced init truncates the file in place and tightens it to mode 0600 on Unix even
-/// when the old file was readable by others. Without `force`, the file must not exist yet.
+/// A forced init truncates in place and tightens the mode to 0600, even when the old
+/// file was readable by others.
 fn open_config_file(config_file: &Path, force: bool) -> Result<fs::File, ConfigError> {
     if !force {
         return create_private_file(config_file).map_err(|source| match source.kind() {
@@ -148,7 +138,6 @@ fn create_private_file(path: &Path) -> Result<fs::File, io::Error> {
     options.open(path)
 }
 
-/// Leaves an existing file untouched.
 fn write_default_prompt(prompts_dir: &Path) -> Result<(), ConfigError> {
     let prompt_file = prompts_dir.join("default.md");
     create_parent(&prompt_file)?;
@@ -173,8 +162,7 @@ fn write_default_prompt(prompts_dir: &Path) -> Result<(), ConfigError> {
 }
 
 fn create_parent(path: &Path) -> Result<(), ConfigError> {
-    // Only a root or empty path has no parent; the write itself then reports
-    // the problem.
+    // Only a root or empty path has no parent; the write reports it.
     let Some(parent) = path.parent() else {
         return Ok(());
     };

@@ -22,14 +22,12 @@ pub enum TargetError {
 }
 
 impl Target {
-    /// Splits on the **first** colon so `ollama:qwen3:8b` keeps `qwen3:8b` whole,
-    /// and trims whitespace so `Display` may not reproduce the input verbatim.
+    /// Splits on the first colon, so `ollama:qwen3:8b` keeps `qwen3:8b` whole. Trims
+    /// whitespace, so `Display` may not reproduce the input.
     pub fn parse(text: &str) -> Result<Target, TargetError> {
         let Some((provider, model)) = text.split_once(':') else {
             return Err(TargetError::MissingColon);
         };
-        // Surrounding whitespace is almost always a copy/paste or shell artifact;
-        // trim it now rather than send a provider or model name with spaces.
         let provider = provider.trim();
         let model = model.trim();
         if provider.is_empty() {

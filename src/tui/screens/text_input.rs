@@ -13,7 +13,6 @@ use super::wrapped_keys_hint;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TextPurpose {
     RenameChat,
-    /// Point the open chat at this file; empty clears the prompt.
     PromptFile,
 }
 
@@ -23,7 +22,6 @@ pub(crate) enum TextEvent {
     Submit(String),
 }
 
-/// The keys the text input dialog handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
     ("type", "edit"),
     ("←/→ Home/End", "move cursor"),
@@ -33,7 +31,6 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
     ("Esc", "cancel"),
 ];
 
-/// One editable line, with the cursor kept on a character boundary.
 pub(crate) struct TextInput {
     title: String,
     value: Vec<char>,
@@ -135,7 +132,6 @@ impl TextInput {
     }
 }
 
-/// A centred popup, at most `width` and `height` cells inside `area`.
 pub(crate) fn centred_popup(area: Rect, width: u16, height: u16) -> Rect {
     let width = area.width.saturating_sub(4).min(width).max(1);
     let height = area.height.saturating_sub(2).min(height).max(1);

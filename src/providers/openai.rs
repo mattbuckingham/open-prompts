@@ -41,8 +41,7 @@ impl Adapter for OpenAiAdapter {
         let mut body = Map::new();
         body.insert("model".to_string(), Value::String(input.model.clone()));
         body.insert("messages".to_string(), Value::Array(messages));
-        // v1 only streams (PRODUCT_SPEC F3), so `stream` is app-owned and a
-        // chat param may not replace it.
+        // v1 only streams (PRODUCT_SPEC F3), so a chat param may not replace `stream`.
         body.insert("stream".to_string(), Value::Bool(true));
 
         BuiltRequest {
@@ -77,7 +76,7 @@ impl Adapter for OpenAiAdapter {
     }
 }
 
-/// This API type has no native replay: an assistant turn is always its text.
+/// No native replay for this API: an assistant turn is always its text.
 fn message_for(turn: &Turn) -> Value {
     json!({
         "role": role_name(turn.role),
@@ -92,9 +91,8 @@ fn role_name(role: Role) -> &'static str {
     }
 }
 
-/// Plain string when the turn has no images; otherwise an array with non-empty
-/// text first, then one image part per image. The docs specify that order, and
-/// an image-only message must not carry an empty text part.
+/// A plain string without images; otherwise non-empty text first, then the images, as
+/// the docs specify. An image-only message must not carry an empty text part.
 fn content_for(parts: &[Part]) -> Value {
     let has_image = parts.iter().any(|part| matches!(part, Part::Image { .. }));
     if !has_image {
@@ -124,7 +122,6 @@ fn text_of(parts: &[Part]) -> String {
     text
 }
 
-/// The placeholder is expanded by `WireRequest` on send.
 fn image_part(sha256: &str, mime: &str) -> Value {
     json!({
         "type": "image_url",
@@ -132,7 +129,6 @@ fn image_part(sha256: &str, mime: &str) -> Value {
     })
 }
 
-/// There is no native content to store: assistant turns are replayed as text.
 #[derive(Debug, Default)]
 pub struct OpenAiAccumulator {
     text: String,
@@ -146,15 +142,12 @@ pub struct OpenAiAccumulator {
 }
 
 impl OpenAiAccumulator {
-    /// OpenAI frames carry no SSE event name, so the JSON decides everything.
-    /// `[DONE]`, non-JSON frames and unknown chunks are ignored here; stopping
-    /// on `[DONE]` is the engine's job.
+    /// Frames carry no SSE event name, so the JSON decides. Stopping on `[DONE]` is the
+    /// engine's job.
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
         if event.is_done() {
             return Vec::new();
         }
-        // A frame that is not JSON stays in the raw log; there is nothing to
-        // accumulate.
         let Ok(data) = serde_json::from_str::<Value>(&event.data) else {
             return Vec::new();
         };
@@ -220,8 +213,8 @@ impl OpenAiAccumulator {
         }
     }
 
-    /// The usage chunk has empty `choices` and arrives only when the chat's params
-    /// include `stream_options.include_usage`.
+    /// Arrives with empty `choices`, and only when the params set
+    /// `stream_options.include_usage`.
     fn read_usage(&mut self, data: &Value, events: &mut Vec<StreamEvent>) {
         let Some(usage) = data.get("usage").and_then(Value::as_object) else {
             return;
@@ -269,8 +262,8 @@ impl OpenAiAccumulator {
     }
 }
 
-/// `reasoning_content` wins when a server sends both keys, since they are
-/// aliases for the same text and showing it twice would duplicate the thinking.
+/// `reasoning_content` wins when a server sends both aliases, so thinking isn't shown
+/// twice.
 fn reasoning_of(delta: &Value) -> Option<&str> {
     for key in ["reasoning_content", "reasoning"] {
         if let Some(text) = delta.get(key).and_then(Value::as_str)

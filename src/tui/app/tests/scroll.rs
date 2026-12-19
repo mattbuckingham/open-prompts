@@ -39,7 +39,6 @@ fn arrows_step_through_a_message_that_fits_in_the_pane() {
     let span = (10, 12);
     assert_eq!(arrow_move(true, span, 8, 20, true), ArrowMove::Step);
     assert_eq!(arrow_move(false, span, 8, 20, true), ArrowMove::Step);
-    // The first message cannot step up; the last cannot step down.
     assert_eq!(arrow_move(true, span, 8, 20, false), ArrowMove::Stay);
     assert_eq!(arrow_move(false, span, 8, 20, false), ArrowMove::Stay);
 }

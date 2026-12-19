@@ -43,7 +43,6 @@ fn an_image_and_text_turn_becomes_inline_data_then_text() {
         system: Some("You are terse.".to_string()),
         turns: vec![Turn {
             role: Role::User,
-            // Images come first even when the text part is stored first.
             parts: vec![
                 Part::Text("What is in this image?".to_string()),
                 Part::Image {

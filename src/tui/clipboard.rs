@@ -176,7 +176,6 @@ pub(crate) enum CopyStep {
     Osc52,
 }
 
-/// Work that still needs the UI loop's terminal writer for its OSC 52 steps.
 #[derive(Debug)]
 pub(crate) struct PendingCopy {
     pub(crate) text: String,
@@ -189,7 +188,6 @@ pub(crate) struct CopyReport {
     pub(crate) outcomes: Vec<RouteOutcome>,
 }
 
-/// Runs command and tmux routes (blocking); OSC 52 steps wait for the terminal.
 pub(crate) fn run_processes(text: &str, routes: &[Route]) -> PendingCopy {
     let mut steps = Vec::new();
     for route in routes {

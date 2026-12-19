@@ -1,6 +1,4 @@
-//! Selecting, editing and deleting stored messages.
-//!
-//! Regeneration and user-message replacement live in `rewind`. Every write happens on the UI loop; no HTTP.
+//! Selecting, editing and deleting stored messages; regeneration lives in `rewind`.
 
 use ratatui::widgets::Block;
 
@@ -13,10 +11,8 @@ use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::exchange_log::ExchangeLog;
 use super::{App, Focus, MessageSpan, Screen};
 
-/// Lines an arrow moves the conversation inside a tall selected message.
 const ARROW_SCROLL_LINES: usize = 3;
 
-/// Whether an arrow scrolls inside the selected message or steps past it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ArrowMove {
     Scroll(usize),
@@ -24,7 +20,6 @@ pub(super) enum ArrowMove {
     Stay,
 }
 
-/// Which way to reveal an off-screen selected message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RevealDirection {
     Up,
@@ -40,8 +35,6 @@ fn reveal_direction(delta: isize) -> RevealDirection {
     }
 }
 
-/// The scroll offset that reveals an entirely off-screen message, or `None`
-/// when any line of it is already in the visible window.
 pub(super) fn reveal_offset(
     span: (usize, usize),
     offset: usize,
@@ -64,9 +57,8 @@ pub(super) fn reveal_offset(
     })
 }
 
-/// `offset` is the first visible line and `visible_rows` is the pane height.
-/// An arrow scrolls through a tall message until its relevant edge is visible,
-/// then steps to the neighbouring message when there is one.
+/// `offset` is the first visible line. An arrow scrolls through a tall message until
+/// its far edge shows, then steps to the next message.
 pub(super) fn arrow_move(
     up: bool,
     span: (usize, usize),
@@ -85,7 +77,6 @@ pub(super) fn arrow_move(
         }
     } else {
         let bottom = offset.saturating_add(visible_rows);
-        // `span.1` is exclusive; the last display line is `span.1 - 1`.
         let last_line = span.1.saturating_sub(1);
         if last_line >= bottom {
             let step = (last_line - bottom + 1).min(ARROW_SCROLL_LINES);
@@ -102,7 +93,6 @@ pub(super) fn arrow_move(
 pub(crate) struct EditTarget {
     pub(crate) chat_id: ChatId,
     pub(crate) message_id: MessageId,
-    /// Zero-based position, used to cut the history.
     pub(crate) position: i64,
     pub(crate) role: Role,
 }
@@ -215,9 +205,6 @@ impl App {
         }
     }
 
-    /// A selection made while the message is off-screen moves the scroll window
-    /// to it instead of leaving the marker hidden. Nothing to scroll against
-    /// until the view has drawn the open chat once.
     fn scroll_selected_into_view(&mut self, direction: RevealDirection) {
         let Some(span) = self.selected_span() else {
             return;
@@ -258,8 +245,7 @@ impl App {
             position: message.position,
             role: message.role,
         });
-        // A user message comes back with its own images; an assistant reply
-        // never carries chips. Chips from the previous prompt are dropped.
+        // A user message comes back with its own images; a reply has none.
         if message.role == Role::User {
             self.composer.restore_images(&message.attachments);
         } else {
@@ -482,7 +468,6 @@ impl App {
         Vec::new()
     }
 
-    /// History before `position`, which is what a rewind leaves.
     pub(super) fn messages_before(
         &self,
         chat_id: ChatId,

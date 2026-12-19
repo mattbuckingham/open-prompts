@@ -1,6 +1,5 @@
 //! Mouse events: clicks focus, open, select and place the cursor; the wheel scrolls.
-//!
-//! Every action mirrors one the keyboard can do. Runs on the UI loop and must not perform HTTP.
+//! Every action mirrors one the keyboard can do.
 
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -18,10 +17,8 @@ use super::super::view::{self, PaneAreas};
 use super::chat_list::CHAT_ROW_LINES;
 use super::{App, Focus, LineColumn, Screen, TextSelection};
 
-/// Lines one wheel step scrolls a pane.
 const WHEEL_LINES: i32 = 3;
 
-/// Chats one wheel step moves the chat list.
 const WHEEL_CHATS: isize = 3;
 
 impl App {
@@ -58,8 +55,7 @@ impl App {
         }
     }
 
-    /// A click never confirms a dialog or opens a chat from inside a pop-up;
-    /// those paths only run from the screen handlers.
+    /// A click never confirms a dialog or opens a chat from inside a pop-up.
     fn click(&mut self, point: Position, panes: &PaneAreas) -> Vec<Effect> {
         if let Some((message_id, block)) = self.copy_label_at(point) {
             return self.copy_code_block(message_id, block);
@@ -303,8 +299,7 @@ impl App {
                 }
                 Some(PaletteEvent::Cancel) => self.close_screen(),
                 Some(PaletteEvent::Run(action)) => {
-                    // The palette closes first, so the command can open its own
-                    // screen, exactly as Enter does.
+                    // Close first, so the command can open its own screen, as Enter does.
                     self.screen = None;
                     self.apply(action)
                 }

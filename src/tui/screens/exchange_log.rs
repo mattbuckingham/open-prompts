@@ -1,6 +1,5 @@
 //! Exchange log viewer: a chat's sends as a list, then one exchange's raw text.
-//! Owns display state only: the app loads rows and the view draws them. Must not
-//! read SQLite or perform HTTP. The stored request is already masked, so the detail shows it exactly as logged.
+//! Display state only; must not read SQLite or perform HTTP.
 
 use std::cell::Cell;
 
@@ -20,10 +19,8 @@ use super::super::theme::{self, Theme};
 use super::text_input::centred_popup;
 use super::{WHEEL_LINES, WHEEL_ROWS, wrapped_keys_hint};
 
-/// How many lines PageUp and PageDown move in the detail panes.
 const DETAIL_PAGE: u16 = 10;
 
-/// The keys the exchange list handles itself.
 pub(crate) const LIST_KEYS: &[(&str, &str)] = &[
     ("↑/↓/k/j", "move"),
     ("Home/End", "first/last"),
@@ -31,7 +28,6 @@ pub(crate) const LIST_KEYS: &[(&str, &str)] = &[
     ("Esc", "close"),
 ];
 
-/// The keys the exchange detail handles itself.
 pub(crate) const DETAIL_KEYS: &[(&str, &str)] = &[
     ("Esc/←/h", "back"),
     ("Tab/Shift+Tab", "pane"),
@@ -42,32 +38,24 @@ pub(crate) const DETAIL_KEYS: &[(&str, &str)] = &[
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExchangeLogEvent {
-    /// Esc in the list: close the viewer.
     Cancel,
-    /// Enter, Right or `l` on a row: load and show this exchange's detail.
     Open(ExchangeId),
 }
 
-/// Which detail pane has the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pane {
     Request,
     Response,
 }
 
-/// One open exchange and the scroll position of each pane.
 struct Detail {
     exchange: Exchange,
     pane: Pane,
     request_scroll: u16,
     response_scroll: u16,
-    /// The furthest each pane scrolls, reported by the latest draw.
-    ///
-    /// The screen is drawn more often than it is keyed, and only the draw knows
-    /// how the wrapped text fits the terminal, so it records the limits.
+    /// Recorded by the draw, which is the only place that knows how the wrapped text fits.
     max_request_scroll: Cell<u16>,
     max_response_scroll: Cell<u16>,
-    /// Each pane's rectangle as the latest draw placed it, for the wheel.
     request_area: Cell<Rect>,
     response_area: Cell<Rect>,
 }
@@ -111,17 +99,12 @@ impl Detail {
     }
 }
 
-/// A chat's exchange list and, once a row is opened, that exchange's detail.
 pub(crate) struct ExchangeLog {
     title: String,
-    /// Oldest first, as stored.
     exchanges: Vec<ExchangeSummary>,
     selected: usize,
-    /// First exchange row shown; the wheel moves it without the highlight.
     scroll_top: Cell<usize>,
-    /// How many exchange rows fit below the header, reported by the latest draw.
     visible_rows: Cell<u16>,
-    /// The first exchange row and the body rows as the latest draw placed them.
     drawn_top: Cell<usize>,
     list_area: Cell<Rect>,
     detail: Option<Detail>,
@@ -235,7 +218,6 @@ impl ExchangeLog {
         }
     }
 
-    /// Zero when the list is empty.
     fn last_index(&self) -> usize {
         self.exchanges.len().saturating_sub(1)
     }
@@ -250,10 +232,6 @@ impl ExchangeLog {
         }
     }
 
-    /// In the list the wheel scrolls the rows and a click selects a row; a click
-    /// on the selected row opens it, as Enter does. In a detail a click makes a
-    /// pane active and the wheel scrolls whichever pane is under the pointer.
-    /// A left click outside the pop-up does what Esc does there.
     pub(crate) fn handle_mouse(
         &mut self,
         mouse: MouseEvent,
@@ -339,7 +317,6 @@ impl ExchangeLog {
         let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
         let sections =
             Layout::vertical([Constraint::Min(1), Constraint::Length(hint_rows)]).split(inner);
-        // The table's header takes one row; the rest show exchanges.
         let visible = usize::from(sections[0].height.saturating_sub(1)).max(1);
         self.visible_rows
             .set(u16::try_from(visible).unwrap_or(u16::MAX));
@@ -494,7 +471,6 @@ fn pane_block(title: &str, focused: bool, theme: Theme) -> Block<'static> {
         .style(theme.base())
 }
 
-/// Draw wrapped text in one pane and record how far it can scroll.
 fn draw_pane(
     frame: &mut Frame,
     area: Rect,
@@ -518,7 +494,6 @@ fn draw_pane(
     );
 }
 
-/// The stored request, pretty-printed when it is JSON.
 fn request_text(exchange: &Exchange) -> String {
     match serde_json::from_str::<serde_json::Value>(&exchange.request) {
         Ok(value) => {
@@ -528,7 +503,6 @@ fn request_text(exchange: &Exchange) -> String {
     }
 }
 
-/// The response headers and the raw response body, in that order.
 fn response_text(exchange: &Exchange) -> String {
     let mut text = String::new();
     if let Some(headers) = &exchange.response_headers {
@@ -554,7 +528,6 @@ fn outcome_label(outcome: Option<Outcome>) -> &'static str {
     }
 }
 
-/// The HTTP status code, or a dash when no response arrived.
 fn status_label(status_code: Option<u16>) -> String {
     match status_code {
         Some(code) => code.to_string(),
@@ -562,7 +535,6 @@ fn status_label(status_code: Option<u16>) -> String {
     }
 }
 
-/// How long the exchange took, or `running` while it has no finish time.
 fn duration_label(started_at: i64, finished_at: Option<i64>) -> String {
     let Some(finished_at) = finished_at else {
         return "running".to_string();
@@ -575,7 +547,6 @@ fn duration_label(started_at: i64, finished_at: Option<i64>) -> String {
     }
 }
 
-/// Move `current` by `delta` lines without leaving `0..=max`.
 fn step(current: u16, delta: i32, max: u16) -> u16 {
     let amount = u16::try_from(delta.unsigned_abs()).unwrap_or(u16::MAX);
     if delta >= 0 {

@@ -1,6 +1,4 @@
-//! Key routing for the panes: keys become actions or prompt edits.
-//!
-//! Modal keys are routed in `input`. Runs on the UI loop and must not perform HTTP.
+//! Key routing for the panes; modal keys are routed in `input`.
 
 use std::time::{Duration, Instant};
 
@@ -12,17 +10,14 @@ use super::super::screens::confirm::{Confirm, ConfirmKind};
 use super::super::screens::palette::Palette;
 use super::{App, Focus, Screen};
 
-/// How long the search box waits after the last key before querying messages.
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
 
-/// Keys the chat list handles before the keymap.
 pub(crate) const SIDEBAR_KEYS: &[(&str, &str)] = &[
     ("↑/↓", "select"),
     ("Enter", "open"),
     ("Esc", "focus prompt"),
 ];
 
-/// Keys the search box handles itself.
 pub(crate) const SEARCH_KEYS: &[(&str, &str)] = &[
     ("type", "to filter"),
     ("↑/↓", "select"),
@@ -31,10 +26,8 @@ pub(crate) const SEARCH_KEYS: &[(&str, &str)] = &[
     ("Backspace", "delete a character"),
 ];
 
-/// Keys the prompt box handles before the keymap.
 pub(crate) const PROMPT_KEYS: &[(&str, &str)] = &[("↑", "select message when empty")];
 
-/// Keys the attachment chip row handles before the keymap.
 pub(crate) const CHIP_KEYS: &[(&str, &str)] = &[
     ("←/→", "select"),
     ("Delete", "remove"),
@@ -47,8 +40,7 @@ impl App {
         if self.should_quit {
             return Vec::new();
         }
-        // A status describes the moment it was set in; the next key press brings
-        // the key hints back. A status the same press sets stays.
+        // A status belongs to the moment it was set; the next key brings the hints back.
         if self.status.is_some() {
             self.status = None;
             self.needs_redraw = true;
@@ -206,8 +198,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Returns false for keys the sidebar does not own so they can fall through
-    /// to the global keymap.
     fn search_key(&mut self, key: KeyEvent) -> bool {
         if key
             .modifiers
@@ -240,7 +230,6 @@ impl App {
         Vec::new()
     }
 
-    /// While help is open, scroll keys move it instead of the conversation behind it.
     fn scroll_help_key(&mut self, key: KeyEvent) -> bool {
         if key
             .modifiers

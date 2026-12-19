@@ -1,5 +1,4 @@
-//! Message positions: counting, truncating and renumbering.
-//! Positions stay the contiguous 0, 1, 2, … sequence; this module owns the checks and renumbering.
+//! Message positions: counting, truncating and renumbering. Positions stay 0, 1, 2, ….
 
 use rusqlite::{OptionalExtension, named_params, params};
 
@@ -36,10 +35,8 @@ impl Store {
         Ok(removed)
     }
 
-    /// Used by rewind and regenerate. Runs in one transaction so a failure cannot leave
-    /// the chat with the tail deleted but no replacement. Attachment rows and links are
-    /// inserted in the same transaction; a missing file is refused before anything is
-    /// deleted, so a failed rewind leaves the history untouched.
+    /// One transaction, so a failure can't delete the tail without the replacement. A
+    /// missing attachment file is refused before anything is deleted.
     pub fn rewind_from(
         &mut self,
         chat_id: ChatId,
@@ -67,8 +64,6 @@ impl Store {
         Ok(removed)
     }
 
-    /// The next free position after checking positions are the contiguous 0, 1, 2, …
-    /// sequence; `None` when the chat is empty.
     fn contiguous_offset(&self, chat_id: ChatId) -> Result<Option<i64>> {
         let stats: (i64, Option<i64>) = self.conn.query_row(
             "SELECT COUNT(*), MAX(position) FROM messages WHERE chat_id = ?1",
@@ -88,9 +83,8 @@ impl Store {
         Ok(Some(expected))
     }
 
-    /// A chat whose stored positions are negative returns
-    /// [`StorageError::NonContiguousPositions`] before the transaction opens, so
-    /// nothing changes in the UI's live history.
+    /// Negative stored positions fail before the transaction opens, so the UI's live
+    /// history stays as it is.
     pub fn delete_message(&mut self, id: MessageId) -> Result<bool> {
         let found: Option<(ChatId, i64)> = self
             .conn
@@ -110,9 +104,8 @@ impl Store {
 
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM messages WHERE id = ?1", [id])?;
-        // Move the following rows above the old maximum first, then shift them
-        // back. A plain `position - 1` can collide with a row that has not
-        // moved yet under `UNIQUE (chat_id, position)`.
+        // Move the following rows above the old maximum, then shift them back: a plain
+        // `position - 1` can collide under `UNIQUE (chat_id, position)`.
         tx.execute(
             "UPDATE messages SET position = position + :offset
              WHERE chat_id = :chat_id AND position > :position",

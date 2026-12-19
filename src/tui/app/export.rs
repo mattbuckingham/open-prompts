@@ -1,6 +1,4 @@
-//! Chat export: Markdown and JSON written next to the database.
-//!
-//! Chat loading runs on the UI loop; file reads and writes run on a blocking thread via `Effect::ExportChat`.
+//! Chat export: Markdown and JSON written next to the database, off the UI loop.
 
 use std::path::{Path, PathBuf};
 
@@ -9,10 +7,8 @@ use crate::storage::{Chat, ChatId, Message, export};
 
 use super::App;
 
-/// Everything an export needs, copied off the store on the UI loop.
 pub(crate) struct ExportPayload {
     pub(crate) chat: Chat,
-    /// In order.
     pub(crate) messages: Vec<Message>,
 }
 
@@ -44,7 +40,6 @@ impl App {
     }
 }
 
-/// A path's final component, for a short status line.
 fn file_name(path: &Path) -> String {
     match path.file_name() {
         Some(name) => name.to_string_lossy().into_owned(),
@@ -59,7 +54,6 @@ fn directory_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Builds and writes both files; runs on a blocking thread.
 pub(crate) fn write(payload: ExportPayload, data_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let prompt = payload
         .chat
@@ -85,7 +79,6 @@ pub(crate) fn write(payload: ExportPayload, data_dir: &Path) -> Result<(PathBuf,
     Ok((markdown_path, json_path))
 }
 
-/// A file-name fragment from a chat title, with ASCII letters and digits only.
 fn export_slug(title: &str) -> String {
     let mut slug = String::new();
     for character in title.chars() {

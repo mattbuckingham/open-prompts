@@ -59,21 +59,16 @@ static MOUSE_CAPTURE: AtomicBool = AtomicBool::new(false);
 /// Whether loaded settings ask for mouse capture; outlives a temporary restore
 /// (the external editor) so modes can be re-enabled without the config.
 static MOUSE_WANTED: AtomicBool = AtomicBool::new(true);
-/// Whether this process pushed the kitty keyboard flags and must pop them.
-/// The panic hook reads this too, so a panic restores only what was enabled;
-/// popping flags another program set would corrupt the terminal after exit.
+/// Set only when this process pushed the kitty keyboard flags, so restore (the panic
+/// hook too) never pops flags another program set.
 static KEYBOARD_FLAGS_PUSHED: AtomicBool = AtomicBool::new(false);
 
 static PANIC_HOOK: Once = Once::new();
 
 static KEYBOARD_ENHANCEMENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-/// Returns an error if the process is not attached to a terminal, if the
-/// database cannot be opened, or if the terminal cannot be set up, drawn to, or
-/// restored. The terminal is restored on every exit path, including panics.
-///
-/// When `bench_startup` is set, one frame is drawn, the terminal is restored,
-/// and the time from `started_at` to that drawn frame is printed to stderr.
+/// Restores the terminal on every exit path, including panics. With `bench_startup`,
+/// draws one frame, restores, and prints the time since `started_at` to stderr.
 pub(crate) async fn run(
     paths: Paths,
     config: Config,
@@ -130,9 +125,7 @@ fn require_interactive(stdin_is_terminal: bool, stdout_is_terminal: bool) -> io:
     ))
 }
 
-/// The draw happens before the keyboard probe, the shared HTTP client and the
-/// event stream: the probe can wait up to two seconds for a terminal that never
-/// answers, and none of the other work is needed to show the first frame.
+/// Draws before the keyboard probe, which can wait two seconds for a silent terminal.
 fn new_app(
     terminal: &mut TuiTerminal,
     data_dir: std::path::PathBuf,
@@ -153,8 +146,6 @@ async fn terminal_events() -> io::Result<EventStream> {
     Ok(EventStream::new())
 }
 
-/// Returns the elapsed time when `bench_startup` stops the loop after the first
-/// frame, and `None` when the user quits.
 async fn event_loop(
     terminal: &mut TuiTerminal,
     data_dir: std::path::PathBuf,
@@ -169,8 +160,6 @@ async fn event_loop(
     }
     let mut events = terminal_events().await?;
 
-    // Background jobs report through this channel; one shared client serves
-    // model lists and generation.
     let client = engine::new_client().map_err(io::Error::other)?;
     let (ui_sender, mut ui_events) = tokio::sync::mpsc::unbounded_channel();
     let (generation_sender, mut generation_events) = tokio::sync::mpsc::unbounded_channel();
@@ -180,8 +169,6 @@ async fn event_loop(
         generation_events: generation_sender,
     };
 
-    // The periodic tick handles pending redraws, so it does not need to fire
-    // immediately.
     let mut redraw = interval_at(Instant::now() + REDRAW_INTERVAL, REDRAW_INTERVAL);
     redraw.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
@@ -230,8 +217,6 @@ async fn event_loop(
     Ok(None)
 }
 
-/// Writes any OSC 52 sequence through the terminal between frames, then shows
-/// the clipboard status line.
 fn finish_copy(
     terminal: &mut TuiTerminal,
     app: &mut App,
@@ -252,7 +237,6 @@ fn finish_copy(
     app.set_status(clipboard::prefixed_status(status, selection));
 }
 
-/// Returns false when the event stream ended.
 fn apply_event(
     app: &mut App,
     event: Option<io::Result<Event>>,
@@ -280,11 +264,9 @@ fn draw_pending<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result
         app.needs_redraw = true;
     }
 
-    // Leaving and re-entering the alternate screen (external editor) wipes the
-    // cells ratatui thinks it already drew. `Terminal::clear` would ask the
-    // terminal for its cursor position, and the event stream can consume that
-    // reply, which fails the whole app; a same-size resize clears and resets
-    // the buffers without reading the cursor.
+    // The external editor's alternate-screen round trip wipes the cells ratatui thinks
+    // it drew. `Terminal::clear` would read the cursor position, and the event stream
+    // can swallow that reply, so a same-size resize clears the buffers instead.
     if app.take_full_redraw() {
         let area = terminal.size()?.into();
         terminal.resize(area)?;
@@ -322,9 +304,8 @@ fn setup_terminal() -> io::Result<TuiTerminal> {
     }
 }
 
-/// Each mode gets its own flag only after it is enabled, so a failure part-way
-/// through leaves the restore path with an accurate list of what to undo. The
-/// kitty keyboard protocol is enabled separately, after the first frame.
+/// Each mode's flag is set once it is enabled, so a failure part-way leaves restore
+/// an accurate list of what to undo.
 fn enable_terminal_modes() -> io::Result<()> {
     enable_raw_mode()?;
     RAW_MODE.store(true, Ordering::SeqCst);
@@ -343,17 +324,9 @@ fn enable_terminal_modes() -> io::Result<()> {
     Ok(())
 }
 
-/// Push the kitty keyboard flags when the terminal supports them, so
-/// Shift+Enter is distinguishable from Enter.
-///
-/// The support probe waits for the terminal's reply and can block for up to two
-/// seconds, so the first frame is drawn before this runs. A failed probe is
-/// treated as "unsupported" and is not retried; later re-entries (after the
-/// external editor) reuse the cached answer and only re-push the flags.
-///
-/// Crossterm queues events that do not match the probe's filter instead of
-/// dropping them, so a key typed while the terminal answers still reaches the
-/// event stream afterwards.
+/// Pushes the kitty keyboard flags when supported, so Shift+Enter differs from Enter.
+/// The probe can block for two seconds, so it runs after the first frame; its answer
+/// is cached and never retried. Keys typed meanwhile are queued, not lost.
 fn enable_keyboard_enhancement() -> io::Result<()> {
     let supported =
         *KEYBOARD_ENHANCEMENT.get_or_init(|| supports_keyboard_enhancement().unwrap_or(false));

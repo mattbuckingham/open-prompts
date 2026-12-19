@@ -19,10 +19,7 @@ pub enum PathsError {
     #[error("cannot find the home directory; set HOME (or USERPROFILE on Windows)")]
     NoHomeDirectory,
     #[error("OPEN_PROMPTS_CONFIG must be an absolute path, got `{value}`")]
-    ConfigOverrideNotAbsolute {
-        /// The rejected value.
-        value: String,
-    },
+    ConfigOverrideNotAbsolute { value: String },
 }
 
 impl Paths {
@@ -43,8 +40,7 @@ impl Paths {
     }
 }
 
-// Tests pass a closure so they can cover the XDG rules without changing the
-// process environment.
+// A closure lets tests cover the XDG rules without changing the process environment.
 fn resolve_from(
     env: &dyn Fn(&str) -> Option<OsString>,
     home: &Path,
@@ -60,8 +56,8 @@ fn resolve_from(
     })
 }
 
-/// Windows keeps configuration under roaming app data and everything else
-/// under local app data; unset, empty or relative values fall back under `<home>`.
+/// Config goes under roaming app data, the rest under local; unset, empty or relative
+/// values fall back under `<home>`.
 fn resolve_windows(
     env: &dyn Fn(&str) -> Option<OsString>,
     home: &Path,
@@ -78,7 +74,7 @@ fn resolve_windows(
     })
 }
 
-/// The XDG spec says empty and relative env values are ignored, falling back to `<home>`.
+/// Empty and relative values are ignored, as the XDG spec says.
 fn xdg_dir(
     env: &dyn Fn(&str) -> Option<OsString>,
     name: &str,
@@ -93,8 +89,7 @@ fn env_absolute(env: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<Pa
     path.is_absolute().then_some(path)
 }
 
-/// A relative `OPEN_PROMPTS_CONFIG` would resolve against the launch directory,
-/// so it is rejected instead.
+/// Rejected when relative, since it would resolve against the launch directory.
 fn config_override(env: &dyn Fn(&str) -> Option<OsString>) -> Result<Option<PathBuf>, PathsError> {
     let Some(value) = env("OPEN_PROMPTS_CONFIG") else {
         return Ok(None);

@@ -16,13 +16,10 @@ use super::wrapped_keys_hint;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AttachPathEvent {
-    /// Esc: close without attaching anything.
     Cancel,
-    /// Enter: try to attach this path.
     Submit(String),
 }
 
-/// The keys the attach-path dialog handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
     ("type", "edit path"),
     ("Tab", "complete"),
@@ -30,7 +27,6 @@ pub(crate) const KEYS: &[(&str, &str)] = &[
     ("Esc", "cancel"),
 ];
 
-/// A one-line path input with matching directory entries below it.
 pub(crate) struct AttachPath {
     input: TextArea<'static>,
     matches: Vec<PathBuf>,
@@ -66,7 +62,6 @@ impl AttachPath {
         }
     }
 
-    /// Insert one pasted path, ignoring a multi-line paste.
     pub(crate) fn paste(&mut self, text: &str) {
         let text = text.trim();
         if !text.is_empty() && !text.contains('\n') {
@@ -75,7 +70,6 @@ impl AttachPath {
         }
     }
 
-    /// The current path text without surrounding whitespace.
     pub(crate) fn text(&self) -> String {
         self.input.lines().join("\n").trim().to_string()
     }
@@ -125,14 +119,12 @@ impl AttachPath {
     }
 }
 
-/// A path after one Tab press: the new text and, when ambiguous, the candidates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Completion {
     pub(crate) value: String,
     pub(crate) matches: Vec<PathBuf>,
 }
 
-/// A centred popup, at most `width` and `height` cells inside `area`.
 fn centred(area: Rect, width: u16, height: u16) -> Rect {
     let width = area.width.saturating_sub(4).min(width).max(1);
     let height = area.height.saturating_sub(2).min(height).max(1);
@@ -154,12 +146,8 @@ fn centred(area: Rect, width: u16, height: u16) -> Rect {
     columns.get(1).copied().unwrap_or(area)
 }
 
-/// Complete `text` from the filesystem.
-///
-/// A trailing separator lists that directory. Otherwise the last component is
-/// used as a prefix in its parent. One match replaces the path (directories get
-/// a trailing separator); several matches extend the longest common prefix and
-/// stay visible as candidates.
+/// A trailing separator lists that directory; otherwise the last component is a prefix
+/// in its parent. One match replaces the path; several extend the common prefix.
 pub(crate) fn complete_path(text: &str) -> Completion {
     let (directory, prefix, expanded_is_absolute) = completion_target(text);
     let matches = matching_entries(&directory, &prefix);
@@ -186,7 +174,6 @@ fn completion_target(text: &str) -> (PathBuf, String, bool) {
     (parent.to_path_buf(), prefix, expanded_is_absolute)
 }
 
-/// Entries in `directory` that start with `prefix`, sorted by name.
 fn matching_entries(directory: &Path, prefix: &str) -> Vec<(String, PathBuf)> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
@@ -198,7 +185,6 @@ fn matching_entries(directory: &Path, prefix: &str) -> Vec<(String, PathBuf)> {
             if !name.starts_with(prefix) {
                 return None;
             }
-            // Hidden entries appear only when the user asked for them.
             if name.starts_with('.') && !prefix.starts_with('.') {
                 return None;
             }
@@ -250,7 +236,6 @@ fn completion_from(
     }
 }
 
-/// The longest common prefix of `names`, counted in characters.
 fn common_prefix<'a>(mut names: impl Iterator<Item = &'a str>) -> String {
     let Some(first) = names.next() else {
         return String::new();
@@ -284,14 +269,11 @@ fn expand_home(text: &str) -> PathBuf {
     }
 }
 
-/// The path a typed or pasted value names, with quotes and `~` resolved.
 pub(crate) fn input_path(text: &str) -> PathBuf {
     expand_home(unquote(text.trim()))
 }
 
-/// The image file a paste is asking about, if the text is one image path.
-///
-/// Surrounding quotes are accepted because some terminals quote dropped paths.
+/// Quotes are accepted because some terminals quote dropped paths.
 pub(crate) fn pasted_image(text: &str) -> Option<PathBuf> {
     let text = text.trim();
     if text.is_empty() || text.contains('\n') {
@@ -318,7 +300,6 @@ fn unquote(text: &str) -> &str {
     text
 }
 
-/// The first bytes of `path`, or `None` when it cannot be read.
 fn read_header(path: &Path) -> Option<Vec<u8>> {
     use std::io::Read;
 

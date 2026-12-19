@@ -16,81 +16,58 @@ use super::super::theme::{self, Theme};
 use super::key_label;
 use super::text_input::centred_popup;
 
-/// The keys the confirmation dialog handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
     ("Enter/y", "confirm"),
     ("n", "second choice or cancel"),
     ("Esc", "cancel"),
 ];
 
-/// Which action the dialog asks about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConfirmKind {
-    /// Delete the chat with this ID and everything it contains.
     DeleteChat(ChatId),
-    /// Delete one message and renumber the messages after it.
     DeleteMessage(MessageId),
-    /// Replace the message at the pending rewind's position, or regenerate
-    /// from it, once the user confirms.
     Rewind(RewindAction),
-    /// Copy this chat's settings, with or without its history.
     DuplicateChat {
         chat_id: ChatId,
-        /// Whether the copy keeps the messages.
         copy_history: bool,
     },
-    /// Attach the image file this path names.
     AttachPastedImage(PathBuf),
-    /// Send the prompt even though an image is larger than the warning limit.
     SendLargeImages,
-    /// Change a chat's provider and model, optionally replacing its params
-    /// with the new provider's defaults.
     ChangeTarget {
         chat_id: ChatId,
         provider: String,
         model: String,
-        /// Whether the chat's params become the new provider's defaults.
         replace_params: bool,
     },
-    /// Cancel every streaming reply and quit once their partial text is saved.
     QuitStreaming,
 }
 
-/// The two history rewrites that need a confirmation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RewindAction {
-    /// Replace a user message with the edited text and delete what followed.
     ReplaceUser,
-    /// Delete an assistant message and what followed, then request a new reply.
     Regenerate,
 }
 
-/// What the user did in the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConfirmEvent {
-    /// Esc: leave everything as it is.
     Cancel,
-    /// Enter or `y`: perform the action.
     Confirmed,
-    /// `n` on a dialog with a second positive choice: perform that one.
     Alternate,
 }
 
-/// A second positive choice, so one dialog can ask "with or without?".
 struct Alternate {
     verb: &'static str,
     kind: ConfirmKind,
 }
 
-/// A one-question modal. The message states exactly what will be lost.
+/// The message must say exactly what will be lost.
 pub(crate) struct Confirm {
     title: String,
     message: String,
     verb: &'static str,
     kind: ConfirmKind,
     alternate: Option<Alternate>,
-    /// Custom letters for the positive choices, when Enter/y and n would not
-    /// say what they do.
+    /// Letters that name the two choices, when Enter/y and n wouldn't say what they do.
     keys: Option<[char; 2]>,
 }
 
@@ -115,9 +92,6 @@ impl Confirm {
         }
     }
 
-    /// Build a two-choice confirmation.
-    ///
-    /// Enter or `y` performs `kind`; `n` performs `alternate_kind`; Esc cancels.
     pub(crate) fn with_alternate(
         title: &str,
         message: String,
@@ -135,7 +109,6 @@ impl Confirm {
         }
     }
 
-    /// Replace the default Enter/y and n with letters that name the choices.
     pub(crate) fn with_key_choices(mut self, first: char, second: char) -> Confirm {
         self.keys = Some([first, second]);
         self
@@ -220,7 +193,6 @@ impl Confirm {
     }
 }
 
-/// Wrap each line of `text` to `width` with the same one-column indent.
 fn indent_wrapped(text: &str, width: u16) -> Vec<Line<'static>> {
     let content_width = width.saturating_sub(1).max(1);
     let mut lines = Vec::new();

@@ -15,7 +15,6 @@ pub(crate) const WHEEL_LINES: i16 = 3;
 
 pub(crate) const WHEEL_ROWS: usize = 3;
 
-/// Format module-handled keys as "label what it does" hints joined by dots.
 pub(crate) fn keys_hint(keys: &[(&str, &str)]) -> String {
     keys.iter()
         .map(|(label, description)| format!("{label} {description}"))
@@ -23,12 +22,11 @@ pub(crate) fn keys_hint(keys: &[(&str, &str)]) -> String {
         .join(" · ")
 }
 
-/// Wrap a hint block to the popup width so no key description is cut off.
+/// Wrapped to the popup width so no description is cut off.
 pub(crate) fn wrapped_keys_hint(keys: &[(&str, &str)], width: u16) -> Text<'static> {
     wrapped_text(keys_hint(keys), width)
 }
 
-/// Wrap to `width` and indent every line by one column.
 pub(crate) fn wrapped_text(text: String, width: u16) -> Text<'static> {
     let content_width = width.saturating_sub(1).max(1);
     let mut wrapped = wrap_text(Text::raw(text), content_width);
@@ -38,7 +36,6 @@ pub(crate) fn wrapped_text(text: String, width: u16) -> Text<'static> {
     wrapped
 }
 
-/// The label of the entry with `description` in a module's `KEYS` const.
 pub(crate) fn key_label(
     keys: &'static [(&'static str, &'static str)],
     description: &str,

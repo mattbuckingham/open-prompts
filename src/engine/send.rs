@@ -29,12 +29,10 @@ pub enum AppEvent {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SendOutcome {
     pub finished: Finished,
-    /// `None` for a network or pre-send error.
     pub status_code: Option<u16>,
-    /// Raw response headers as `name: value` lines.
     pub response_headers: Option<String>,
-    /// Raw SSE text or the provider's error body; a failed transfer ends with
-    /// the error text so the exchange log shows why it stopped.
+    /// Raw SSE text or the error body; a failed transfer ends with the error text so the
+    /// exchange log shows why it stopped.
     pub response_raw: String,
     pub result: SendResult,
 }
@@ -42,11 +40,7 @@ pub struct SendOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendResult {
     Completed,
-    /// The message is safe to show to the user.
-    Error {
-        /// The provider's error body or the network error.
-        message: String,
-    },
+    Error { message: String },
     Stopped,
 }
 
@@ -64,7 +58,6 @@ pub fn new_client() -> Result<reqwest::Client, reqwest::Error> {
     builder.build()
 }
 
-/// Forwards every complete SSE frame as [`AppEvent::Stream`]; only performs HTTP.
 pub async fn send(
     client: &reqwest::Client,
     wire: &WireRequest,
@@ -155,7 +148,7 @@ async fn read_error_body(
     )
 }
 
-/// Takes a byte-vector stream so the cancellation path can be tested with synthetic chunks.
+/// Takes a byte stream so the cancellation path can be tested with synthetic chunks.
 pub(super) async fn read_chunks<S>(
     mut chunks: S,
     mut accumulator: Accumulator,
@@ -187,8 +180,6 @@ where
             Ok(bytes) => bytes,
             Err(error) => {
                 let message = error_message(&error);
-                // Keep the raw bytes received so far and add why the transfer
-                // stopped, so the exchange log explains the failure too.
                 if !raw.is_empty() {
                     raw.extend_from_slice(b"\n\n");
                 }
@@ -229,8 +220,8 @@ where
     }
 }
 
-/// Returns the provider's error JSON verbatim when a frame reports an in-stream
-/// error, so the send can end as an error instead of an empty successful reply.
+/// Returns the provider's error JSON from an in-stream error, so the send ends as an
+/// error instead of an empty reply.
 fn forward_frames(
     frames: Vec<SseEvent>,
     accumulator: &mut Accumulator,
@@ -246,8 +237,7 @@ fn forward_frames(
                 StreamEvent::ProviderError(value) => Some(value.to_string()),
                 _ => None,
             };
-            // A closed receiver means the UI is gone; the raw log still records
-            // what arrived.
+            // A closed receiver means the UI is gone; the raw log still has the frame.
             let _ = events.send(AppEvent::Stream { chat_id, event });
             if let Some(message) = provider_error {
                 return Some(message);
@@ -257,8 +247,7 @@ fn forward_frames(
     None
 }
 
-/// The chain gives the cause the outer reqwest message hides: connection
-/// refused, a DNS or TLS failure, or a body cut off mid-stream.
+/// The chain names the cause reqwest's outer message hides (refused, DNS, TLS, cut off).
 fn error_message(error: &reqwest::Error) -> String {
     let mut message = error.to_string();
     let mut source = std::error::Error::source(error);

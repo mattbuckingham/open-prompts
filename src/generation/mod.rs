@@ -1,5 +1,4 @@
-//! Per-chat streaming tasks and their registry.
-//! Tasks report results as events; never touches SQLite, the UI loop persists.
+//! Per-chat streaming tasks and their registry; never touches SQLite.
 
 use std::collections::HashMap;
 
@@ -20,11 +19,9 @@ use crate::wire::WireRequest;
 pub struct Generation {
     pub chat_id: ChatId,
     pub exchange_id: ExchangeId,
-    /// Stops the task; Esc calls it.
     pub cancel: CancellationToken,
     pub text: String,
     pub thinking: String,
-    /// Unix milliseconds of the first text or thinking delta.
     first_token_at: Option<i64>,
     /// Kept so a task that ends without reporting can be noticed instead of locking the chat.
     task: JoinHandle<()>,
@@ -101,8 +98,8 @@ impl Generations {
         self.by_chat.remove(&chat_id)
     }
 
-    /// Removal happens before the write, so a storage error cannot leave the chat
-    /// marked as streaming. The caller reports the returned error.
+    /// Removes the entry before writing, so a storage error can't leave the chat marked
+    /// as streaming.
     pub fn finish(
         &mut self,
         store: &mut Store,
@@ -136,7 +133,6 @@ impl Generations {
 pub struct GenerationTask {
     pub client: reqwest::Client,
     pub wire: WireRequest,
-    /// The body with attachment placeholders expanded.
     pub body: String,
     pub accumulator: Accumulator,
     pub chat_id: ChatId,
@@ -150,8 +146,6 @@ pub struct AlreadyStreaming {
     pub chat_id: ChatId,
 }
 
-/// Reports deltas and the final outcome through `task.events`; the caller applies
-/// them to the registry and persists the outcome.
 pub fn start(task: GenerationTask, generations: &mut Generations) -> Result<(), AlreadyStreaming> {
     let chat_id = task.chat_id;
     let exchange_id = task.exchange_id;
@@ -192,7 +186,6 @@ fn spawn(task: GenerationTask, cancel: CancellationToken) -> JoinHandle<()> {
     })
 }
 
-/// Called after removing the live entry; both rows are written in one transaction.
 fn persist_finished(
     store: &mut Store,
     chat: &Chat,
@@ -261,7 +254,6 @@ fn exchange_outcome(result: &SendResult) -> Outcome {
     }
 }
 
-/// Drops values a `u32` column cannot hold.
 fn token_count(value: Option<u64>) -> Option<u32> {
     value.and_then(|count| u32::try_from(count).ok())
 }

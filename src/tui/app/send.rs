@@ -1,6 +1,5 @@
 //! Turning the prompt into a stored user message and a running generation.
-//!
-//! The request is assembled before the user message is saved, so a blocked send leaves no half-written exchange. `effects.rs` spawns HTTP; this module never performs it.
+//! The request is assembled before anything is saved, so a blocked send writes nothing.
 
 use crate::engine::{self, AppEvent, UserDraft};
 use crate::providers::Accumulator;
@@ -15,7 +14,6 @@ use super::{App, Screen};
 
 pub(crate) struct PreparedSend {
     pub(crate) chat_id: ChatId,
-    /// With attachment placeholders.
     pub(crate) wire: WireRequest,
     pub(crate) body: String,
     pub(crate) accumulator: Accumulator,
@@ -29,7 +27,6 @@ impl App {
         self.send_prompt(true)
     }
 
-    /// Skips the large-image confirmation once the user has accepted it.
     pub(super) fn send_prompt(&mut self, check_large: bool) -> Vec<Effect> {
         if self.editing_role() == Some(Role::Assistant) {
             return self.save_assistant_edit();
@@ -84,8 +81,6 @@ impl App {
         }
     }
 
-    /// Ask before an oversized send; returns true when it opened the dialog.
-    ///
     /// A preview is the user's own review, so it needs no second warning.
     fn confirm_large_send(&mut self, check_large: bool, preview: bool) -> bool {
         if !check_large || preview {
@@ -148,8 +143,7 @@ impl App {
 
     pub(crate) fn prepare_send(&mut self) -> Option<PreparedSend> {
         let (chat, draft) = self.current_draft()?;
-        // The draft is included by the assembler, so the request and the saved
-        // history are the same turn. Nothing is written if this is blocked.
+        // The assembler includes the draft, so the request and saved history share one turn.
         let wire = match engine::assemble_request(&self.config, &self.store, &chat, Some(&draft)) {
             Ok(wire) => wire,
             Err(error) => {
@@ -177,10 +171,8 @@ impl App {
         self.finish_send(&chat, draft.as_ref(), wire, true, None)
     }
 
-    /// With `rewind`, first delete the message at `position` and everything
-    /// after it, optionally appending `draft` as the replacement, in one
-    /// transaction. The wire must already have been assembled from the history
-    /// before the cut.
+    /// With `rewind`, deletes from `position` on, and appends `draft` as the replacement,
+    /// in one transaction. The wire must be assembled from the history before the cut.
     pub(super) fn finish_send(
         &mut self,
         chat: &Chat,
@@ -189,8 +181,8 @@ impl App {
         edited: bool,
         rewind: Option<i64>,
     ) -> Option<PreparedSend> {
-        // Load the image bytes before saving anything, so a missing stored
-        // file blocks the send instead of leaving a message without its images.
+        // Load image bytes first, so a missing file blocks the send instead of saving a
+        // message without its images.
         let images = match self.attachment_bytes() {
             Ok(images) => images,
             Err(error) => {
@@ -225,8 +217,7 @@ impl App {
         })
     }
 
-    /// The attachment rows and links are written in the same transaction as
-    /// the message, so a chip is never lost from a stored turn.
+    /// Attachment rows and links go in the message's transaction, so a chip is never lost.
     fn write_turn(&mut self, chat: &Chat, draft: Option<&UserDraft>, rewind: Option<i64>) -> bool {
         let links: Vec<_> = if draft.is_some() {
             self.composer
@@ -271,8 +262,7 @@ impl App {
         true
     }
 
-    /// A chat whose title is no longer "New chat" was renamed by the user, so
-    /// it keeps that name.
+    /// A chat no longer titled "New chat" was renamed by the user and keeps that name.
     fn set_first_title(&mut self, chat_id: ChatId, prompt: &str) {
         let title = title::from_prompt(prompt, 48, true);
         match self.store.rename_chat(chat_id, &title) {
@@ -352,8 +342,6 @@ impl App {
             None => match self.store.chat(chat_id) {
                 Ok(Some(chat)) => chat,
                 Ok(None) => {
-                    // The chat was deleted mid-stream; drop the entry so it
-                    // cannot keep sounding like a running generation.
                     self.generations.remove(chat_id);
                     self.set_status(format!("Chat {chat_id} disappeared"));
                     return;

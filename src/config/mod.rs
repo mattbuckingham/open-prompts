@@ -18,7 +18,6 @@ mod models;
 mod providers;
 mod sample;
 
-// Re-exported so callers keep using `config::write_sample_config`.
 pub use models::{LongPrompt, ModelInfo, Prices};
 pub use sample::write_sample_config;
 
@@ -33,7 +32,6 @@ pub enum ProviderType {
 }
 
 impl ProviderType {
-    /// Returns `None` when no adapter exists for the TOML `type` value.
     pub fn parse(name: &str) -> Option<ProviderType> {
         match name {
             "anthropic" => Some(ProviderType::Anthropic),
@@ -50,18 +48,14 @@ pub struct ProviderConfig {
     pub provider_type: ProviderType,
     pub api_key: Option<String>,
     pub api_key_env: Option<String>,
-    /// Endpoint base; each adapter appends its API path.
     pub base_url: String,
     pub default_model: Option<String>,
-    /// Suggestions for the picker; live lists are added to them.
     pub models: Vec<String>,
     pub default_params: Map<String, Value>,
     pub headers: BTreeMap<String, String>,
-    /// Role of the system message for OpenAI-compatible providers.
     pub system_role: String,
     /// Local endpoints count as configured without a key (F1.7).
     pub local: bool,
-    /// Disabled providers are hidden from the picker and never ready.
     pub enabled: bool,
 }
 
@@ -86,7 +80,6 @@ impl fmt::Debug for ProviderConfig {
     }
 }
 
-/// Removes any embedded credentials from a base URL.
 pub(crate) fn masked_base_url(base_url: &str) -> String {
     match Url::parse(base_url) {
         Ok(mut url) => {
@@ -117,15 +110,12 @@ fn masked_params(params: &Map<String, Value>) -> BTreeMap<String, &'static str> 
 }
 
 impl ProviderConfig {
-    /// The env var named in `api_key_env` wins over `api_key`; the built-in
-    /// Gemini also accepts `GOOGLE_API_KEY` when neither is set.
-    ///
+    /// `api_key_env` wins over `api_key`; the built-in Gemini also accepts `GOOGLE_API_KEY`.
     /// The app never calls `set_var`, so the preview and the request see the same key.
     pub fn resolved_api_key(&self) -> Option<String> {
         self.resolved_api_key_from(&|name| std::env::var(name).ok())
     }
 
-    /// Whether requests can be made: enabled, and either local or keyed.
     pub fn is_configured(&self) -> bool {
         self.is_configured_from(&|name| std::env::var(name).ok())
     }
@@ -173,7 +163,6 @@ impl ProviderConfig {
     }
 }
 
-/// Which source supplied the key; never holds the key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum KeySource {
     EnvVar(String),
@@ -204,7 +193,6 @@ impl ClipboardMode {
 pub struct Settings {
     pub default_target: String,
     pub prompts_dir: PathBuf,
-    /// May live outside `prompts_dir` when the user points it elsewhere.
     pub default_prompt_file: PathBuf,
     pub preview_before_send: bool,
     pub log_bodies: bool,
@@ -214,7 +202,6 @@ pub struct Settings {
     /// terminals) to select text, or turn this off.
     pub mouse: bool,
     pub clipboard: ClipboardMode,
-    /// Argv run with `clipboard = "command"`; the text goes to its stdin.
     pub clipboard_command: Option<Vec<String>>,
 }
 
@@ -252,10 +239,8 @@ impl Config {
         }
     }
 
-    /// Reads `config_file`; a missing file means built-in defaults, never an error.
-    ///
-    /// Prompt-file defaults come from `config_dir` so `OPEN_PROMPTS_CONFIG` can
-    /// point at a shared file without moving the prompts the user edits.
+    /// A missing file means built-in defaults, never an error. Prompt-file defaults come
+    /// from `config_dir`, so `OPEN_PROMPTS_CONFIG` can point at a shared file.
     pub fn load(config_file: &Path, config_dir: &Path) -> Result<Config, ConfigError> {
         match fs::read_to_string(config_file) {
             Ok(text) => Config::from_toml(&text, config_dir),
@@ -273,62 +258,31 @@ impl Config {
 #[derive(Debug, Error)]
 pub enum ConfigError {
     #[error("provider `{provider}` has unknown type `{type_name}`")]
-    UnknownType {
-        /// The provider being configured.
-        provider: String,
-        type_name: String,
-    },
+    UnknownType { provider: String, type_name: String },
     #[error("provider `{provider}` has no `type`")]
-    MissingType {
-        /// The provider being configured.
-        provider: String,
-    },
+    MissingType { provider: String },
     #[error("provider `{provider}` has no `base_url`")]
-    MissingBaseUrl {
-        /// The provider being configured.
-        provider: String,
-    },
+    MissingBaseUrl { provider: String },
     #[error("{context}: {problem}")]
-    InvalidField {
-        /// Where the field lives, e.g. ``provider `anthropic`, field `models` ``.
-        context: String,
-        problem: String,
-    },
+    InvalidField { context: String, problem: String },
     #[error("`settings` must be a table")]
     SettingsNotTable,
     #[error("`providers` must be a table")]
     ProvidersNotTable,
     #[error("provider `{provider}` must be a table")]
-    ProviderNotTable {
-        /// The provider whose entry is malformed.
-        provider: String,
-    },
+    ProviderNotTable { provider: String },
     #[error("`default_target` is not a valid target: {0}")]
     InvalidDefaultTarget(TargetError),
     #[error("`default_target` names unknown provider `{provider}`")]
-    UnknownDefaultProvider {
-        /// The provider name from `default_target`.
-        provider: String,
-    },
+    UnknownDefaultProvider { provider: String },
     #[error("invalid TOML: {0}")]
     Toml(toml::de::Error),
     #[error("failed to read {path}: {source}")]
-    Read {
-        /// The file being read.
-        path: PathBuf,
-        source: io::Error,
-    },
+    Read { path: PathBuf, source: io::Error },
     #[error("{path} already exists (use --force to overwrite)")]
-    Exists {
-        /// The config file that was left alone.
-        path: PathBuf,
-    },
+    Exists { path: PathBuf },
     #[error("failed to write {path}: {source}")]
-    Write {
-        /// The file being written.
-        path: PathBuf,
-        source: io::Error,
-    },
+    Write { path: PathBuf, source: io::Error },
 }
 
 fn non_empty(key: Option<String>) -> Option<String> {

@@ -48,7 +48,6 @@ mod rewind;
 mod send;
 mod target;
 
-/// Where keyboard input goes when no modal screen is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Focus {
     Sidebar,
@@ -68,7 +67,6 @@ impl Focus {
     }
 }
 
-/// What the header can say about the open chat's prompt file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PromptState {
     None,
@@ -76,7 +74,6 @@ pub(crate) enum PromptState {
     Present(PromptFileInfo),
 }
 
-/// The open chat, shown in the conversation pane.
 pub(crate) struct Conversation {
     pub(crate) chat: Chat,
     pub(crate) messages: Vec<Message>,
@@ -84,7 +81,6 @@ pub(crate) struct Conversation {
     pub(crate) spent_usd: Option<f64>,
 }
 
-/// Figures for the sidebar context panel and the hidden-sidebar header summary.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ContextSummary {
     pub(crate) tokens: Option<u64>,
@@ -145,10 +141,6 @@ impl Composer {
         self.selected_image = 0;
     }
 
-    /// Replace the chips with the images stored on one message.
-    ///
-    /// Editing a user message restores its own attachments, so the replacement
-    /// keeps them unless the user removes a chip. An assistant reply has none.
     fn restore_images(&mut self, attachments: &[MessageAttachment]) {
         self.clear_images();
         for attachment in attachments {
@@ -222,7 +214,6 @@ pub(crate) struct MessageSpan {
     pub(super) end: usize,
 }
 
-/// A cell in the rendered conversation: a line index and a display column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LineColumn {
     pub(crate) line: usize,
@@ -236,7 +227,6 @@ pub(crate) struct TextSelection {
     pub(crate) head: LineColumn,
 }
 
-/// A rendered line that is the label of a fenced code block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CodeLabelLine {
     pub(crate) line: usize,
@@ -244,27 +234,23 @@ pub(crate) struct CodeLabelLine {
     pub(crate) block: usize,
 }
 
-/// The open conversation and everything derived from where it is scrolled.
 pub(crate) struct ConversationView {
     pub(super) conversation: Option<Conversation>,
     pub(super) selected_message: Option<MessageId>,
     pub(super) raw_view: bool,
     pub(super) expanded_thinking: HashSet<MessageId>,
     pub(super) scroll_back: u16,
-    /// The view knows how many lines the content produced at the current size;
-    /// `update` clamps against this so Home and repeated paging cannot store a
-    /// hidden overshoot.
+    /// Measured by the view at the current size; `update` clamps against it so Home and
+    /// repeated paging can't store a hidden overshoot.
     pub(super) max_scroll_back: Cell<u16>,
     pub(super) message_spans: RefCell<Vec<MessageSpan>>,
     pub(super) thinking_starts: RefCell<Vec<(MessageId, usize)>>,
-    /// Parallel to the rendered conversation lines.
     pub(super) continuations: RefCell<Vec<Continuation>>,
     pub(super) code_labels: RefCell<Vec<CodeLabelLine>>,
     pub(super) text_selection: Option<TextSelection>,
     pub(super) visible_rows: Cell<u16>,
-    /// This is derived data, not app state: `update` clears it when the width,
-    /// raw mode or highlighting assets change, and the view fills it on first
-    /// use.
+    /// Derived data: `update` clears it when the width, raw mode or highlighting assets
+    /// change.
     pub(super) render_cache: RefCell<HashMap<(MessageId, u16), Rendered>>,
 }
 
@@ -333,7 +319,6 @@ impl ConversationView {
         }
     }
 
-    /// A negative `delta` scrolls back toward older messages.
     fn scroll_lines(&mut self, delta: i32) {
         let max = self.max_scroll_back.get();
         if delta < 0 {
@@ -364,14 +349,13 @@ impl ConversationView {
     }
 }
 
-/// An open modal screen. Keys go to it until it closes.
 pub(crate) enum Screen {
     Picker(ModelPicker),
     Text(TextInput),
     Confirm(Confirm),
     /// Boxed because its text area is much larger than the other screens.
     Params(Box<ParamsEditor>),
-    /// Boxed for the same reason as the params editor: it dwarfs the rest.
+    /// Boxed: it dwarfs the other screens.
     Preview(Box<RequestPreview>),
     ExchangeLog(ExchangeLog),
     Palette(Palette),
@@ -379,15 +363,10 @@ pub(crate) enum Screen {
     CodeBlocks(CodeBlocks),
 }
 
-/// Rows outside the conversation's inner area when the prompt box is
-/// `prompt_height` tall: the header, the attachment chips, the footer and the
-/// conversation block's two borders.
 pub(crate) fn non_conversation_rows(prompt_height: u16) -> u16 {
     5 + prompt_height
 }
 
-/// The prompt box's height: one row per text line plus borders, no more than a
-/// third of the screen and never below the empty box's three rows.
 pub(crate) fn prompt_box_height_for(lines: usize, screen_height: u16) -> u16 {
     let text_rows = u16::try_from(lines.max(1)).unwrap_or(u16::MAX);
     let height = text_rows.saturating_add(2);
@@ -400,7 +379,6 @@ pub(crate) struct App {
     pub(crate) needs_redraw: bool,
     data_dir: PathBuf,
     config: Config,
-    /// The single-writer SQLite connection.
     store: Store,
     composer: Composer,
     list: ChatList,
@@ -413,8 +391,8 @@ pub(crate) struct App {
     /// next draw must clear stale cells first.
     full_redraw: bool,
     screen: Option<Screen>,
-    /// The screen returns the checked request, but spawning needs the HTTP
-    /// client that only `effects` holds. This is cleared in the same iteration.
+    /// Spawning needs the HTTP client that only `effects` holds; cleared in the same
+    /// iteration.
     pending_send: Option<send::PreparedSend>,
     status: Option<String>,
     generations: Generations,
@@ -426,7 +404,6 @@ pub(crate) struct App {
     new_chat_rects: RefCell<Vec<Rect>>,
     target_rect: RefCell<Option<Rect>>,
     footer_keys: RefCell<Vec<(Rect, KeyEvent)>>,
-    /// Each visible code block's `copy` label: rectangle, message and block.
     copy_rects: RefCell<Vec<(Rect, MessageId, usize)>>,
     clipboard_env: ClipboardEnv,
 }
@@ -515,7 +492,6 @@ impl App {
         self.view.conversation.as_ref()
     }
 
-    /// The open chat's last finished reply and its stored spend, when there is a reply.
     pub(crate) fn context_summary(&self) -> Option<ContextSummary> {
         let conversation = self.view.conversation.as_ref()?;
         let last = conversation
@@ -671,7 +647,6 @@ impl App {
         prompt_box_height_for(self.composer.prompt.lines().len(), self.screen_height)
     }
 
-    /// The view calls this after measuring the content at the current size.
     pub(crate) fn set_max_scroll_back(&self, max: u16) {
         self.view.max_scroll_back.set(max);
     }
@@ -727,8 +702,6 @@ impl App {
         self.view.cache_markdown(id, width, rendered);
     }
 
-    /// Called when something every rendering depends on changes: the pane
-    /// width, raw mode, or the messages being replaced wholesale.
     pub(crate) fn clear_render_cache(&mut self) {
         self.view.clear_render_cache();
     }
@@ -751,7 +724,6 @@ impl App {
         self.sidebar_visible
     }
 
-    /// The context panel needs three lines and the chat list keeps at least five rows.
     pub(crate) fn context_panel_visible(&self) -> bool {
         if self.context_summary().is_none() {
             return false;
@@ -893,7 +865,6 @@ pub(super) fn no_chat_status() -> String {
     )
 }
 
-/// "1 message" or "3 messages", with the noun singularized when needed.
 pub(super) fn count_label(count: usize, noun: &str) -> String {
     if count == 1 {
         format!("1 {noun}")

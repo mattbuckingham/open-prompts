@@ -386,8 +386,7 @@ fn an_env_name_is_only_validated_when_it_is_used() -> Result<(), Box<dyn std::er
         panic!("expected the used env name to be rejected, got {result:?}");
     };
 
-    // A different credential means the env var is not used, so the name is
-    // not validated.
+    // A different credential means the env var isn't used, so its name isn't validated.
     let other = request_with(&[("x-api-key", "other-secret")], json!({}));
     assert!(other.to_curl("not a valid name", "sk-provider-key").is_ok());
     Ok(())

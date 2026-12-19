@@ -1,6 +1,5 @@
 //! Opening the request preview, sending from it, and keeping its body as params.
-//!
-//! Assembled on the UI loop by the same `assemble_request` path that sends. No HTTP or rendering.
+//! Uses the same `assemble_request` path that sends.
 
 use serde_json::{Map, Value};
 
@@ -15,11 +14,10 @@ use super::super::screens::request_preview::RequestPreview;
 use super::rewind::PendingRewind;
 use super::{App, Screen};
 
-/// The env var used when a provider has no key at all (local endpoints).
+/// Used when a provider has no key at all (local endpoints).
 const DEFAULT_KEY_ENV: &str = "OPEN_PROMPTS_API_KEY";
 
 impl App {
-    /// Show the request for the current prompt without sending it (F5).
     pub(super) fn preview_request(&mut self) -> Vec<Effect> {
         let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status(super::no_chat_status());
@@ -103,8 +101,7 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// A preview opened for a rewind becomes a confirmation first; the
-    /// deletion happens only if the user confirms.
+    /// A preview opened for a rewind becomes a confirmation first.
     pub(super) fn send_previewed(
         &mut self,
         wire: WireRequest,

@@ -130,8 +130,8 @@ async fn wait_for_outcome(
     }
 }
 
-/// Print a streamed event; thinking, usage and provider errors stay off stdout
-/// (the send's error result reports the provider error).
+/// Thinking, usage and provider errors stay off stdout; the send's result reports the
+/// error.
 fn report_event(event: AppEvent) -> anyhow::Result<bool> {
     match event {
         AppEvent::Stream {
@@ -145,7 +145,6 @@ fn report_event(event: AppEvent) -> anyhow::Result<bool> {
     }
 }
 
-/// Flushes so a stream is visible as it arrives.
 fn print_stdout(text: &str) -> anyhow::Result<()> {
     let mut stdout = std::io::stdout().lock();
     stdout

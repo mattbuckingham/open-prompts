@@ -10,17 +10,13 @@ pub const MAX_BUFFER_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SseError {
     #[error("an SSE line exceeded {limit} bytes")]
-    BufferLimit {
-        /// The limit that was exceeded.
-        limit: usize,
-    },
+    BufferLimit { limit: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SseEvent {
     /// `None` means the SSE default, `message`.
     pub event: Option<String>,
-    /// Every `data:` line joined with `\n`, no trailing newline.
     pub data: String,
     pub id: Option<String>,
 }
@@ -43,7 +39,6 @@ pub struct SseParser {
     event: Option<String>,
     data: Vec<String>,
     id: Option<String>,
-    /// Whether a line has been handled yet, so a leading BOM is stripped once.
     started: bool,
 }
 
@@ -52,13 +47,10 @@ impl SseParser {
         Self::default()
     }
 
-    /// Events keep their order, and several completed by one chunk come back together.
-    /// A line past [`MAX_BUFFER_BYTES`] returns an error and resets the parser, discarding
-    /// buffered bytes and any in-progress frame.
+    /// A line past [`MAX_BUFFER_BYTES`] is an error and resets the parser, dropping the
+    /// frame in progress.
     pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<SseEvent>, SseError> {
-        // Refuse before buffering, so one huge chunk cannot allocate past the
-        // cap. Network chunks are far below this size, so a chunk this large is
-        // already a broken stream.
+        // Refuse before buffering, so one huge chunk can't allocate past the cap.
         if chunk.len() > MAX_BUFFER_BYTES.saturating_sub(self.pending.len()) {
             self.pending.clear();
             self.started = false;
@@ -125,7 +117,6 @@ impl SseParser {
             "event" => self.event = Some(value.to_string()),
             "data" => self.data.push(value.to_string()),
             "id" => self.id = Some(value.to_string()),
-            // `retry:` and unknown fields do not affect what we send.
             _ => {}
         }
     }
@@ -140,8 +131,6 @@ impl SseParser {
     /// or a single empty `data:` line), and resets the event type either way.
     fn dispatch(&mut self, events: &mut Vec<SseEvent>) {
         let data = self.data.join("\n");
-        // `take` clears the event type and id, which is what the SSE spec does
-        // at the end of every dispatch, including a data-less keep-alive.
         let event = self.event.take();
         let id = self.id.take();
         self.data.clear();
@@ -339,7 +328,6 @@ mod tests {
 
     #[test]
     fn finish_keeps_lines_separated_by_a_lone_cr_in_one_event() {
-        // No blank line between them, so both data lines belong to one frame.
         let mut parser = SseParser::new();
         assert!(feed_ok(&mut parser, b"data: one\rdata: two").is_empty());
         let events = parser.finish();

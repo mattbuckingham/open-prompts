@@ -53,7 +53,6 @@ impl App {
         }
     }
 
-    /// Scenario snapshots use a stable duration instead of real wall-clock timings.
     pub(crate) fn freeze_reply_timings_for_test(&mut self) {
         if let Some(conversation) = &mut self.view.conversation {
             for message in &mut conversation.messages {
@@ -148,8 +147,8 @@ impl App {
         self.open_chat(chat_id);
     }
 
-    /// The scenario harness needs a stream that pauses mid-reply, which wiremock
-    /// cannot make, so it serves that provider from its own socket.
+    /// wiremock can't pause a stream mid-reply, so the harness serves that provider from
+    /// its own socket.
     pub(crate) fn set_provider_base_url_for_test(
         &mut self,
         provider_type: ProviderType,

@@ -4,10 +4,8 @@
 use ratatui::layout::{Position, Rect};
 use ratatui_textarea::TextArea;
 
-/// The text cursor cell under `point`, which must be inside `inner`.
-///
-/// The textarea scrolls its own viewport, so the clicked row and column count
-/// from the scrolled text rather than from the box.
+/// `point` must be inside `inner`. Counts from the textarea's scrolled viewport, not
+/// from the box.
 pub(crate) fn textarea_cell(
     textarea: &TextArea<'static>,
     inner: Rect,

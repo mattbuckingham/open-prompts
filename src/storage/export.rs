@@ -1,14 +1,11 @@
-//! Chat export to Markdown and JSON.
-//! Read-only snapshots: never modifies stored data, reads the prompt file or does HTTP;
-//! the caller passes the prompt file's current contents.
+//! Chat export to Markdown and JSON. Read-only; the caller passes the prompt file's text.
 
 use serde_json::Value;
 
 use super::{Chat, ChatId, Message, Result, is_secret_header};
 
-/// Headers are deliberately omitted because they can carry credentials, and the
-/// key-masking rule wins over JSON "full fidelity". Params are included, but any
-/// credential value that appears in them is replaced so a secret cannot slip out.
+/// Headers are left out because they can carry credentials; any credential that shows
+/// up in params is replaced too.
 #[derive(serde::Serialize)]
 struct JsonChat<'a> {
     id: ChatId,
@@ -23,8 +20,7 @@ struct JsonChat<'a> {
     updated_at: i64,
 }
 
-/// Assistant native replay content is skipped by `Message`'s serializer because it
-/// can contain provider-signed reasoning.
+/// `Message`'s serializer skips native replay content, which can hold signed reasoning.
 #[derive(serde::Serialize)]
 struct JsonExport<'a> {
     chat: JsonChat<'a>,
@@ -32,9 +28,8 @@ struct JsonExport<'a> {
     messages: &'a [Message],
 }
 
-/// `prompt_contents` is the system prompt file's current text, or `None` when the
-/// chat has no file or the caller could not read it. Message bodies are written as
-/// raw Markdown on purpose, so headings and fences look the same as in the app.
+/// `prompt_contents` is `None` when there is no file or it couldn't be read. Bodies are
+/// written as raw Markdown on purpose, so they look the same as in the app.
 pub fn to_markdown(chat: &Chat, messages: &[Message], prompt_contents: Option<&str>) -> String {
     let secrets = header_secrets(chat);
     let mut out = String::new();
@@ -85,8 +80,7 @@ fn push_system_prompt(
         out.push_str("System prompt file: none\n\n");
         return;
     };
-    // Stored paths are UTF-8 (see `path_to_string`); the display fallback is
-    // only for paths written by an older build.
+    // Stored paths are UTF-8; the fallback covers paths from older builds.
     let path = match path.to_str() {
         Some(text) => inline_code(text),
         None => inline_code(&path.display().to_string()),
@@ -164,7 +158,6 @@ fn header_secrets(chat: &Chat) -> Vec<String> {
     secrets
 }
 
-/// The full header value plus the token or cookie value inside it.
 fn secret_parts(value: &str) -> Vec<String> {
     let mut parts = vec![value.to_string()];
     for token in value.split_whitespace() {
@@ -215,7 +208,7 @@ fn redact_text(text: &str, secrets: &[String]) -> String {
     redacted
 }
 
-/// Collapse whitespace so a title cannot break the Markdown heading structure.
+/// So a title can't break the heading structure.
 fn heading_text(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

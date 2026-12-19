@@ -179,7 +179,6 @@ fn configured_provider<'a>(config: &'a Config, name: &str) -> Option<&'a Provide
     provider.is_configured().then_some(provider)
 }
 
-/// Prompt text, expanded image bytes and draft images for one request.
 fn draft(image: bool) -> (String, HashMap<String, Vec<u8>>, Vec<DraftImage>) {
     if !image {
         return (
@@ -203,7 +202,6 @@ fn draft(image: bool) -> (String, HashMap<String, Vec<u8>>, Vec<DraftImage>) {
     )
 }
 
-/// Lowercase hex SHA-256, the attachment store's file name.
 fn hex_sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -211,7 +209,7 @@ fn hex_sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// A provider that echoes the credential cannot print it.
+/// A provider that echoes the credential can't print it.
 fn redact(text: &str, secret: Option<&str>) -> String {
     match secret {
         Some(secret) if !secret.is_empty() => text.replace(secret, "$API_KEY"),

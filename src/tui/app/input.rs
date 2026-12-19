@@ -1,6 +1,4 @@
-//! Terminal events, modal key routing and action dispatch.
-//!
-//! Pane keys are routed in `keys`. Must not perform HTTP.
+//! Terminal events, modal key routing and action dispatch; pane keys are in `keys`.
 
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -23,8 +21,7 @@ use super::super::screens::text_input::{TextEvent, TextInput};
 use super::{App, Focus, Screen, non_conversation_rows};
 
 impl App {
-    /// Key repeats and releases are ignored so a held key does not repeat a
-    /// command; a mouse event is ignored unless the settings capture the mouse.
+    /// Key repeats and releases are ignored so a held key doesn't repeat a command.
     pub(crate) fn update(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => self.handle_key(key),
@@ -99,8 +96,8 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// The screen is taken so its handler can borrow all of `self`. A screen
-    /// that keeps the key is put back; one that acts is dropped or replaced.
+    /// The screen is taken out so its handler can borrow all of `self`, and put back if it
+    /// keeps the key.
     pub(super) fn handle_screen_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         let Some(screen) = self.screen.take() else {
             return Vec::new();
@@ -249,8 +246,7 @@ impl App {
             }
             Some(PaletteEvent::Cancel) => self.close_screen(),
             Some(PaletteEvent::Run(action)) => {
-                // The palette closes first, so the command it runs can open a
-                // screen of its own.
+                // Close first, so the command can open a screen of its own.
                 self.screen = None;
                 self.apply(action)
             }
@@ -353,7 +349,6 @@ impl App {
         }
     }
 
-    /// Esc: stop a running reply, cancel an edit, or focus the prompt (PRODUCT_SPEC F10).
     fn stop_send(&mut self) -> Vec<Effect> {
         if let Some(conversation) = &self.view.conversation
             && self.generations.is_streaming(conversation.chat.id)

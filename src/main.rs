@@ -13,8 +13,7 @@ fn main() -> anyhow::Result<()> {
     // Read the local timezone before the runtime starts any thread: `time`
     // cannot read it safely once another thread may change the environment.
     cli::capture_local_offset();
-    // `--bench-startup` measures from before argument parsing, so the number
-    // covers everything the process does before the first frame.
+    // Measured from before argument parsing, so it covers everything up to the first frame.
     let started_at = Instant::now();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -48,17 +47,14 @@ async fn run(started_at: Instant) -> anyhow::Result<()> {
 
     match command {
         Some(command) => cli::run(command, &config, &paths).await,
-        // The TUI refuses a non-interactive stdin/stdout with a clear error (F11).
         None => run_tui(paths.clone(), config, bench_startup, started_at)
             .await
             .context("running the terminal interface"),
     }
 }
 
-/// Loading once at startup makes a broken config fail before the first request,
-/// naming the provider for an unknown `type` (F1.5), instead of after typing.
-///
-/// This must stay runtime-free: `main` runs it on a blocking pool thread.
+/// A broken config fails at startup, naming the provider for an unknown `type` (F1.5),
+/// not after typing. Must stay runtime-free: it runs on a blocking pool thread.
 fn load_configuration(paths: &paths::Paths) -> anyhow::Result<config::Config> {
     let config_file = paths.config_file();
     config::Config::load(&config_file, &paths.config_dir)

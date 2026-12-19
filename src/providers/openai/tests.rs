@@ -75,8 +75,6 @@ fn an_image_and_text_turn_is_text_then_a_data_url_image() {
         system: None,
         turns: vec![Turn {
             role: Role::User,
-            // Text comes first in the content array even when the image part
-            // is stored first.
             parts: vec![
                 Part::Image {
                     sha256: sha256.clone(),

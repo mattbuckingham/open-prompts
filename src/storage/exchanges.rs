@@ -43,7 +43,6 @@ impl Outcome {
 #[derive(Debug, Clone)]
 pub struct NewExchange {
     pub chat_id: ChatId,
-    /// The assistant message this exchange produced, once it exists.
     pub message_id: Option<MessageId>,
     /// JSON `{method, url, headers (masked), body (placeholders)}`.
     pub request: String,
@@ -52,15 +51,11 @@ pub struct NewExchange {
 
 #[derive(Debug, Clone)]
 pub struct ExchangeUpdate {
-    /// `None` for a network error.
     pub status_code: Option<u16>,
     pub response_headers: Option<String>,
-    /// Raw SSE text or error body.
     pub response_raw: Option<String>,
     pub outcome: Outcome,
-    /// Unix milliseconds of the first text or thinking delta.
     pub first_token_at: Option<i64>,
-    /// Estimated cost in US dollars, `None` when unpriced.
     pub cost_usd: Option<f64>,
 }
 
@@ -69,14 +64,10 @@ pub struct ExchangeSummary {
     pub id: ExchangeId,
     pub chat_id: ChatId,
     pub message_id: Option<MessageId>,
-    /// Unix milliseconds.
     pub started_at: i64,
-    /// Unix milliseconds.
     pub finished_at: Option<i64>,
     pub edited: bool,
-    /// `None` for a network error.
     pub status_code: Option<u16>,
-    /// `None` while it is running.
     pub outcome: Option<Outcome>,
 }
 
@@ -85,19 +76,14 @@ pub struct Exchange {
     pub id: ExchangeId,
     pub chat_id: ChatId,
     pub message_id: Option<MessageId>,
-    /// Unix milliseconds.
     pub started_at: i64,
-    /// Unix milliseconds.
     pub finished_at: Option<i64>,
     /// JSON `{method, url, headers (masked), body (placeholders)}`.
     pub request: String,
     pub edited: bool,
-    /// `None` for a network error.
     pub status_code: Option<u16>,
     pub response_headers: Option<String>,
-    /// Raw SSE text or error body.
     pub response_raw: Option<String>,
-    /// `None` while it is running.
     pub outcome: Option<Outcome>,
     pub first_token_at: Option<i64>,
     pub cost_usd: Option<f64>,
@@ -119,8 +105,8 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// `secrets` are provider credential values masked in the response body, and
-    /// credential-looking response headers are masked too. Returns `false` when gone.
+    /// Masks `secrets` in the response body and credential-looking response headers.
+    /// Returns `false` when the exchange is gone.
     pub fn finish_exchange(
         &mut self,
         id: ExchangeId,
@@ -130,9 +116,8 @@ impl Store {
         finish_exchange_row(&self.conn, id, update, secrets)
     }
 
-    /// Inserts the message and finishes its exchange in one transaction, so the log
-    /// never points at a missing message. `secrets` are redacted from both, so a
-    /// provider that echoes a key in an error body cannot leave it in the database.
+    /// One transaction, so the log never points at a missing message. `secrets` are
+    /// redacted from both, in case a provider echoes a key in an error body.
     pub fn record_generation(
         &mut self,
         chat_id: ChatId,
@@ -171,7 +156,6 @@ impl Store {
         }
     }
 
-    /// Oldest first, without their bodies.
     pub fn list_exchanges(&self, chat_id: ChatId) -> Result<Vec<ExchangeSummary>> {
         let mut statement = self.conn.prepare(
             "SELECT id, chat_id, message_id, started_at, finished_at, edited,
@@ -209,7 +193,6 @@ impl Store {
     }
 }
 
-/// Takes a `Connection` so it can run inside the caller's transaction.
 fn finish_exchange_row(
     conn: &Connection,
     id: ExchangeId,
@@ -368,8 +351,6 @@ fn redact_message(message: &NewMessage, secrets: &[String]) -> NewMessage {
     redacted
 }
 
-/// Replace each known secret in `text`. Very short values are ignored so a
-/// one-character secret cannot rewrite ordinary prose.
 fn redact_secrets(text: &str, secrets: &[String]) -> String {
     let mut redacted = text.to_string();
     for secret in secrets {
@@ -377,8 +358,7 @@ fn redact_secrets(text: &str, secrets: &[String]) -> String {
             continue;
         }
         let masked = mask_secret(secret);
-        // A secret that already has the masked shape cannot be masked any
-        // further, so replacing it with its own mask would leave it in place.
+        // An already-masked secret would be "replaced" with itself and left in place.
         let replacement = if masked == *secret {
             "…".to_string()
         } else {

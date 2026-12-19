@@ -77,8 +77,6 @@ fn provider_from(
     fields: &toml::Table,
     builtin: Option<&ProviderConfig>,
 ) -> Result<ProviderConfig, ConfigError> {
-    // A built-in already supplies its type; a new provider must name one. The
-    // system role is only meaningful for OpenAI-compatible providers.
     let (mut provider, mut type_seen) = match builtin {
         Some(builtin) => (builtin.clone(), true),
         None => (blank_provider(name), false),
@@ -114,7 +112,6 @@ fn provider_from(
             }
             "local" => provider.local = bool_field(&context, field, value)?,
             "enabled" => provider.enabled = bool_field(&context, field, value)?,
-            // A typo such as `defualt_model` should be an error, not silently ignored.
             other => return Err(unknown_field(&context, other)),
         }
     }
@@ -146,9 +143,8 @@ fn finish_provider(
                 .to_string(),
         });
     }
-    // Every `ProviderConfig` carries a role because the struct is uniform, but
-    // only OpenAI-compatible providers read it. Setting it on another type is a
-    // mistake; leaving it at the built-in `system` value is not.
+    // Only OpenAI-compatible providers read `system_role`, so setting it on another type
+    // is a mistake.
     if document_system_role && provider.provider_type != ProviderType::OpenAi {
         return Err(ConfigError::InvalidField {
             context: format!("provider `{name}`"),
@@ -165,8 +161,7 @@ fn finish_provider(
     Ok(())
 }
 
-/// Compares the exact host: a prefix check would match lookalike hosts such as
-/// `api.openai.com.example`, which speak a different API.
+/// Exact host match: a prefix would also match lookalikes like `api.openai.com.example`.
 fn is_openai_cloud(base_url: &str) -> bool {
     match Url::parse(base_url) {
         Ok(url) => url
@@ -177,8 +172,7 @@ fn is_openai_cloud(base_url: &str) -> bool {
     }
 }
 
-/// Keys belong in `api_key`; a credential embedded in the URL would be sent to
-/// every proxy that logs it, so it is rejected rather than silently accepted.
+/// A credential in the URL would reach every proxy that logs it; keys go in `api_key`.
 fn valid_base_url(base_url: &str) -> bool {
     match Url::parse(base_url) {
         Ok(url) => {
@@ -234,8 +228,7 @@ fn settings_with(defaults: &Settings, table: &toml::Table) -> Result<Settings, C
         });
     }
 
-    // A changed `prompts_dir` moves the default prompt file with it, unless the
-    // user named a file explicitly.
+    // The default prompt file moves with `prompts_dir` unless the user named one.
     settings.prompts_dir = prompts_dir;
     settings.default_prompt_file =
         default_prompt_file.unwrap_or_else(|| settings.prompts_dir.join("default.md"));
@@ -339,7 +332,6 @@ fn merge_params(
         .ok_or_else(|| invalid(context, field, "must be a table"))?;
     for (name, item) in table {
         let json = toml_to_json(item).ok_or_else(|| ConfigError::InvalidField {
-            // Name the offending value so a user can find it in the file.
             context: format!("{context}, field `{field}.{name}`"),
             problem: "must be a string, number, boolean, array or table".to_string(),
         })?;
@@ -366,7 +358,6 @@ fn merge_headers(
     Ok(())
 }
 
-/// TOML dates have no JSON form, so they fail.
 fn toml_to_json(value: &toml::Value) -> Option<Value> {
     match value {
         toml::Value::String(text) => Some(Value::String(text.clone())),
