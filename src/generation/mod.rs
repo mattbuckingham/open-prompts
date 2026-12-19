@@ -1,5 +1,4 @@
-//! Per-chat streaming tasks and their registry.
-//! Tasks report results as events; never touches SQLite, the UI loop persists.
+//! Per-chat streaming tasks and their registry; never touches SQLite.
 
 use std::collections::HashMap;
 
@@ -20,7 +19,7 @@ use crate::wire::WireRequest;
 pub struct Generation {
     pub chat_id: ChatId,
     pub exchange_id: ExchangeId,
-    /// Stops the task; Esc calls it.
+    /// Esc calls it.
     pub cancel: CancellationToken,
     pub text: String,
     pub thinking: String,
@@ -101,8 +100,8 @@ impl Generations {
         self.by_chat.remove(&chat_id)
     }
 
-    /// Removal happens before the write, so a storage error cannot leave the chat
-    /// marked as streaming. The caller reports the returned error.
+    /// Removes the entry before writing, so a storage error can't leave the chat marked
+    /// as streaming.
     pub fn finish(
         &mut self,
         store: &mut Store,
@@ -136,7 +135,7 @@ impl Generations {
 pub struct GenerationTask {
     pub client: reqwest::Client,
     pub wire: WireRequest,
-    /// The body with attachment placeholders expanded.
+    /// Attachment placeholders expanded.
     pub body: String,
     pub accumulator: Accumulator,
     pub chat_id: ChatId,
@@ -150,8 +149,7 @@ pub struct AlreadyStreaming {
     pub chat_id: ChatId,
 }
 
-/// Reports deltas and the final outcome through `task.events`; the caller applies
-/// them to the registry and persists the outcome.
+/// Reports deltas and the outcome through `task.events`; the caller persists them.
 pub fn start(task: GenerationTask, generations: &mut Generations) -> Result<(), AlreadyStreaming> {
     let chat_id = task.chat_id;
     let exchange_id = task.exchange_id;
@@ -192,7 +190,7 @@ fn spawn(task: GenerationTask, cancel: CancellationToken) -> JoinHandle<()> {
     })
 }
 
-/// Called after removing the live entry; both rows are written in one transaction.
+/// Both rows are written in one transaction.
 fn persist_finished(
     store: &mut Store,
     chat: &Chat,

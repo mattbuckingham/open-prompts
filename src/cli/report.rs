@@ -168,7 +168,7 @@ fn provider_api_label(provider_type: ProviderType) -> &'static str {
     }
 }
 
-/// A readable status that never contains the key itself.
+/// Never contains the key.
 pub(super) fn provider_status_text(
     provider: &ProviderConfig,
     env: &dyn Fn(&str) -> Option<String>,
@@ -204,7 +204,6 @@ fn missing_key_status(provider: &ProviderConfig) -> String {
     }
 }
 
-/// List chats, pinned first.
 pub async fn chats(paths: &Paths, query: Option<&str>) -> anyhow::Result<()> {
     let database = database_path(paths);
     let query = query.map(str::to_string);
@@ -259,7 +258,7 @@ fn export_chat(database: &Path, id: ChatId, json: bool) -> anyhow::Result<String
     Ok(text)
 }
 
-/// Write an export, naming the destination when it fails.
+/// Names the destination when it fails.
 fn write_file(path: &Path, text: &str) -> anyhow::Result<()> {
     std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
 }
@@ -362,11 +361,8 @@ fn exchange_list(store: &Store, chat_id: Option<ChatId>) -> anyhow::Result<Strin
     Ok(out)
 }
 
-/// The process's UTC offset, read while `main` is still single-threaded.
-///
-/// `time` cannot read the system timezone safely once another thread may change
-/// the environment, and the CLI runs on a multi-thread runtime. So `main` calls
-/// [`capture_local_offset`] before building the runtime.
+/// Read while `main` is still single-threaded: `time` can't read the system timezone
+/// safely once another thread may change the environment.
 static LOCAL_OFFSET: OnceLock<Option<UtcOffset>> = OnceLock::new();
 
 /// Must run before any runtime thread starts.
@@ -374,7 +370,7 @@ pub fn capture_local_offset() {
     LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().ok());
 }
 
-/// The captured offset, or UTC when the system timezone is unreadable.
+/// UTC when the system timezone is unreadable.
 fn local_offset() -> UtcOffset {
     match LOCAL_OFFSET.get_or_init(|| UtcOffset::current_local_offset().ok()) {
         Some(offset) => *offset,
@@ -382,7 +378,7 @@ fn local_offset() -> UtcOffset {
     }
 }
 
-/// A stored unix-millisecond time at `offset`, `YYYY-MM-DD HH:MM:SS`.
+/// `YYYY-MM-DD HH:MM:SS`.
 fn format_time(millis: i64, offset: UtcOffset) -> String {
     let Ok(utc) = OffsetDateTime::from_unix_timestamp(millis.div_euclid(1_000)) else {
         return format!("{millis} ms");
@@ -399,12 +395,12 @@ fn format_time(millis: i64, offset: UtcOffset) -> String {
     )
 }
 
-/// A stored unix-millisecond time in the local timezone, `YYYY-MM-DD HH:MM:SS`.
+/// `YYYY-MM-DD HH:MM:SS` in the local timezone.
 fn local_time(millis: i64) -> String {
     format_time(millis, local_offset())
 }
 
-/// A reply's message ID, or `—` before the reply exists.
+/// `—` before the reply exists.
 fn message_name(message_id: Option<MessageId>) -> String {
     match message_id {
         Some(id) => id.to_string(),
@@ -412,7 +408,7 @@ fn message_name(message_id: Option<MessageId>) -> String {
     }
 }
 
-/// The finish time, or `—` while the exchange is still running.
+/// `—` while the exchange is still running.
 fn finished_name(finished_at: Option<i64>) -> String {
     match finished_at {
         Some(millis) => local_time(millis),
@@ -420,7 +416,7 @@ fn finished_name(finished_at: Option<i64>) -> String {
     }
 }
 
-/// The stored outcome, or `running` while the exchange has not finished.
+/// `running` while the exchange has not finished.
 fn outcome_name(outcome: Option<Outcome>) -> &'static str {
     match outcome {
         Some(outcome) => outcome.as_str(),
@@ -435,7 +431,7 @@ fn status_name(status: Option<u16>) -> String {
     }
 }
 
-/// Pretty-print a stored request, falling back to the raw text if it is invalid.
+/// Falls back to the raw text when it isn't valid JSON.
 fn pretty_json(text: &str) -> String {
     match serde_json::from_str::<Value>(text) {
         Ok(value) => serde_json::to_string_pretty(&value).unwrap_or_else(|_| text.to_string()),

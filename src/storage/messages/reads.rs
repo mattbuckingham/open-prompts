@@ -9,8 +9,7 @@ use super::{Message, MessageAttachment, MessageId, MessageStatus, Role};
 use crate::storage::{ChatId, Result, Store};
 
 impl Store {
-    /// A corrupt stored enum or JSON value returns an error rather than being
-    /// skipped, so the caller does not silently lose a message.
+    /// A corrupt stored value is an error, not skipped, so no message is silently lost.
     pub fn message(&self, id: MessageId) -> Result<Option<Message>> {
         let raw = self
             .conn
@@ -40,8 +39,7 @@ impl Store {
             None => Ok(None),
         }
     }
-    /// In position order. A corrupt stored enum or JSON value returns an error rather
-    /// than being skipped, so the caller does not silently lose a message.
+    /// In position order. A corrupt stored value is an error, not skipped.
     pub fn messages(&self, chat_id: ChatId) -> Result<Vec<Message>> {
         let mut statement = self.conn.prepare(
             "SELECT m.id, m.chat_id, m.position, m.role, m.content, m.provider,

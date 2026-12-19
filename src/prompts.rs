@@ -21,15 +21,9 @@ pub struct PromptFileInfo {
 #[derive(Debug, Error)]
 pub enum PromptError {
     #[error("chat id {chat_id} cannot be used in a prompt file name")]
-    InvalidChatId {
-        /// The rejected ID.
-        chat_id: i64,
-    },
+    InvalidChatId { chat_id: i64 },
     #[error("prompt file `{}` is missing", path.display())]
-    Missing {
-        /// The file that no longer exists.
-        path: PathBuf,
-    },
+    Missing { path: PathBuf },
     #[error("cannot read prompt file `{}`: {source}", path.display())]
     Read {
         path: PathBuf,
@@ -37,10 +31,7 @@ pub enum PromptError {
         source: io::Error,
     },
     #[error("prompt file `{}` is not valid UTF-8", path.display())]
-    NotUtf8 {
-        /// The rejected file.
-        path: PathBuf,
-    },
+    NotUtf8 { path: PathBuf },
     #[error("cannot create the prompts directory `{}`: {source}", path.display())]
     CreateDir {
         path: PathBuf,
@@ -58,14 +49,12 @@ pub enum PromptError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedPrompt {
     pub path: PathBuf,
-    /// Whether this call created the file (false when it already existed).
+    /// False when the file already existed.
     pub created: bool,
 }
 
-/// Creates `<prompts_dir>/<chat_id>-<slug>.md` as a copy of `default_file`, or
-/// blank when that file is missing. Never overwrites an existing chat file, so
-/// the user's edits are safe (F4.4); an invalid chat ID touches nothing. The
-/// result's `created` flag says whether this call actually created the file.
+/// Creates `<prompts_dir>/<chat_id>-<slug>.md` from `default_file`, or blank when that
+/// is missing. Never overwrites an existing chat file, so the user's edits are safe (F4.4).
 pub fn create_for_chat(
     prompts_dir: &Path,
     default_file: &Path,
@@ -88,8 +77,7 @@ pub fn create_for_chat(
         .open(&path)
     {
         Ok(file) => file,
-        // The chat file already exists. Do not read the default or touch the
-        // file; the caller can point the chat at it as it stands.
+        // Already there: leave it as it stands.
         Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
             return Ok(CreatedPrompt {
                 path,
@@ -113,8 +101,7 @@ pub fn create_for_chat(
     };
     if let Err(source) = file.write_all(&contents).and_then(|()| file.sync_all()) {
         drop(file);
-        // `create_new` proved the file did not exist, so this removes only our
-        // own partial write and never a user's prompt.
+        // `create_new` proved the file was new, so this only removes our own partial write.
         let _ = fs::remove_file(&path);
         return Err(PromptError::Write {
             path: path.to_path_buf(),
@@ -161,9 +148,8 @@ pub fn is_blank(contents: &str) -> bool {
     contents.trim().is_empty()
 }
 
-/// Only ASCII letters and digits survive, lowercased and joined by single hyphens;
-/// anything else (including another script) is a separator, and an all-punctuation
-/// title falls back to `chat`.
+/// ASCII letters and digits, lowercased and joined by single hyphens; an
+/// all-punctuation title becomes `chat`.
 fn slug(title: &str) -> String {
     let mut slug = String::new();
     let mut separator = false;

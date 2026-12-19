@@ -21,7 +21,7 @@ pub struct UserDraft {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftImage {
-    /// Lowercase hex SHA-256 of the stored bytes.
+    /// Lowercase hex.
     pub sha256: String,
     pub mime: String,
 }
@@ -29,21 +29,11 @@ pub struct DraftImage {
 #[derive(Debug, Error)]
 pub enum SendBlocked {
     #[error("provider `{provider}` is not configured")]
-    UnknownProvider {
-        /// The name the chat asked for.
-        provider: String,
-    },
+    UnknownProvider { provider: String },
     #[error("system prompt file {} cannot be read: {reason}", path.display())]
-    PromptFile {
-        /// The file the chat points at.
-        path: PathBuf,
-        reason: String,
-    },
+    PromptFile { path: PathBuf, reason: String },
     #[error("chat params may not set `{key}`; the app owns that field")]
-    ReservedKey {
-        /// The reserved key the chat tried to set.
-        key: String,
-    },
+    ReservedKey { key: String },
     #[error(transparent)]
     Storage(#[from] StorageError),
 }
@@ -60,8 +50,8 @@ pub fn assemble_request(
     assemble_request_from_messages(config, chat, &messages, draft)
 }
 
-/// `assemble_request` reads the store and calls this; the TUI uses it to validate a
-/// rewind before deleting anything, passing the history the send will leave behind.
+/// Lets the TUI validate a rewind before deleting anything, with the history the
+/// send will leave.
 pub(crate) fn assemble_request_from_messages(
     config: &Config,
     chat: &Chat,
@@ -83,7 +73,7 @@ pub(crate) fn assemble_request_from_messages(
         turns.push(draft_turn(draft));
     }
 
-    // Check before building so a param cannot silently replace model, history or streaming.
+    // So a param can't silently replace the model, history or streaming.
     for key in adapter.reserved_body_keys() {
         if chat.params.contains_key(*key) {
             return Err(SendBlocked::ReservedKey {
@@ -128,7 +118,7 @@ fn read_system_prompt(chat: &Chat) -> Result<Option<String>, SendBlocked> {
     }
 }
 
-/// Every message in order, skipping error replies.
+/// Skips error replies.
 fn turns_for(chat: &Chat, messages: &[Message]) -> Vec<Turn> {
     let mut turns = Vec::with_capacity(messages.len());
     for message in messages {

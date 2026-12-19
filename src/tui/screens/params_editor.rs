@@ -1,6 +1,5 @@
 //! JSON editor for a chat's provider-native params and extra headers.
-//! Owns text only; saving returns validated data to the app, which writes the
-//! store. Must not read SQLite, perform HTTP or render anything else.
+//! Owns text only; the app writes the validated result to the store.
 
 use std::collections::BTreeMap;
 
@@ -21,7 +20,6 @@ use super::super::theme::{self, Theme};
 use super::textarea_click::textarea_cell;
 use super::{WHEEL_LINES, keys_hint, wrapped_text};
 
-/// The keys the params editor handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
     ("type", "edit JSON"),
     ("Ctrl+S", "save"),
@@ -33,10 +31,10 @@ use super::text_input::centred_popup;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ParamsEdits {
-    /// Provider-native body fields, stored verbatim.
+    /// Stored verbatim.
     pub(crate) params: Map<String, Value>,
     pub(crate) headers: BTreeMap<String, String>,
-    /// The chat's preview override; `None` uses the global setting.
+    /// `None` uses the global setting.
     pub(crate) preview_before_send: Option<bool>,
 }
 
@@ -49,7 +47,7 @@ pub(crate) enum ParamsEvent {
 pub(crate) struct ParamsEditor {
     textarea: TextArea<'static>,
     provider: String,
-    /// Body keys the provider adapter owns and the chat may not set.
+    /// Owned by the adapter; the chat may not set them.
     reserved: &'static [&'static str],
     preview_before_send: Option<bool>,
     global_preview: bool,
@@ -80,8 +78,7 @@ impl ParamsEditor {
         }
     }
 
-    /// Ctrl+S validates first; invalid JSON leaves the editor open with the
-    /// reason on its hint line, so nothing is lost.
+    /// Invalid JSON leaves the editor open with the reason on its hint line.
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Option<ParamsEvent> {
         match key.code {
             KeyCode::Esc => Some(ParamsEvent::Cancel),
@@ -101,7 +98,6 @@ impl ParamsEditor {
         }
     }
 
-    /// Scroll the document with the wheel and place the cursor on a click.
     /// A click outside the pop-up changes nothing.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) {
         let popup = centred_popup(area, 110, area.height);
@@ -187,7 +183,7 @@ impl ParamsEditor {
         }
     }
 
-    /// Cycle the chat's preview override: global, always, never.
+    /// Global, always, never.
     fn cycle_preview(&mut self) {
         self.preview_before_send = match self.preview_before_send {
             None => Some(true),
@@ -231,8 +227,8 @@ impl ParamsEditor {
 
 type ParsedDocument = (Map<String, Value>, BTreeMap<String, String>);
 
-/// The document is `{"params": {...}, "headers": {...}}`; both sections are
-/// optional. Any other top-level key is an error, never silently dropped.
+/// `{"params": {...}, "headers": {...}}`, both optional. Any other top-level key is an
+/// error rather than silently dropped.
 fn parse(text: &str, reserved: &[&str]) -> Result<ParsedDocument, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|error| format!("Invalid JSON: {error}"))?;
@@ -269,8 +265,7 @@ fn parse(text: &str, reserved: &[&str]) -> Result<ParsedDocument, String> {
     Ok((params, headers))
 }
 
-/// Require every header value to be a string and refuse credential-looking
-/// names, which belong in the provider config.
+/// Credential-looking names are refused: they belong in the provider config.
 fn parse_headers(headers: Map<String, Value>) -> Result<BTreeMap<String, String>, String> {
     let mut parsed = BTreeMap::new();
     for (name, value) in headers {

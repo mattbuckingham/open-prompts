@@ -1,4 +1,4 @@
-//! Scenarios for flows that work today, so later fixes cannot break them.
+//! Scenarios for flows that work today, so later fixes can't break them.
 
 use crate::config::ProviderType;
 use crate::storage::MessageStatus;

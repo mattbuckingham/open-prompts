@@ -23,21 +23,19 @@ use super::{WHEEL_ROWS, wrapped_keys_hint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PickerPurpose {
-    /// Create a new chat with this target.
     NewChat,
-    /// Change the open chat's target, keeping its history.
+    /// Keeps the open chat's history.
     ChangeTarget,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PickerEvent {
-    /// Esc: change nothing.
+    /// Esc.
     Cancel,
     /// A validated `provider:model`.
     Target(String),
 }
 
-/// The keys the model picker handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
     ("type", "filter"),
     ("Backspace", "delete"),
@@ -53,19 +51,19 @@ pub(crate) struct ModelPicker {
     entries: Vec<String>,
     query: String,
     selected: usize,
-    /// The first entry row shown; the wheel moves it without the highlight.
+    /// The wheel moves it without the highlight.
     scroll: Cell<usize>,
-    /// How many entry rows fit, reported by the latest draw.
+    /// Reported by the latest draw.
     visible_rows: Cell<usize>,
     error: Option<String>,
     fetch_errors: Vec<String>,
-    /// The entry rows as the last draw placed them, for clicks.
+    /// As the last draw placed them, for clicks.
     entries_area: Cell<Rect>,
     entries_offset: Cell<usize>,
 }
 
 impl ModelPicker {
-    /// Start with the recent targets, then the config suggestions without repeats.
+    /// Recent targets first, then config suggestions without repeats.
     pub(crate) fn new(
         purpose: PickerPurpose,
         configured: BTreeSet<String>,
@@ -102,10 +100,7 @@ impl ModelPicker {
         self.purpose
     }
 
-    /// Merge one provider's live list in after the suggestions.
-    ///
-    /// Duplicates keep their first position, so the config order wins
-    /// (PRODUCT_SPEC F5.1).
+    /// Duplicates keep their first position, so the config order wins (F5.1).
     pub(crate) fn add_live(&mut self, provider: &str, models: Vec<String>) {
         for model in models {
             let target = format!("{provider}:{model}");
@@ -115,7 +110,6 @@ impl ModelPicker {
         }
     }
 
-    /// Show a provider's list failure without failing the picker.
     pub(crate) fn add_fetch_error(&mut self, provider: &str, message: &str) {
         self.fetch_errors.push(format!("{provider}: {message}"));
     }
@@ -166,9 +160,8 @@ impl ModelPicker {
         }
     }
 
-    /// The wheel scrolls the rows without moving the highlight; a click selects
-    /// the entry under the pointer and a click on that same entry chooses it, as
-    /// Enter does. A left click outside the pop-up cancels, as Esc does.
+    /// The wheel scrolls without moving the highlight; a click selects and a second click
+    /// chooses. A click outside cancels.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Option<PickerEvent> {
         let popup = centred_popup(area, 80, 20);
         let point = Position::new(mouse.column, mouse.row);
@@ -261,10 +254,9 @@ impl ModelPicker {
         self.visible().len() + usize::from(self.has_recent_heading())
     }
 
-    /// Enter takes the highlighted match, so a filter that names a target
-    /// prefix (`anthropic:claude-son`) still picks the full ID under it. The
-    /// typed text is used only when nothing matches: a value with a colon must
-    /// then name a configured provider (F5.2).
+    /// Enter takes the highlighted match, so a prefix (`anthropic:claude-son`) picks the
+    /// full ID. Typed text is used only when nothing matches, and must name a configured
+    /// provider (F5.2).
     fn resolve(&mut self) -> Option<PickerEvent> {
         let visible = self.visible();
         if let Some(entry) = visible.get(self.selected) {
@@ -285,7 +277,7 @@ impl ModelPicker {
         }
     }
 
-    /// Validate a typed target without checking that the model exists.
+    /// Doesn't check that the model exists.
     fn check_target(&self, text: &str) -> Result<String, String> {
         let target = Target::parse(text).map_err(|error| error.to_string())?;
         if !self.configured.contains(&target.provider) {

@@ -12,8 +12,8 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     if app.focus() != Focus::Prompt {
         return;
     }
-    // Redraw the box's own block over its border so the focused border and
-    // title take the accent colour without touching the text inside.
+    // Redraw the block so the focused border takes the accent colour without touching
+    // the text.
     let block = app
         .prompt()
         .block()

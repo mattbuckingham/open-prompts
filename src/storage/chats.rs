@@ -17,11 +17,10 @@ pub struct NewChat {
     pub provider: String,
     pub model: String,
     pub prompt_path: Option<PathBuf>,
-    /// Provider-native body fields copied into new requests.
     pub params: Map<String, Value>,
     /// Extra headers sent with every request; credentials belong in the provider config.
     pub headers: BTreeMap<String, String>,
-    /// A chat-level override for the global preview setting.
+    /// Overrides the global preview setting.
     pub preview_before_send: Option<bool>,
     pub pinned: bool,
 }
@@ -51,7 +50,7 @@ pub struct Chat {
     pub params: Map<String, Value>,
     /// Extra headers sent with every request; credentials belong in the provider config.
     pub headers: BTreeMap<String, String>,
-    /// A chat-level override for the global preview setting.
+    /// Overrides the global preview setting.
     pub preview_before_send: Option<bool>,
     pub pinned: bool,
     /// Unix milliseconds.
@@ -125,7 +124,7 @@ impl Store {
         Ok(targets)
     }
 
-    /// Marks the chat updated; returns `false` when it is gone.
+    /// Returns `false` when the chat is gone.
     pub fn rename_chat(&mut self, id: ChatId, title: &str) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE chats SET title = ?2, updated_at = ?3 WHERE id = ?1",
@@ -134,7 +133,7 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Marks the chat updated; returns `false` when it is gone.
+    /// Returns `false` when the chat is gone.
     pub fn set_chat_pinned(&mut self, id: ChatId, pinned: bool) -> Result<bool> {
         let changed = self.conn.execute(
             "UPDATE chats SET pinned = ?2, updated_at = ?3 WHERE id = ?1",
@@ -191,8 +190,8 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Shares the original prompt file and attachment files; the exchange log is not
-    /// copied. Reads and writes in one transaction; `None` when the original is gone.
+    /// Shares the original's prompt file and attachment files; the exchange log is not
+    /// copied. `None` when the original is gone.
     pub fn duplicate_chat(&mut self, id: ChatId, copy_history: bool) -> Result<Option<ChatId>> {
         let tx = self.conn.transaction()?;
         let Some(original) = load_chat(&tx, id)? else {
@@ -352,7 +351,6 @@ impl RawChat {
     }
 }
 
-/// Escape the `LIKE` wildcards so a search treats them as literal text.
 fn escape_like(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
@@ -364,7 +362,7 @@ fn escape_like(value: &str) -> String {
     escaped
 }
 
-/// Store a path in a text column, refusing paths SQLite cannot round-trip.
+/// Refuses paths SQLite can't round-trip.
 fn path_to_string(path: &Path) -> Result<String> {
     match path.to_str() {
         Some(text) => Ok(text.to_string()),
@@ -734,7 +732,7 @@ mod tests {
         assert_eq!(escaped.len(), 1);
         assert_eq!(escaped[0].id, backslash);
 
-        // SQLite's LIKE only folds ASCII case; the doc comment records this.
+        // SQLite's LIKE only folds ASCII case.
         assert!(store.search_chats("café")?.is_empty());
         let exact = store.search_chats("CAFÉ")?;
         assert_eq!(exact.len(), 1);

@@ -1,6 +1,5 @@
 //! The conversation pane: the open chat's stored messages and streaming reply.
-//! Content is Markdown unless raw view is on; error replies are always shown
-//! as the provider sent them.
+//! Error replies are always shown as the provider sent them.
 
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
@@ -24,7 +23,6 @@ use super::super::theme::Theme;
 use super::selection;
 use super::{focus_block, format_cost, format_tokens};
 
-/// Every display line, with the metadata clicks and copy selection need.
 struct BuiltConversation {
     lines: Vec<Line<'static>>,
     spans: Vec<MessageSpan>,
@@ -68,7 +66,7 @@ impl BuiltConversation {
     }
 }
 
-/// Draw the conversation, scrolled to `App::scroll_back` lines from the end.
+/// Scrolled to `App::scroll_back` lines from the end.
 pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let block = Block::bordered().title(" Conversation ");
     let block = if app.focus() == Focus::Conversation {
@@ -129,8 +127,8 @@ pub(crate) fn draw(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(paragraph.scroll((offset, 0)), area);
 }
 
-/// The cell under `point` in the conversation layout after the click's own
-/// state changes, such as selecting the message and adding its marker.
+/// Uses the layout after the click's own state changes, such as selecting the message
+/// and adding its marker.
 pub(crate) fn cell_at(app: &App, inner: Rect, point: Position) -> Option<LineColumn> {
     let conversation = app.conversation()?;
     if !inner.contains(point) {
@@ -151,7 +149,7 @@ pub(crate) fn cell_at(app: &App, inner: Rect, point: Position) -> Option<LineCol
     Some(LineColumn { line, column })
 }
 
-/// The text of the current drag selection at `width` (the inner width).
+/// `width` is the inner width.
 pub(crate) fn selected_text(app: &App, width: u16) -> Option<String> {
     let selection: TextSelection = app.text_selection()?;
     let conversation = app.conversation()?;
@@ -164,7 +162,6 @@ pub(crate) fn selected_text(app: &App, width: u16) -> Option<String> {
     ))
 }
 
-/// The empty conversation pane, naming the key that starts a chat.
 fn draw_empty(frame: &mut Frame, inner: Rect, app: &App) {
     let theme = app.theme();
     let new = keymap::first_label(Action::NewChat);
@@ -201,8 +198,8 @@ fn draw_empty(frame: &mut Frame, inner: Rect, app: &App) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// Build every display line for the conversation, with each message's span and
-/// each thinking summary's line so a click can land on them.
+/// Records each message's span and each thinking summary's line so clicks can land on
+/// them.
 fn conversation_lines(app: &App, conversation: &Conversation, width: u16) -> BuiltConversation {
     let mut built = BuiltConversation::new();
     for message in &conversation.messages {

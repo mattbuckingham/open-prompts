@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The terminal is restored before the editor starts and re-entered afterwards,
-/// even when the editor fails. A non-zero editor exit is returned as an error.
+/// The terminal is restored even when the editor fails; a non-zero exit is an error.
 pub(crate) fn edit(initial: &str) -> io::Result<String> {
     let path = temp_path()?;
     write_private(&path, initial)?;
@@ -20,8 +19,7 @@ pub(crate) fn edit(initial: &str) -> io::Result<String> {
     contents
 }
 
-/// The editor opens the real path, so a save is the file itself; nothing is
-/// copied to a temporary file.
+/// The editor opens the real path, not a temporary copy.
 pub(crate) fn edit_file(path: &Path) -> io::Result<()> {
     with_terminal_restored(|| run_editor(path))
 }
@@ -35,9 +33,8 @@ fn with_terminal_restored<T>(action: impl FnOnce() -> io::Result<T>) -> io::Resu
     result
 }
 
-/// The prompt may contain private text or pasted secrets, so the file is never
-/// group- or world-readable on Unix. `create_new` also refuses to follow a
-/// symlink another user may have planted at the path.
+/// The prompt may hold pasted secrets, so the file is private on Unix. `create_new`
+/// also refuses a symlink planted at the path.
 fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
@@ -60,8 +57,7 @@ fn run_editor(path: &Path) -> io::Result<()> {
     run_editor_with(&editor_command(), path)
 }
 
-/// `editor` is split on whitespace so `EDITOR="code --wait"` works without a
-/// shell. An empty value is an error.
+/// Split on whitespace so `EDITOR="code --wait"` works without a shell.
 fn run_editor_with(editor: &str, path: &Path) -> io::Result<()> {
     let mut parts = editor.split_whitespace();
     let Some(program) = parts.next() else {

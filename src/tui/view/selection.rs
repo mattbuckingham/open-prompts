@@ -6,7 +6,7 @@ use ratatui::text::{Line, Span};
 use super::super::app::{CodeLabelLine, LineColumn, TextSelection};
 use super::super::markdown::Continuation;
 
-/// The selection's start and end in reading order, both inclusive.
+/// Reading order, both ends inclusive.
 fn ordered(selection: TextSelection) -> (LineColumn, LineColumn) {
     if (selection.anchor.line, selection.anchor.column)
         <= (selection.head.line, selection.head.column)
@@ -17,7 +17,7 @@ fn ordered(selection: TextSelection) -> (LineColumn, LineColumn) {
     }
 }
 
-/// Reverse the selected cells on the visible lines without touching the layout.
+/// Doesn't touch the layout.
 pub(crate) fn apply_highlight(
     lines: &mut [Line<'static>],
     selection: TextSelection,
@@ -79,8 +79,8 @@ fn push_styled(spans: &mut Vec<Span<'static>>, character: char, style: Style) {
     }
 }
 
-/// The text of the selected rendered cells, with selection marks and code
-/// label lines dropped, wrapped lines joined back and trailing spaces trimmed.
+/// Drops selection marks and code label lines, joins wrapped lines and trims trailing
+/// spaces.
 pub(crate) fn extract_selection(
     lines: &[Line<'static>],
     continuations: &[Continuation],

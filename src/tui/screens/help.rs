@@ -61,7 +61,7 @@ pub(crate) struct HelpLayout {
     pub(crate) page_rows: u16,
 }
 
-/// Draw the help screen over `area` and report its scroll limits.
+/// Reports the scroll limits.
 pub(crate) fn draw(
     frame: &mut Frame,
     area: Rect,
@@ -166,7 +166,7 @@ fn intro_text() -> String {
     )
 }
 
-/// Build the two columns, adding each section to the shorter side.
+/// Adds each section to the shorter column.
 fn split_sections(theme: Theme, width: u16, clipboard: &str) -> [Vec<Line<'static>>; 2] {
     let mut columns: [Vec<Line<'static>>; 2] = [Vec::new(), Vec::new()];
     for section in SECTIONS {

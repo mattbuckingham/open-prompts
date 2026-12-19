@@ -23,7 +23,7 @@ pub enum Role {
 pub enum Part {
     Text(String),
     Image {
-        /// Lowercase hex SHA-256 of the stored bytes.
+        /// Lowercase hex.
         sha256: String,
         /// Media type of stored bytes; the importer only stores types providers accept.
         mime: String,
@@ -34,9 +34,8 @@ pub enum Part {
 pub struct Turn {
     pub role: Role,
     pub parts: Vec<Part>,
-    /// Provider-native content to replay verbatim. The engine sets this only for an
-    /// assistant turn from the same provider and model that the user has not edited;
-    /// adapters ignore it on a user turn.
+    /// Replayed verbatim. The engine sets it only for an unedited assistant turn from the
+    /// same provider and model; adapters ignore it on user turns.
     pub native: Option<Value>,
 }
 
@@ -52,10 +51,9 @@ pub struct BuildInput {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuiltRequest {
     pub url: String,
-    /// Headers this adapter adds; the engine wraps them with the common, provider,
-    /// chat and auth headers in the order the preview shows.
+    /// The engine wraps these with the common, provider, chat and auth headers.
     pub headers: Vec<(String, String)>,
-    /// JSON body with attachment placeholders still in place.
+    /// Attachment placeholders still in place.
     pub body: Value,
 }
 
@@ -89,7 +87,7 @@ pub enum StreamEvent {
         /// Extra stop information, such as Anthropic's `stop_details`.
         details: Option<Value>,
     },
-    /// An error the provider sent inside the stream, verbatim.
+    /// Sent inside the stream; verbatim.
     ProviderError(Value),
 }
 
@@ -108,10 +106,10 @@ pub trait Adapter: Sync {
     /// a chat param may not override them.
     fn reserved_body_keys(&self) -> &'static [&'static str];
 
-    /// Builds URL, adapter headers and body; auth headers are separate.
+    /// Auth headers are separate.
     fn build(&self, provider: &ProviderConfig, input: &BuildInput) -> BuiltRequest;
 
-    /// The auth header or headers carrying `api_key`, sent last.
+    /// Sent last.
     fn auth_headers(&self, api_key: &str) -> Vec<(String, String)>;
 
     fn new_accumulator(&self) -> Accumulator;
@@ -121,7 +119,6 @@ pub trait Adapter: Sync {
     fn parse_models(&self, json: &Value) -> Vec<String>;
 }
 
-/// One variant per provider type and [`adapter_for`] returns the matching adapter.
 #[derive(Debug)]
 pub enum Accumulator {
     Anthropic(anthropic::AnthropicAccumulator),
@@ -157,8 +154,7 @@ pub fn adapter_for(provider_type: ProviderType) -> &'static dyn Adapter {
     }
 }
 
-/// Joins with one slash; `base_url` has no query string, since joining one would
-/// need a URL-aware join rather than string trimming.
+/// `base_url` must have no query string; this is a string join, not a URL join.
 pub(crate) fn join_url(base_url: &str, path: &str) -> String {
     format!(
         "{}/{}",
@@ -276,8 +272,6 @@ mod tests {
 
     #[test]
     fn adapter_for_returns_the_matching_adapter_for_every_provider_type() {
-        // Each adapter has its own reserved keys, so the distinct sets prove
-        // the mapping without needing to compare trait objects.
         assert_eq!(
             adapter_for(ProviderType::Anthropic).reserved_body_keys(),
             &["model", "messages", "system", "stream"]

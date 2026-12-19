@@ -1,6 +1,4 @@
 //! Chat-list state changes: loading, searching, opening and the list commands.
-//!
-//! Runs on the UI loop with the app's one `Store`; must not render or perform HTTP.
 
 use crate::storage::ChatId;
 
@@ -10,17 +8,14 @@ use super::super::screens::text_input::{TextInput, TextPurpose};
 use super::prompt_file::prompt_state;
 use super::{App, Conversation, Focus, Screen, non_conversation_rows};
 
-/// Two rows per chat: title and model.
 pub(super) const CHAT_ROW_LINES: u16 = 2;
 
-/// Rows the sidebar spends on the search line. The block borders are already
-/// counted in `non_conversation_rows`.
+/// The search line; the block borders are counted in `non_conversation_rows`.
 const SIDEBAR_CHROME_ROWS: u16 = 1;
 
-/// The context panel is three lines tall (Context, tokens, spent).
+/// Context, tokens, spent.
 pub(super) const CONTEXT_PANEL_LINES: u16 = 3;
 
-/// The chat list keeps at least five chats before the context panel is shown.
 pub(super) const MIN_PANEL_CHAT_ROWS: u16 = 5;
 
 pub(super) fn chat_list_rows_for(screen_height: u16, prompt_height: u16, panel_lines: u16) -> u16 {
@@ -29,14 +24,13 @@ pub(super) fn chat_list_rows_for(screen_height: u16, prompt_height: u16, panel_l
         .saturating_sub(panel_lines)
 }
 
-/// How many chats the sidebar can show at the current height.
 pub(crate) fn visible_chat_rows_for(screen_height: u16, prompt_height: u16) -> usize {
     let rows = chat_list_rows_for(screen_height, prompt_height, 0);
     usize::from((rows / CHAT_ROW_LINES).max(1))
 }
 
 impl App {
-    /// Reload from the store, keeping the selected chat selected.
+    /// Keeps the selected chat selected.
     pub(super) fn reload_chats(&mut self) {
         let selected_id = self.list.chats.get(self.list.selected).map(|chat| chat.id);
         let query = self.list.search.trim();
@@ -90,7 +84,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Scroll the list window without moving the selected chat.
     pub(super) fn scroll_chat_list(&mut self, delta: isize) {
         let visible = self.visible_chat_rows();
         let max_top = self.list.chats.len().saturating_sub(visible);
@@ -184,8 +177,7 @@ impl App {
         self.clear_render_cache();
         self.view.scroll_back = 0;
         self.focus = Focus::Conversation;
-        // A search still waiting for its debounce belongs to the list, not to
-        // the chat that just opened.
+        // A search waiting on its debounce belongs to the list, not the chat just opened.
         self.list.search_due = None;
         // A draft belongs to the chat that was open; never carry it across.
         self.composer.reset(true);
@@ -194,7 +186,6 @@ impl App {
         self.needs_redraw = true;
     }
 
-    /// Select `chat_id` without opening it.
     pub(super) fn select_chat_id(&mut self, chat_id: ChatId) {
         self.list.select_chat_id(chat_id);
         self.clamp_list_top();

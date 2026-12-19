@@ -12,7 +12,7 @@ use crate::config::ProviderType;
 
 use super::Scenario;
 
-/// Connections a slow stream server accepts, so one mock serves several sends.
+/// So one mock serves several sends.
 const SLOW_CONNECTIONS: usize = 4;
 const SLOW_PAUSE: Duration = Duration::from_millis(500);
 
@@ -36,16 +36,15 @@ impl Scenario {
             .await;
     }
 
-    /// wiremock sends a response body in one write, so a test cannot act while a
-    /// reply is still arriving; this server writes the fixture's second half
-    /// after a pause.
+    /// wiremock sends a body in one write, so this server writes the fixture's second half
+    /// after a pause, letting a test act during a reply.
     pub(crate) fn mock_slow_stream(&mut self, provider_type: ProviderType, fixture: &'static str) {
         let (head, tail) = split_fixture(fixture);
         let url = slow_server(head, tail);
         self.app.set_provider_base_url_for_test(provider_type, &url);
     }
 
-    /// What the mock server received, in order.
+    /// In order.
     pub(crate) async fn requests(&self) -> Vec<Request> {
         match self.server.received_requests().await {
             Some(requests) => requests,
@@ -62,8 +61,7 @@ fn request_path(provider_type: ProviderType) -> &'static str {
     }
 }
 
-/// Splits at the first event boundary after the middle, so the first reply text
-/// is in the head and a test can act while the rest is still to arrive.
+/// Splits at the first event boundary after the middle, so the first text is in the head.
 fn split_fixture(fixture: &'static str) -> (&'static str, &'static str) {
     let middle = fixture.len() / 2;
     let boundaries: Vec<usize> = fixture

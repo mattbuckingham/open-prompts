@@ -1,6 +1,5 @@
 //! Images attached to the next prompt, and the bytes a send must expand.
-//!
-//! A chip holds imported metadata until send; the message and its attachment links are written then. No HTTP.
+//! A chip holds imported metadata; the message and its links are written at send.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -15,10 +14,10 @@ use super::{App, Focus, Screen};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PendingImage {
-    /// Lowercase hex SHA-256 of the stored bytes.
+    /// Lowercase hex.
     pub(crate) sha256: String,
     pub(crate) mime: String,
-    /// Extension without the dot.
+    /// Without the dot.
     pub(crate) ext: String,
     pub(crate) filename: String,
     pub(crate) bytes: u32,
@@ -54,8 +53,7 @@ impl PendingImage {
         }
     }
 
-    /// Stored dimensions are always present because our importer records them;
-    /// `unwrap_or(0)` only covers a row written before that was true.
+    /// Our importer always records dimensions; `0` covers rows written before it did.
     pub(super) fn from_stored(attachment: &MessageAttachment) -> PendingImage {
         PendingImage {
             sha256: attachment.sha256.clone(),
@@ -101,8 +99,8 @@ impl App {
         self.add_image(&path);
     }
 
-    /// Importing copies the bytes into the store, so the original may move or
-    /// disappear afterwards (F9.3). A rejected file leaves the chips untouched.
+    /// The bytes are copied into the store, so the original may move afterwards (F9.3).
+    /// A rejected file leaves the chips untouched.
     pub(super) fn add_image(&mut self, source: &Path) {
         let directory = self.store.attachments_dir().map(Path::to_path_buf);
         let Some(directory) = directory else {
@@ -203,8 +201,8 @@ impl App {
         ))
     }
 
-    /// The wire body keeps placeholders; sending expands them from this map.
-    /// Stored history is included because every request re-sends its images.
+    /// The wire body keeps placeholders, and sending expands them from this map. Includes
+    /// stored history, since every request re-sends its images.
     pub(super) fn attachment_bytes(&self) -> Result<HashMap<String, Vec<u8>>, String> {
         let Some(directory) = self.store.attachments_dir() else {
             return Ok(HashMap::new());
@@ -271,7 +269,7 @@ impl App {
     }
 }
 
-/// A byte count in the compact form the chip row uses.
+/// Compact, for the chip row.
 pub(crate) fn format_bytes(bytes: u64) -> String {
     if bytes >= 1_000_000 {
         format!("{:.1} MB", bytes as f64 / 1_000_000.0)

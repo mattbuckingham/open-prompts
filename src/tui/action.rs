@@ -3,7 +3,7 @@
 //! Adding a variant requires adding it to [`Action::all`], so every command
 //! stays reachable.
 
-/// A user command, independent of the key or screen that produced it.
+/// Independent of the key or screen that produced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
     Quit,

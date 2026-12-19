@@ -19,7 +19,6 @@ use super::super::theme::{self, Theme};
 use super::textarea_click::textarea_cell;
 use super::{WHEEL_LINES, wrapped_keys_hint};
 
-/// The keys the request preview handles itself.
 pub(crate) const KEYS: &[(&str, &str)] = &[
     ("type", "edit body"),
     ("Ctrl+S", "send this body once"),
@@ -46,12 +45,10 @@ pub(crate) struct RequestPreview {
     provider: String,
     wire: WireRequest,
     draft: Option<UserDraft>,
-    /// The provider's key environment variable for curl output.
-    ///
-    /// `None` when the key came from the config file and no variable is named;
-    /// a runnable command cannot then avoid embedding the key.
+    /// `None` when the key came from the config file with no variable named, so a
+    /// runnable curl command would have to embed the key.
     key_env: Option<String>,
-    /// The resolved key, used only to recognise the header that carries it.
+    /// Used only to recognise the header that carries it.
     key: String,
     /// Body keys the provider adapter owns and Ctrl+K must not keep.
     reserved: &'static [&'static str],
@@ -92,9 +89,7 @@ impl RequestPreview {
                 KeyCode::Char('s' | 'S') => return self.send(),
                 KeyCode::Char('k' | 'K') => return self.keep_params(),
                 KeyCode::Char('y' | 'Y') => return self.copy_curl(),
-                // Every other chord belongs to the app or does nothing here;
-                // never let a textarea shortcut rewrite the JSON behind the
-                // user's back. Ctrl+Q quits because the app checks it first.
+                // Never let a textarea shortcut rewrite the JSON behind the user's back.
                 _ => return None,
             }
         }
@@ -106,7 +101,6 @@ impl RequestPreview {
         None
     }
 
-    /// Scroll the editable body with the wheel and place the cursor on a click.
     /// A click outside the pop-up changes nothing.
     pub(crate) fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) {
         let popup = centred_popup(area, 110, area.height);
@@ -155,8 +149,7 @@ impl RequestPreview {
         frame.render_widget(block, popup);
 
         let headers = self.header_lines();
-        // Leave the body most of the space; a long header list is clipped
-        // rather than pushing the editable body off the screen.
+        // A long header list is clipped rather than pushing the body off screen.
         let header_rows = (headers.len() as u16).min(inner.height / 3);
         let hint = wrapped_keys_hint(KEYS, inner.width);
         let hint_rows = u16::try_from(hint.lines.len()).unwrap_or(u16::MAX);
@@ -184,7 +177,6 @@ impl RequestPreview {
         frame.render_widget(Paragraph::new(hint).style(theme.muted()), feedback[1]);
     }
 
-    /// The method, URL and masked headers as the preview shows them.
     fn header_lines(&self) -> Vec<String> {
         let masked = self.wire.masked();
         let mut lines = vec![format!(" {} {}", masked.method, masked.url)];
@@ -249,8 +241,7 @@ impl RequestPreview {
         };
         let mut wire = self.wire.clone();
         wire.body = body;
-        // `to_curl` refuses an unexpanded image placeholder and any body that
-        // repeats the key, so the command can never leak or silently break.
+        // Refuses an unexpanded placeholder and a body that repeats the key.
         match wire.to_curl(&key_env, &self.key) {
             Ok(command) => Some(PreviewEvent::CopyCurl(command)),
             Err(error) => {
@@ -277,8 +268,7 @@ impl RequestPreview {
     }
 }
 
-/// Pretty-print a body, keeping its key order. `{}` is only a defensive
-/// replacement for an impossible serialization failure.
+/// Keeps key order. `{}` covers a serialization failure that can't happen.
 fn body_text(body: &Value) -> String {
     serde_json::to_string_pretty(body).unwrap_or_else(|_| "{}".to_string())
 }

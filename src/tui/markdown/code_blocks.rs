@@ -1,6 +1,4 @@
-//! Extracts code blocks from stored Markdown for copying.
-//! Finds both fenced and indented blocks; the body is the raw text without
-//! fences.
+//! Extracts fenced and indented code blocks from stored Markdown for copying.
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
@@ -11,7 +9,7 @@ pub(crate) struct CodeBlock {
 }
 
 impl CodeBlock {
-    /// The language token, or `text` when the fence names none.
+    /// `text` when the fence names none.
     pub(crate) fn language_label(&self) -> &str {
         if self.language.is_empty() {
             "text"
@@ -20,7 +18,7 @@ impl CodeBlock {
         }
     }
 
-    /// The first non-blank line, trimmed, for the pick list.
+    /// Trimmed, for the pick list.
     pub(crate) fn first_line(&self) -> &str {
         self.text
             .lines()

@@ -23,8 +23,7 @@ pub(crate) fn config_for(server: &MockServer, name: &str) -> Config {
     config
 }
 
-// Give one provider a deterministic key and URL so tests never read the
-// process environment.
+// A fixed key and URL, so tests never read the process environment.
 fn configure_provider(config: &mut Config, name: &str, base_url: &str) {
     let provider = match config.providers.get_mut(name) {
         Some(provider) => provider,
@@ -36,7 +35,6 @@ fn configure_provider(config: &mut Config, name: &str, base_url: &str) {
     provider.local = false;
 }
 
-// Create a chat and load it back, so it has a real id.
 pub(crate) fn chat_for(store: &mut Store, provider: &str, model: &str) -> Chat {
     let id = match store.create_chat(&NewChat {
         provider: provider.to_string(),
@@ -53,8 +51,8 @@ pub(crate) fn chat_for(store: &mut Store, provider: &str, model: &str) -> Chat {
     }
 }
 
-/// Serves one response whose `content-length` promises more than the body it
-/// sends, then closes, so the client sees a connection cut off mid-reply.
+/// `content-length` promises more than the body sends, so the client sees a connection
+/// cut off mid-reply.
 pub(crate) fn cut_stream_url(body: &'static str) -> String {
     let listener = match TcpListener::bind("127.0.0.1:0") {
         Ok(listener) => listener,

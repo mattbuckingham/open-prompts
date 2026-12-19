@@ -13,7 +13,6 @@ use super::app::App;
 use super::app::export;
 use super::clipboard;
 
-/// A finished background job reported to the UI loop.
 #[derive(Debug)]
 pub(crate) enum UiEvent {
     Models {
@@ -30,14 +29,12 @@ pub(crate) enum UiEvent {
     },
 }
 
-/// Work that must happen outside the `App::update` state change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Effect {
     Quit,
     ListModels {
         provider: String,
     },
-    /// Write the chat to Markdown and JSON without blocking the UI.
     ExportChat {
         chat_id: ChatId,
     },
@@ -68,8 +65,8 @@ pub(crate) fn perform(effects: Vec<Effect>, app: &mut App, context: &Context) {
     }
 }
 
-/// Like [`perform`], but records effects that need the terminal or the OS.
-/// Scenario tests use this so they never start an editor or a viewer.
+/// Records effects that need the terminal or the OS instead of running them, so
+/// scenario tests never start an editor or a viewer.
 #[cfg(test)]
 pub(crate) fn perform_recording(
     effects: Vec<Effect>,
@@ -102,8 +99,8 @@ fn perform_one(effect: Effect, app: &mut App, context: &Context) {
     }
 }
 
-/// A send from the request preview is already prepared and checked; anything
-/// else is assembled here from the prompt.
+/// A send from the request preview is already prepared; anything else is assembled
+/// here.
 fn start_send(app: &mut App, context: &Context) {
     let prepared = match app.take_pending_send() {
         Some(prepared) => prepared,
@@ -142,7 +139,7 @@ fn start_copy(app: &mut App, context: &Context, text: &str, selection: bool) {
     });
 }
 
-/// Opens the viewer detached so a slow viewer does not block the UI.
+/// Detached, so a slow viewer doesn't block the UI.
 fn open_image(app: &mut App, path: &Path) {
     let name = path
         .file_name()
@@ -160,7 +157,7 @@ fn edit_prompt(app: &mut App) {
         Ok(edited) => app.set_prompt(&edited),
         Err(error) => app.set_status(format!("editor failed: {error}")),
     }
-    // The alternate screen was left and re-entered, so the old frame is gone.
+    // Leaving the alternate screen wiped the old frame.
     app.request_full_redraw();
 }
 
@@ -171,11 +168,11 @@ fn edit_prompt_file(app: &mut App, path: &Path) {
         Ok(()) => app.set_status(format!("System prompt saved: {}", path.display())),
         Err(error) => app.set_status(format!("editor failed: {error}")),
     }
-    // The alternate screen was left and re-entered, so the old frame is gone.
+    // Leaving the alternate screen wiped the old frame.
     app.request_full_redraw();
 }
 
-/// Load the chat on the UI loop, then write its files on a blocking thread.
+/// Loads on the UI loop, writes on a blocking thread.
 fn start_export(app: &mut App, context: &Context, chat_id: ChatId) {
     let payload = match app.export_payload(chat_id) {
         Ok(payload) => payload,

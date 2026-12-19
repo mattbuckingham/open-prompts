@@ -16,9 +16,8 @@ const MODELS_PATH: &str = "v1beta/models";
 /// Includes the page size from docs/PROVIDERS.md.
 const MODELS_LIST_PATH: &str = "v1beta/models?pageSize=1000";
 const STREAM_QUERY: &str = "alt=sse";
-/// Body fields the adapter owns, including fields it may omit. The model and
-/// streaming live in the URL, so the body has no `model` or `stream` key;
-/// everything else (`generationConfig`, `safetySettings`, …) is a chat param.
+/// The model and streaming live in the URL; everything else (`generationConfig`,
+/// `safetySettings`, …) is a chat param.
 const RESERVED_BODY_KEYS: &[&str] = &["contents", "systemInstruction"];
 
 #[derive(Debug, Clone, Copy)]
@@ -31,7 +30,6 @@ impl Adapter for GeminiAdapter {
 
     fn build(&self, provider: &ProviderConfig, input: &BuildInput) -> BuiltRequest {
         let mut body = Map::new();
-        // The API omits the field entirely when the chat has no prompt.
         if let Some(system) = &input.system {
             body.insert(
                 "systemInstruction".to_string(),
@@ -81,9 +79,8 @@ fn stream_url(base_url: &str, model: &str) -> String {
     format!("{models_url}/{model}:streamGenerateContent?{STREAM_QUERY}")
 }
 
-/// Native parts are replayed exactly as stored, and only for an assistant turn:
-/// a user turn is built from its parts, so a `$attachment:` placeholder can never
-/// enter replayed history.
+/// Native parts are replayed only for assistant turns; user turns are rebuilt from
+/// their parts so a `$attachment:` placeholder never enters replayed history.
 fn content_for(turn: &Turn) -> Value {
     let parts = match (&turn.native, turn.role) {
         (Some(native), Role::Assistant) => native.clone(),
@@ -99,8 +96,8 @@ fn role_name(role: Role) -> &'static str {
     }
 }
 
-/// Image parts first, then text parts, whatever order the parts are in; an empty
-/// text part adds no part, so an image-only message stays valid.
+/// Images before text; an empty text part adds no part, so an image-only message
+/// stays valid.
 fn parts_for(parts: &[Part]) -> Vec<Value> {
     let mut built = Vec::with_capacity(parts.len());
     for part in parts {
@@ -118,7 +115,6 @@ fn parts_for(parts: &[Part]) -> Vec<Value> {
     built
 }
 
-/// The placeholder is expanded by `WireRequest` on send.
 fn image_part(sha256: &str, mime: &str) -> Value {
     json!({
         "inlineData": {
@@ -144,13 +140,11 @@ fn strip_models_prefix(name: &str) -> String {
     name.strip_prefix("models/").unwrap_or(name).to_string()
 }
 
-/// Gemini 3+ models tie reasoning to the conversation with `thoughtSignature`, so
-/// merged parts must keep signatures and any field this adapter does not understand.
-/// Each SSE frame is a full `GenerateContentResponse` chunk whose parts are pieces
-/// of the reply.
+/// Gemini 3+ ties reasoning to the conversation with `thoughtSignature`, so merged
+/// parts keep signatures and any field this adapter doesn't understand.
 #[derive(Debug, Default)]
 pub struct GeminiAccumulator {
-    /// Merged parts in the order they arrived; this becomes `native`.
+    /// Becomes `native`.
     parts: Vec<Value>,
     text: String,
     thinking: String,
@@ -161,7 +155,7 @@ pub struct GeminiAccumulator {
     reasoning_tokens: Option<u64>,
     /// The usage last reported, so an unchanged count is not repeated.
     reported_usage: Usage,
-    /// The first finish reason; later chunks may repeat it.
+    /// Later chunks may repeat it.
     stop_reason: Option<String>,
     /// Whether `Stop` has been reported, so a repeated reason cannot emit it twice.
     stop_reported: bool,
@@ -169,8 +163,7 @@ pub struct GeminiAccumulator {
 
 impl GeminiAccumulator {
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
-        // A frame that is not JSON stays in the raw log; there is nothing to
-        // accumulate.
+        // Non-JSON frames are kept only in the raw log.
         let Ok(data) = serde_json::from_str::<Value>(&event.data) else {
             return Vec::new();
         };
@@ -184,8 +177,7 @@ impl GeminiAccumulator {
         {
             return vec![StreamEvent::ProviderError(feedback.clone())];
         }
-        // An error sent inside the stream is shown verbatim, like an HTTP
-        // error body.
+        // Shown verbatim, like an HTTP error body.
         if let Some(error) = data.get("error") {
             return vec![StreamEvent::ProviderError(error.clone())];
         }
@@ -228,8 +220,7 @@ impl GeminiAccumulator {
 
     fn add_part(&mut self, part: &Value, events: &mut Vec<StreamEvent>) {
         let Some(text) = part.get("text").and_then(Value::as_str) else {
-            // Function calls and other kinds the app does not display are kept
-            // so the reply can still be replayed.
+            // Kept so the reply can still be replayed.
             self.parts.push(part.clone());
             return;
         };
@@ -338,9 +329,8 @@ impl GeminiAccumulator {
     }
 }
 
-/// Both must be text of the same kind, the earlier one must not already carry a
-/// signature (appending would change the text it covers), and the incoming part
-/// must hold no field besides the text it adds.
+/// The earlier part must not carry a signature yet (appending would change the text
+/// it covers), and the incoming part must hold nothing but its text.
 fn can_merge(previous: &Value, incoming: &Value, thought: bool) -> bool {
     let Some(previous) = previous.as_object() else {
         return false;

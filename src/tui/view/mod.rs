@@ -1,6 +1,4 @@
-//! Pure rendering from `App` state.
-//!
-//! Views only read state; all mutations happen in `App::update`.
+//! Pure rendering from `App` state; all mutations happen in `App::update`.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -20,8 +18,8 @@ pub(crate) mod prompt;
 pub(crate) mod selection;
 pub(crate) mod sidebar;
 
-/// The rectangles one frame is split into. `draw` and the mouse handler both
-/// use [`layout`], so a click always lands in the pane it was drawn in.
+/// `draw` and the mouse handler both use [`layout`], so a click lands in the pane it
+/// was drawn in.
 pub(crate) struct PaneAreas {
     pub(crate) header: Rect,
     pub(crate) sidebar: Option<Rect>,
@@ -105,15 +103,15 @@ pub(crate) fn draw(frame: &mut Frame, app: &App) {
     }
 }
 
-/// Mark a pane's block as owning the keyboard. Letters in the conversation and
-/// chat list are commands, so focus must be visible beyond the footer hints.
+/// Letters in the conversation and chat list are commands, so focus must be visible
+/// beyond the footer hints.
 pub(crate) fn focus_block(block: Block<'static>, theme: Theme) -> Block<'static> {
     block
         .border_style(theme.accent())
         .title_style(theme.accent().add_modifier(Modifier::BOLD))
 }
 
-/// Group digits with commas: `12345` → `12,345`.
+/// `12345` → `12,345`.
 pub(crate) fn format_tokens(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);

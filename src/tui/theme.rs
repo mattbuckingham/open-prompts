@@ -1,6 +1,5 @@
 //! The colour themes: one palette per theme, chosen from `Settings::theme`.
 //! Views paint the base colours first, then use the semantic colours.
-//! This module must not read the config or change state.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -126,7 +125,7 @@ impl Theme {
         Theme::ALL.into_iter().find(|theme| theme.name() == name)
     }
 
-    /// Pick a theme from the config value, falling back to dark.
+    /// Falls back to dark.
     pub(crate) fn from_setting(value: &str) -> Theme {
         Theme::parse_setting(value).unwrap_or(Theme::Dark)
     }
@@ -194,7 +193,7 @@ impl Theme {
     }
 }
 
-/// The startup status for a `theme` value that names no built-in theme.
+/// For a `theme` value that names no built-in theme.
 pub(crate) fn unknown_setting_status(value: &str) -> String {
     let names = Theme::ALL
         .iter()
@@ -204,8 +203,7 @@ pub(crate) fn unknown_setting_status(value: &str) -> String {
     format!("Unknown theme \"{value}\"; using dark. Themes: {names}")
 }
 
-/// Drawing over the whole area first keeps the themed background behind cells
-/// that widgets later render without a background of their own.
+/// Paints the background behind cells that widgets draw without one.
 pub(crate) fn fill(frame: &mut Frame, area: Rect, theme: Theme) {
     frame.render_widget(Block::default().style(theme.base()), area);
 }

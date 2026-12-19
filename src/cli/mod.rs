@@ -22,10 +22,8 @@ pub use report::capture_local_offset;
 pub struct Cli {
     /// Time the TUI from process start to its first drawn frame, then exit.
     ///
-    /// The first frame is drawn before the optional keyboard-enhancement probe,
-    /// so this measures what the user sees, not when input setup finishes. The
-    /// time is printed to stderr. The terminal must still be interactive;
-    /// scripts can supply a pseudo-terminal with `script`.
+    /// Printed to stderr. Needs an interactive terminal; scripts can supply one with
+    /// `script`.
     #[arg(long)]
     pub bench_startup: bool,
     /// The command to run; launching without one opens the TUI.
@@ -144,10 +142,7 @@ pub async fn init(paths: &Paths, force: bool) -> anyhow::Result<()> {
 
 pub async fn run(command: Command, config: &Config, paths: &Paths) -> anyhow::Result<()> {
     match command {
-        Command::Init { .. } => {
-            // `main` handles init before loading the configuration.
-            Ok(())
-        }
+        Command::Init { .. } => Ok(()),
         Command::Providers => report::providers(config, paths),
         Command::Models { provider } => report::models(config, provider.as_deref()).await,
         Command::Ask(args) => ask::run(config, paths, args).await,

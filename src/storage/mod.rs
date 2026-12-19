@@ -15,11 +15,9 @@ pub mod export;
 pub mod messages;
 pub mod schema;
 
-// Masking lives in `wire` so previews, logs and exports agree. Re-exported
-// here because storage is where the masking is applied to stored data.
+// Masking lives in `wire` so previews, logs and exports agree.
 pub(crate) use crate::wire::{is_secret_header, mask_secret};
 
-// Re-exported so the engine, generations, CLI and TUI use one path.
 pub use chats::{Chat, ChatId, ChatSummary, NewChat};
 pub use exchanges::{Exchange, ExchangeId, ExchangeSummary, ExchangeUpdate, NewExchange, Outcome};
 pub use messages::{
@@ -35,58 +33,32 @@ pub enum StorageError {
     #[error("attachment file error: {0}")]
     Io(#[from] std::io::Error),
     #[error("stored {column} value `{value}` is not recognised")]
-    InvalidValue {
-        /// The column that held the unexpected value.
-        column: &'static str,
-        value: String,
-    },
+    InvalidValue { column: &'static str, value: String },
     #[error("database schema version {found} is newer than this build supports ({supported})")]
     SchemaTooNew {
-        /// The version recorded in the database.
+        /// Recorded in the database.
         found: i64,
         supported: i64,
     },
     #[error("path `{}` is not valid UTF-8", path.display())]
-    InvalidPath {
-        /// The rejected path.
-        path: PathBuf,
-    },
+    InvalidPath { path: PathBuf },
     #[error("chat {id} does not exist")]
-    UnknownChat {
-        /// The missing chat ID.
-        id: chats::ChatId,
-    },
+    UnknownChat { id: chats::ChatId },
     #[error("message {id} does not exist")]
-    UnknownMessage {
-        /// The missing message ID.
-        id: messages::MessageId,
-    },
+    UnknownMessage { id: messages::MessageId },
     #[error("attachment {sha256} is not recorded")]
-    UnknownAttachment {
-        /// The missing SHA-256.
-        sha256: String,
-    },
+    UnknownAttachment { sha256: String },
     #[error("attachment file `{}` is missing", path.display())]
-    MissingAttachmentFile {
-        /// The SHA-256 the metadata refers to.
-        sha256: String,
-        path: PathBuf,
-    },
+    MissingAttachmentFile { sha256: String, path: PathBuf },
     #[error("message {message_id} already has an image at ordinal {ordinal}")]
     DuplicateOrdinal {
         message_id: messages::MessageId,
         ordinal: u32,
     },
     #[error("chat {chat_id} has non-contiguous message positions")]
-    NonContiguousPositions {
-        /// The chat that failed the check.
-        chat_id: chats::ChatId,
-    },
+    NonContiguousPositions { chat_id: chats::ChatId },
     #[error("chat header `{name}` looks like a credential; put keys in the provider config")]
-    SecretHeader {
-        /// The rejected header name.
-        name: String,
-    },
+    SecretHeader { name: String },
 }
 
 pub type Result<T> = std::result::Result<T, StorageError>;
@@ -98,7 +70,6 @@ pub struct VacuumReport {
     pub failed_files: usize,
 }
 
-// Keep the database path absolute so attachment paths never depend on CWD.
 fn absolute_database_path(database: &Path) -> Result<PathBuf> {
     if database.is_absolute() {
         Ok(database.to_path_buf())
@@ -115,8 +86,8 @@ pub struct Store {
 }
 
 impl Store {
-    /// A relative path resolves against the current directory; attachment files live
-    /// in an `attachments` directory next to the database, and both dirs are created.
+    /// Attachment files go in an `attachments` directory next to the database; both are
+    /// created.
     pub fn open(database: &Path) -> Result<Store> {
         let database = absolute_database_path(database)?;
         if let Some(parent) = database.parent() {
@@ -188,13 +159,10 @@ impl Store {
             .map(|dir| dir.join(format!("{sha256}.{ext}")))
     }
 
-    /// Deletes unreferenced rows, then removes any `<64 hex>.<ext>` file no remaining
-    /// row names; reconcile-by-scan means a crash still leaves findable garbage on the
-    /// next vacuum, not unrecoverable data. A missing file is not an error.
+    /// Deletes unreferenced rows, then any `<64 hex>.<ext>` file no row names, so a crash
+    /// leaves garbage the next vacuum finds rather than lost data.
     ///
-    /// Blocking file I/O: run outside the async runtime. The store is single-writer:
-    /// finish recording and linking a new attachment before vacuuming, or its
-    /// unlinked row and file are treated as garbage. Only regular files are removed.
+    /// Blocking file I/O. Link a new attachment before vacuuming, or its file is garbage.
     pub fn vacuum_attachments(&mut self) -> Result<VacuumReport> {
         let orphans = self.unreferenced_attachments()?;
         let mut report = VacuumReport::default();
@@ -267,7 +235,6 @@ impl Store {
     }
 }
 
-/// Whether a filename is an app-owned `<64 lowercase hex>.<ext>` attachment.
 fn is_attachment_file(name: &str) -> bool {
     match name.split_once('.') {
         Some((sha256, ext)) => {
@@ -281,7 +248,7 @@ fn is_attachment_file(name: &str) -> bool {
     }
 }
 
-/// The current time in unix milliseconds.
+/// Unix milliseconds.
 pub(crate) fn now_millis() -> i64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         // The clock is far enough in the future that ordering by this value no

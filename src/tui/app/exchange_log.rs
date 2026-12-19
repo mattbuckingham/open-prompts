@@ -1,6 +1,4 @@
 //! Opening the exchange log and loading one exchange's detail.
-//!
-//! Rows are read on the UI loop; the screen only holds them. No rendering or HTTP.
 
 use crate::storage::ExchangeId;
 
@@ -9,7 +7,7 @@ use super::super::screens::exchange_log::ExchangeLog;
 use super::{App, Screen};
 
 impl App {
-    /// Show the open chat's raw request/response log (F7).
+    /// F7.
     pub(super) fn open_exchange_log(&mut self) -> Vec<Effect> {
         let Some(conversation) = self.view.conversation.as_ref() else {
             self.set_status(super::no_chat_status());

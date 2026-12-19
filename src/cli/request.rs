@@ -14,7 +14,7 @@ use crate::storage::{Attachment, Chat, NewChat, NewExchange, NewMessage, Store};
 use crate::target::Target;
 use crate::wire::WireRequest;
 
-/// An image copied into the attachment store but not yet linked to a message.
+/// Copied into the attachment store but not yet linked to a message.
 pub(super) struct PendingImage {
     imported: ImportedImage,
     filename: String,
@@ -120,7 +120,7 @@ fn draft_chat(
     }
 }
 
-/// The masked request in the shape the TUI preview shows.
+/// In the shape the TUI preview shows.
 fn preview_text(wire: &WireRequest) -> anyhow::Result<String> {
     let masked = wire.masked();
     let mut text = format!("{} {}\n", masked.method, masked.url);
@@ -171,8 +171,7 @@ pub(super) fn prepare_saved(
         images,
         attachments_dir,
     } = inputs;
-    // Assemble before writing anything, so a missing prompt file or a reserved
-    // param cannot leave a half-created chat behind.
+    // Assemble before writing, so a blocked send leaves no half-created chat.
     let wire = assemble_saved(
         config,
         &target,

@@ -22,7 +22,7 @@ pub enum Role {
 }
 
 impl Role {
-    /// The value stored in the `role` column.
+    /// Stored in the `role` column.
     pub fn as_str(self) -> &'static str {
         match self {
             Role::User => "user",
@@ -52,7 +52,7 @@ pub enum MessageStatus {
 }
 
 impl MessageStatus {
-    /// The value stored in the `status` column.
+    /// Stored in the `status` column.
     pub fn as_str(self) -> &'static str {
         match self {
             MessageStatus::Ok => "ok",
@@ -148,8 +148,8 @@ pub struct Message {
     pub content: String,
     pub provider: Option<String>,
     pub model: Option<String>,
-    /// Kept out of exported JSON: it is provider-internal replay data and can
-    /// contain signed reasoning the user did not write.
+    /// Kept out of exported JSON: provider-internal replay data that can contain signed
+    /// reasoning the user didn't write.
     #[serde(skip_serializing)]
     pub native: Option<Value>,
     pub thinking: Option<String>,
@@ -165,7 +165,6 @@ pub struct Message {
     pub edited: bool,
     /// Unix milliseconds.
     pub created_at: i64,
-    /// Timing of the exchange that produced this reply, when it has one.
     #[serde(skip_serializing)]
     pub started_at: Option<i64>,
     #[serde(skip_serializing)]
@@ -178,7 +177,7 @@ pub struct Message {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Attachment {
-    /// Lowercase hex SHA-256 of the contents.
+    /// Lowercase hex.
     pub sha256: String,
     pub mime: String,
     /// Without the dot.

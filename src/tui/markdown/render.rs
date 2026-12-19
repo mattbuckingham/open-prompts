@@ -15,8 +15,6 @@ pub(crate) struct CodeLabel {
     pub(crate) block: usize,
 }
 
-/// Rendered Markdown with the metadata the conversation needs for clicks and
-/// copy selection.
 #[derive(Debug, Clone)]
 pub(crate) struct Rendered {
     pub(crate) lines: Vec<Line<'static>>,
@@ -37,8 +35,7 @@ impl Rendered {
     }
 }
 
-/// `width` is the width available to the conversation pane. It is used for
-/// rules and to wrap the finished document.
+/// `width` is the conversation pane's, used for rules and wrapping.
 pub(crate) fn render(markdown: &str, width: u16, theme: Theme) -> Rendered {
     let mut renderer = Renderer::new(width, theme);
     for event in Parser::new_ext(markdown, Options::empty()) {
@@ -61,16 +58,16 @@ pub(crate) fn render(markdown: &str, width: u16, theme: Theme) -> Rendered {
 }
 
 struct ListState {
-    /// The next number to print, or `None` for a bullet list.
+    /// `None` for a bullet list.
     next: Option<u64>,
 }
 
 struct CodeBlock {
-    /// The language token from the fence, or an empty string.
+    /// Empty when the fence names none.
     language: String,
     text: String,
     fenced: bool,
-    /// The block's position among all code blocks in the message.
+    /// Among all code blocks in the message.
     index: usize,
 }
 
@@ -82,18 +79,17 @@ struct Renderer {
     style: Style,
     style_stack: Vec<Style>,
     quote_depth: usize,
-    /// The open lists, innermost last.
+    /// Innermost last.
     lists: Vec<ListState>,
-    /// The marker for the next list-item line, until that line starts.
+    /// Held until the next list-item line starts.
     pending_marker: Option<String>,
     code: Option<CodeBlock>,
-    /// How many code blocks have started, including indented ones.
+    /// Indented blocks included.
     block_count: usize,
-    /// The label lines pushed so far, as `(line index, block index)`.
+    /// `(line index, block index)`.
     code_labels: Vec<(usize, usize)>,
-    /// The destinations of open links and images, innermost last.
+    /// Innermost last.
     link_destinations: Vec<String>,
-    /// The width available for rules.
     width: usize,
     theme: Theme,
 }
@@ -363,8 +359,7 @@ impl Renderer {
     }
 }
 
-/// The label line above a fenced block: its language on the left, `copy`
-/// right-aligned so a click can hit it.
+/// `copy` is right-aligned so a click can hit it.
 fn code_label_line(language: &str, width: usize, theme: Theme) -> Line<'static> {
     let copy = "copy";
     let copy_width = copy.len();

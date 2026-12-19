@@ -1,6 +1,4 @@
 //! The open chat's system prompt file: choosing it, clearing it and keeping the header current.
-//!
-//! Prompt contents are read on every send by `engine::assemble_request`; nothing here caches them or performs HTTP.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +11,7 @@ use super::super::screens::text_input::{TextInput, TextPurpose};
 use super::{App, PromptState, Screen};
 
 impl App {
-    /// An empty value clears the file; it never deletes anything on disk.
+    /// An empty value clears the file; nothing is deleted on disk.
     pub(super) fn open_prompt_file_dialog(&mut self) -> Vec<Effect> {
         let Some(conversation) = &self.view.conversation else {
             self.set_status(super::no_chat_status());
@@ -33,8 +31,7 @@ impl App {
         Vec::new()
     }
 
-    /// The path must name a regular file, so a typo is reported here instead of
-    /// becoming a send-time block. An empty value clears the chat's file.
+    /// Must name a regular file, so a typo shows now instead of blocking a send later.
     pub(super) fn set_prompt_file(&mut self, value: &str) {
         let path = match value.trim() {
             "" => None,
@@ -104,8 +101,7 @@ impl App {
                     Some(path) => format!("System prompt: {}", path.display()),
                     None => "System prompt cleared".to_string(),
                 });
-                // Linking a file updates the chat's timestamp, which can move
-                // it in the pinned-then-recent sidebar order.
+                // Linking a file updates the chat's timestamp, which can move it in the sidebar.
                 self.reload_chats();
                 self.select_chat_id(chat_id);
                 self.needs_redraw = true;

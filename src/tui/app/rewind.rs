@@ -1,6 +1,6 @@
 //! Regenerating a reply and the confirmation that guards a history rewrite.
-//!
-//! The request is assembled from the history before the cut, so a blocked send leaves history untouched. No HTTP.
+//! The request is assembled from the history before the cut, so a blocked send leaves
+//! history untouched.
 
 use crate::engine::{self, UserDraft};
 use crate::storage::{Chat, Role};
@@ -15,8 +15,7 @@ pub(crate) struct PendingRewind {
     pub(crate) chat: Chat,
     pub(crate) position: i64,
     pub(crate) draft: Option<UserDraft>,
-    /// `None` while the request preview is open; the preview supplies its
-    /// possibly edited body when the user sends it.
+    /// `None` while the request preview is open; the preview supplies its edited body.
     pub(crate) wire: Option<WireRequest>,
     pub(crate) edited: bool,
 }

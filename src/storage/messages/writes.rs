@@ -74,10 +74,8 @@ impl Store {
         }
     }
 
-    /// Marks the chat updated so it moves to the top of the list. The attachment files
-    /// must already be in the store. A missing file is reported before anything is
-    /// written, so a failed link never leaves a message without the images it was meant
-    /// to carry.
+    /// Marks the chat updated. Attachment files must already be in the store; a missing one
+    /// is reported before anything is written.
     pub fn append_message(
         &mut self,
         chat_id: ChatId,
@@ -94,8 +92,6 @@ impl Store {
         Ok(id)
     }
 
-    /// Shared by the append and rewind paths so both check the same things before opening
-    /// a write transaction.
     pub(super) fn ensure_attachment_files(
         &self,
         attachments: &[(Attachment, String)],
@@ -113,8 +109,8 @@ impl Store {
         Ok(())
     }
 
-    /// Clears native content so the edited text is sent from now on (F8.3). Returns `false`
-    /// for a missing message or a user message.
+    /// Clears native content so the edited text is what gets sent (F8.3). `false` for a
+    /// missing message or a user message.
     pub fn edit_assistant(&mut self, id: MessageId, text: &str) -> Result<bool> {
         let tx = self.conn.transaction()?;
         let changed = tx.execute(
@@ -137,7 +133,6 @@ impl Store {
         record_attachment_row(&self.conn, attachment)
     }
 
-    /// Returns a typed error when the attachment is unknown.
     fn attachment_ext(&self, sha256: &str) -> Result<String> {
         let ext: Option<String> = self
             .conn
@@ -155,13 +150,8 @@ impl Store {
         }
     }
 
-    /// The metadata row and, for a file-backed store, the attachment file must already
-    /// exist. Returns a typed error for an unknown message, unknown attachment, missing
-    /// file or an ordinal already used by that message. An in-memory store has no
-    /// attachment directory, so it skips the file-existence check.
-    ///
-    /// The check is one `stat` on top of SQLite work. Callers must run this on the store's
-    /// thread, not inside an async task.
+    /// The metadata row and (for a file-backed store) the file must already exist.
+    /// Does one `stat`; run it on the store's thread, not in an async task.
     pub fn link_attachment(
         &mut self,
         message_id: MessageId,
@@ -283,8 +273,7 @@ pub(crate) fn copy_history(tx: &rusqlite::Transaction<'_>, from: ChatId, to: Cha
          FROM messages WHERE chat_id = ?1 ORDER BY position",
         params![from, to],
     )?;
-    // Positions are unique within a chat (`UNIQUE (chat_id, position)`), so a
-    // copied message's position identifies the original message's attachments.
+    // Positions are unique per chat, so a copy's position finds the original's attachments.
     tx.execute(
         "INSERT INTO message_attachments (message_id, sha256, ordinal, filename)
          SELECT copied.id, link.sha256, link.ordinal, link.filename
@@ -424,8 +413,7 @@ mod tests {
             "unexpected error: {error}"
         );
 
-        // Deleting the metadata row cascades the link, so vacuum can always
-        // remove an unreferenced attachment row.
+        // Deleting the metadata row cascades the link, so vacuum can remove the row.
         store
             .conn
             .execute("DELETE FROM attachments WHERE sha256 = ?1", [&sha256])?;

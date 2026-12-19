@@ -1,5 +1,5 @@
-//! Library root for open-prompts: everything except process startup lives here so
-//! the binary and integration tests share one implementation; `main.rs` owns startup.
+//! Library root: everything but process startup, so the binary and integration tests
+//! share one implementation.
 
 #![forbid(unsafe_code)]
 
@@ -15,17 +15,14 @@ pub mod sse;
 pub mod storage;
 pub mod target;
 pub mod title;
-// The TUI keeps its internals crate-private; only the entry point is public.
 mod tui;
 pub mod wire;
 
 #[cfg(test)]
 mod test_support;
 
-/// The binary's only entry into the TUI; its state and screens stay crate-private.
-///
-/// `started_at` is the process start captured by `main`; with `bench_startup`
-/// the TUI draws one frame, prints the elapsed time to stderr and returns.
+/// With `bench_startup`, draws one frame, prints the time since `started_at` to
+/// stderr and returns.
 pub async fn run_tui(
     paths: paths::Paths,
     config: config::Config,

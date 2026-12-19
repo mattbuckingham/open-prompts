@@ -1,6 +1,5 @@
 //! Lazily loaded syntect support for fenced code blocks.
 //! Assets load on a background thread; until then code blocks render plain.
-//! The event loop asks `take_ready_notice` for the one-shot redraw.
 
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,13 +32,12 @@ fn theme_name(theme: Theme) -> &'static str {
     }
 }
 
-/// The loaded highlighter, or `None` while the background load is running.
+/// `None` while the background load runs.
 static HIGHLIGHTER: OnceLock<Highlighter> = OnceLock::new();
 static LOAD_STARTED: Once = Once::new();
 static READY_REPORTED: AtomicBool = AtomicBool::new(false);
 
-/// The load runs on a plain thread because Markdown rendering happens inside
-/// the synchronous draw path and must not wait for it.
+/// A plain thread, because rendering happens in the synchronous draw and can't wait.
 pub(crate) fn start_loading() {
     LOAD_STARTED.call_once(|| {
         std::thread::spawn(|| {
@@ -48,13 +46,12 @@ pub(crate) fn start_loading() {
     });
 }
 
-/// Returns `true` once per process, so the event loop requests one redraw
-/// after the background load finishes.
+/// `true` once per process, so the event loop redraws after the load finishes.
 pub(crate) fn take_ready_notice() -> bool {
     HIGHLIGHTER.get().is_some() && !READY_REPORTED.swap(true, Ordering::SeqCst)
 }
 
-/// Returns `None` while assets are loading or when the language is unknown.
+/// `None` while assets are loading or when the language is unknown.
 pub(crate) fn highlight_code(
     language: &str,
     code: &str,
@@ -148,7 +145,7 @@ fn blend(foreground: SyntectColor, background: (u8, u8, u8)) -> Color {
 pub(crate) mod tests {
     use super::*;
 
-    /// Load the assets synchronously so a test never races the background load.
+    /// So a test never races the background load.
     pub(crate) fn load_now() {
         LOAD_STARTED.call_once(|| {});
         if HIGHLIGHTER.get().is_none() {

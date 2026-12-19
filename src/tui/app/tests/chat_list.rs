@@ -448,8 +448,8 @@ fn the_first_run_notice_names_the_environment_variables() {
         provider.api_key = None;
         provider.local = false;
         provider.enabled = true;
-        // Use names that cannot be set in the test environment: a developer's
-        // real API key must not make a provider look configured here.
+        // Names no developer's environment sets, so a real key can't make a provider look
+        // configured.
         provider.api_key_env = Some(format!(
             "OPEN_PROMPTS_UNSET_{}",
             provider.name.to_uppercase()

@@ -17,10 +17,8 @@ use super::{
 const MESSAGES_PATH: &str = "v1/messages";
 /// Includes the page size from docs/PROVIDERS.md.
 const MODELS_PATH: &str = "v1/models?limit=1000";
-/// Body fields the adapter owns, including fields it may omit. `max_tokens` is
-/// deliberately absent: the API requires it, but the value is a chat param whose
-/// default comes from the provider's `default_params` (ARCHITECTURE §6). Other
-/// optional fields are chat params too, under the user's control.
+/// `max_tokens` is absent on purpose: the API requires it, but it is a chat param
+/// whose default comes from `default_params` (ARCHITECTURE §6).
 const RESERVED_BODY_KEYS: &[&str] = &["model", "messages", "system", "stream"];
 
 #[derive(Debug, Clone, Copy)]
@@ -42,8 +40,7 @@ impl Adapter for AnthropicAdapter {
             "messages".to_string(),
             Value::Array(input.turns.iter().map(message_for).collect()),
         );
-        // v1 only streams (PRODUCT_SPEC F3), so `stream` is app-owned and a
-        // chat param may not replace it.
+        // v1 only streams (PRODUCT_SPEC F3), so a chat param may not replace `stream`.
         body.insert("stream".to_string(), Value::Bool(true));
 
         BuiltRequest {
@@ -78,9 +75,8 @@ impl Adapter for AnthropicAdapter {
     }
 }
 
-/// Native content is replayed exactly as stored, and only for an assistant turn:
-/// a user turn is always built from its parts, so a `$attachment:` placeholder can
-/// never enter replayed history.
+/// Native content is replayed only for assistant turns; user turns are rebuilt from
+/// their parts so a `$attachment:` placeholder never enters replayed history.
 fn message_for(turn: &Turn) -> Value {
     let content = match (&turn.native, turn.role) {
         (Some(native), Role::Assistant) => native.clone(),
@@ -102,8 +98,8 @@ fn role_name(role: Role) -> &'static str {
     }
 }
 
-/// Image blocks first, then text blocks, whatever order the parts are in; an empty
-/// text part adds no block, so an image-only message stays valid.
+/// Images before text; an empty text part adds no block, so an image-only message
+/// stays valid.
 fn content_blocks(parts: &[Part]) -> Vec<Value> {
     let mut blocks = Vec::with_capacity(parts.len());
     for part in parts {
@@ -121,7 +117,6 @@ fn content_blocks(parts: &[Part]) -> Vec<Value> {
     blocks
 }
 
-/// The placeholder is expanded by `WireRequest` on send.
 fn image_block(sha256: &str, mime: &str) -> Value {
     json!({
         "type": "image",
@@ -137,11 +132,10 @@ fn text_block(text: &str) -> Value {
     json!({"type": "text", "text": text})
 }
 
-/// The full block list is stored as `native` for replay verbatim: current Claude
+/// The full block list is stored as `native` and replayed verbatim: current Claude
 /// models tie thinking blocks to the conversation.
 #[derive(Debug, Default)]
 pub struct AnthropicAccumulator {
-    /// Content blocks by their `index`, kept in index order for `native`.
     blocks: BTreeMap<usize, Value>,
     text: String,
     thinking: String,
@@ -160,11 +154,9 @@ pub struct AnthropicAccumulator {
 }
 
 impl AnthropicAccumulator {
-    /// The JSON `type` field is authoritative, not the SSE `event:` name; a frame
-    /// with no JSON type is ignored rather than guessed at.
+    /// The JSON `type` decides, not the SSE `event:` name; a frame without one is ignored.
     pub fn on_sse(&mut self, event: &SseEvent) -> Vec<StreamEvent> {
-        // A frame that is not JSON stays in the raw log; there is nothing to
-        // accumulate.
+        // Non-JSON frames are kept only in the raw log.
         let Ok(data) = serde_json::from_str::<Value>(&event.data) else {
             return Vec::new();
         };
@@ -181,9 +173,7 @@ impl AnthropicAccumulator {
             "content_block_delta" => self.apply_delta(&data),
             "message_delta" => self.finish_message(&data),
             "error" => vec![StreamEvent::ProviderError(data)],
-            // `ping`, `content_block_stop`, `message_stop` and unknown event
-            // types carry nothing the neutral types need. The raw log still
-            // records them.
+            // Nothing here for the neutral types; the raw log still has them.
             _ => Vec::new(),
         }
     }
@@ -287,9 +277,7 @@ impl AnthropicAccumulator {
         let Some(block) = data.get("content_block") else {
             return;
         };
-        // A repeated start for an index is ignored entirely: the first start
-        // and the text already streamed into it win, so nothing shown is
-        // dropped and the later object cannot contradict it.
+        // On a repeated start for an index, the first start and its streamed text win.
         self.blocks.entry(index).or_insert_with(|| block.clone());
     }
 
@@ -309,8 +297,7 @@ impl AnthropicAccumulator {
                 let Some(text) = delta.get("text").and_then(Value::as_str) else {
                     return Vec::new();
                 };
-                // A malformed delta must not put text on screen that the
-                // replayed native blocks do not contain.
+                // Don't show text that the replayed native blocks won't contain.
                 if !append_to_block(&mut self.blocks, index, "text", text) {
                     return Vec::new();
                 }
@@ -328,8 +315,7 @@ impl AnthropicAccumulator {
                 vec![StreamEvent::ThinkingDelta(thinking.to_string())]
             }
             "signature_delta" => {
-                // The signature must stay with its thinking block so the block
-                // can be replayed. It is not shown to the user.
+                // Kept with its thinking block for replay; never shown.
                 if let Some(signature) = delta.get("signature").and_then(Value::as_str) {
                     append_to_block(&mut self.blocks, index, "signature", signature);
                 }
@@ -381,8 +367,8 @@ fn block_index(data: &Value) -> Option<usize> {
     usize::try_from(data.get("index")?.as_u64()?).ok()
 }
 
-/// Returns false when there is no block (or the field is not a string), so the
-/// caller drops the delta instead of letting visible text drift from native blocks.
+/// False when there is no such block or string field, so the caller drops the delta
+/// instead of letting shown text drift from the native blocks.
 fn append_to_block(
     blocks: &mut BTreeMap<usize, Value>,
     index: usize,

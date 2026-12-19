@@ -12,32 +12,20 @@ use super::send::header_map;
 #[derive(Debug, Error)]
 pub enum ModelListError {
     #[error("request to {url} failed: {message}")]
-    Request {
-        /// The models endpoint.
-        url: String,
-        message: String,
-    },
+    Request { url: String, message: String },
     #[error("HTTP {status}: {body}")]
-    Http {
-        /// The status the provider returned.
-        status: u16,
-        body: String,
-    },
+    Http { status: u16, body: String },
     #[error("the models response from {url} is not valid JSON: {message}")]
-    Json {
-        /// The models endpoint.
-        url: String,
-        message: String,
-    },
+    Json { url: String, message: String },
     #[error("cannot build the models request: {message}")]
     Headers {
-        /// The invalid name or value, never the value itself for a secret.
+        /// Never includes a secret value.
         message: String,
     },
 }
 
-/// Sends provider headers and auth exactly as configured; the error body is shown
-/// verbatim, so a provider rejection is never hidden behind a generic message.
+/// Sends headers and auth as configured; the error body is shown verbatim rather than
+/// behind a generic message.
 pub async fn list_models(
     client: &reqwest::Client,
     provider: &ProviderConfig,

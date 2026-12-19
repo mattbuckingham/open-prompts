@@ -8,20 +8,16 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use thiserror::Error;
 
-/// Followed by the attachment's 64 hex SHA-256. The syntax is reserved: a string
-/// containing a full 64-hex placeholder is expanded whether the adapter or the user
-/// wrote it. The preview and the exchange log keep the placeholder; only
-/// [`WireRequest::body_for_sending`] expands it.
+/// Followed by the attachment's 64-hex SHA-256. The preview and exchange log keep the
+/// placeholder; only [`WireRequest::body_for_sending`] expands it.
 pub const ATTACHMENT_PREFIX: &str = "$attachment:";
 
-/// Header order is kept because the preview and the wire show the same order;
-/// the body keeps its key order (`serde_json`'s `preserve_order`).
+/// Header and body key order are kept, so the preview shows the order that is sent.
 #[derive(Clone, PartialEq)]
 pub struct WireRequest {
     pub method: String,
     pub url: String,
-    /// In send order. Auth values are present here; [`Self::masked`] is what the
-    /// preview, logs and curl output may show.
+    /// Auth values are real here; [`Self::masked`] is what may be shown.
     pub headers: Vec<(String, String)>,
     /// With attachment placeholders still in place.
     pub body: serde_json::Value,
@@ -42,13 +38,9 @@ impl fmt::Debug for WireRequest {
 }
 
 impl WireRequest {
-    /// Credential-looking header values are replaced by [`mask_secret`]. The body is
-    /// returned unchanged: the preview must equal what is sent (F6.1), and its
-    /// attachments are already placeholders. A credential the user typed into a param
-    /// therefore stays visible here by design; callers that persist the request must
-    /// redact it themselves. The original request keeps the real header values.
-    /// Curl output may show a masked header as `$KEY_ENV` instead; neither form
-    /// contains the key.
+    /// Masks credential-looking headers. The body is unchanged because the preview must
+    /// equal what is sent (F6.1), so a key typed into a param stays visible: callers that
+    /// store the result must redact it.
     pub fn masked(&self) -> WireRequest {
         let headers = self
             .headers
@@ -70,9 +62,7 @@ impl WireRequest {
         }
     }
 
-    /// Serialized in the shape the exchange log stores: `{"method", "url", "headers", "body"}`.
-    /// The body keeps its attachment placeholders: the log records what the preview showed,
-    /// not the expanded base64.
+    /// The exchange log's shape, `{"method", "url", "headers", "body"}`, with placeholders kept.
     pub fn to_log_json(&self) -> Result<String, WireError> {
         let masked = self.masked();
         let value = serde_json::json!({
@@ -84,9 +74,8 @@ impl WireRequest {
         Ok(serde_json::to_string(&value)?)
     }
 
-    /// `attachments` maps the lowercase hex SHA-256 to the stored image bytes.
-    /// A placeholder whose hash is missing is an error: sending the literal
-    /// placeholder would hide the failure from the provider's error message.
+    /// `attachments` maps lowercase hex SHA-256 to image bytes. A missing hash is an error,
+    /// because sending the literal placeholder would hide the failure.
     pub fn body_for_sending(
         &self,
         attachments: &HashMap<String, Vec<u8>>,
@@ -96,14 +85,9 @@ impl WireRequest {
         Ok(serde_json::to_string(&body)?)
     }
 
-    /// `key` is the provider's resolved key. It is used only to recognise the
-    /// header that carries it; it never appears in the output. A header whose
-    /// value is the key, or ends with ` <key>`, references `$key_env`; every
-    /// other credential-looking header is masked.
-    ///
-    /// A body that still has an attachment placeholder is an error: sending
-    /// the literal placeholder would fail at the provider. Expand it with
-    /// [`Self::body_for_sending`] first and use [`Self::to_curl_with_body`].
+    /// A header whose value is `key` or ends with ` <key>` becomes `$key_env`; other
+    /// credential-looking headers are masked. Errors if the body still has a placeholder:
+    /// expand it and use [`Self::to_curl_with_body`].
     pub fn to_curl(&self, key_env: &str, key: &str) -> Result<String, WireError> {
         let body = serde_json::to_string(&self.body)?;
         if body.contains(ATTACHMENT_PREFIX) {
@@ -112,17 +96,8 @@ impl WireRequest {
         self.to_curl_with_body(key_env, key, &body)
     }
 
-    /// `key_env` is only validated when a header actually uses it, so a
-    /// command that emits no env reference is valid with any name.
-    ///
-    /// `key` is used as in [`Self::to_curl`]. The exact key must not appear in
-    /// the URL, in the placeholder body or in a non-secret header: that is a
-    /// misconfiguration, and the command is refused rather than silently
-    /// rewritten. Secret headers are substituted or masked, so they never
-    /// expose it. Keys shorter than eight bytes are ignored by this check,
-    /// matching storage's redaction rule; real provider keys are far longer.
-    /// The body check runs on the placeholder body, so expanded base64 data
-    /// cannot produce a false positive.
+    /// Refuses the command when `key` appears in the URL, the placeholder body or a
+    /// non-secret header. Keys shorter than [`MIN_SECRET_LEN`] are not searched for.
     pub fn to_curl_with_body(
         &self,
         key_env: &str,
@@ -132,15 +107,13 @@ impl WireRequest {
         if contains_key(&self.url, key) {
             return Err(WireError::KeyInUrl);
         }
-        // Check the placeholder body, not the rendered one: expanded base64
-        // could contain the key by coincidence and must not refuse the command.
+        // Expanded base64 could contain the key by coincidence.
         if value_contains_key(&self.body, key) {
             return Err(WireError::KeyInBody);
         }
 
         let mut command = String::new();
-        // `-N` disables curl's output buffering, so a streamed reply appears as
-        // it arrives instead of in one block at the end.
+        // `-N` turns off buffering so a streamed reply shows as it arrives.
         command.push_str("curl -sS -N -X ");
         command.push_str(&shell_quote(&self.method.to_ascii_uppercase()));
         command.push(' ');
@@ -173,17 +146,11 @@ impl WireRequest {
 #[derive(Debug, Error)]
 pub enum WireError {
     #[error("attachment {sha256} is missing")]
-    MissingAttachment {
-        /// The hash the body asked for.
-        sha256: String,
-    },
+    MissingAttachment { sha256: String },
     #[error("cannot serialize the request body: {0}")]
     Json(#[from] serde_json::Error),
     #[error("`{name}` is not a valid environment variable name")]
-    InvalidEnvName {
-        /// The rejected name.
-        name: String,
-    },
+    InvalidEnvName { name: String },
     #[error("the body still has an attachment placeholder; expand it with body_for_sending first")]
     UnexpandedAttachment,
     #[error("the body contains the API key; remove it from params before copying as curl")]
@@ -191,10 +158,7 @@ pub enum WireError {
     #[error("the URL contains the API key; remove it before copying as curl")]
     KeyInUrl,
     #[error("header `{name}` contains the API key; remove it before copying as curl")]
-    KeyInHeader {
-        /// The header that repeats the key.
-        name: String,
-    },
+    KeyInHeader { name: String },
 }
 
 /// Broad on purpose: it drives masking in the preview, exchange log and exports,
@@ -217,17 +181,11 @@ pub(crate) fn is_secret_header(name: &str) -> bool {
         || name.ends_with("-key")
 }
 
-/// Values of ten characters or fewer are fully masked to a single `…`; the result is
-/// safe to show but never reversible, so stored and logged values use it too.
-/// Exports use a stricter full replacement; the two paths are not interchangeable.
-///
-/// A `<scheme> <token>` value (such as `Bearer sk-…`) keeps the scheme and masks only
-/// the token, so `Bearer` does not eat the visible characters of the key. A short
-/// token after a scheme is masked in full via [`mask_scheme_token`].
+/// Values of ten characters or fewer become `…`. A `<scheme> <token>` value keeps the
+/// scheme and masks only the token. Exports use a stricter full replacement.
 pub(crate) fn mask_secret(value: &str) -> String {
-    // A stored, already-masked value must not be masked into a different form.
-    // The shape is checked exactly (not `contains`), so a credential that
-    // happens to contain an ellipsis is still masked.
+    // Don't re-mask a stored value. The shape is matched exactly, so a key that
+    // happens to contain `…` is still masked.
     if is_masked(value) {
         return value.to_string();
     }
@@ -239,9 +197,7 @@ pub(crate) fn mask_secret(value: &str) -> String {
     }
 }
 
-/// The shape is `…`, or six characters, `…`, four characters, after an optional
-/// auth scheme. Nothing else is treated as masked, so a real credential is never
-/// passed through on the strength of its content.
+/// `…`, or six characters, `…`, four characters, after an optional auth scheme.
 fn is_masked(value: &str) -> bool {
     let token = match value.split_once(' ') {
         Some((scheme, token)) if is_scheme(scheme) && is_single_token(token) => token,
@@ -296,10 +252,8 @@ fn six_and_four(characters: &[char]) -> String {
     format!("{prefix}…{suffix}")
 }
 
-/// Any secret header whose value is exactly the key or `<scheme> <key>` (one space)
-/// becomes `$KEY_ENV`, so a provider key in a custom header still works. Other layouts
-/// (cookies, multi-token values, Basic with a base64 payload) are masked rather than
-/// risking a wrong substitution.
+/// Only `<key>` or `<scheme> <key>` becomes `$KEY_ENV`. Other layouts (cookies, Basic)
+/// are masked rather than risk a wrong substitution.
 fn key_header_prefix(name: &str, value: &str, key: &str) -> Option<String> {
     if key.is_empty() || !is_secret_header(name) {
         return None;
@@ -326,16 +280,13 @@ fn value_contains_key(value: &serde_json::Value, key: &str) -> bool {
     }
 }
 
-/// Very short values are ignored, matching storage's redaction rule: treating a
-/// one-character key as present everywhere would refuse nearly every command.
+/// Short keys are ignored: a one-character key would match nearly every command.
 fn contains_key(text: &str, key: &str) -> bool {
     key.len() >= MIN_SECRET_LEN && text.contains(key)
 }
 
-/// The result is a double-quoted word. The header prefix before it is a
-/// single-quoted word; adjacent quoted words concatenate into one argument, so
-/// the prefix never goes through the shell's expansion rules.
-/// This is the only place `key_env` is written into a command.
+/// A double-quoted word that joins the single-quoted prefix, so the shell expands only
+/// the env name. The only place `key_env` is written into a command.
 fn env_reference(name: &str) -> Result<String, WireError> {
     if !is_valid_env_name(name) {
         return Err(WireError::InvalidEnvName {
@@ -397,8 +348,7 @@ fn expand_placeholders(
         expanded.push_str(&rest[..start]);
         let after_prefix = &rest[start + ATTACHMENT_PREFIX.len()..];
 
-        // A hash is 64 ASCII bytes. Anything else is ordinary text, not a
-        // placeholder, so it is copied through untouched.
+        // Anything but 64 hex digits is ordinary text.
         let candidate = after_prefix
             .get(..64)
             .filter(|candidate| candidate.bytes().all(|byte| byte.is_ascii_hexdigit()))
@@ -415,8 +365,7 @@ fn expand_placeholders(
             return Err(WireError::MissingAttachment { sha256 });
         };
         expanded.push_str(&STANDARD.encode(bytes));
-        // The previous block matched 64 ASCII hex bytes, so byte 64 is a
-        // char boundary.
+        // The 64 matched bytes are ASCII, so this is a char boundary.
         rest = &after_prefix[64..];
     }
 

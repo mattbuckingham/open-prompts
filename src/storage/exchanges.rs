@@ -43,7 +43,7 @@ impl Outcome {
 #[derive(Debug, Clone)]
 pub struct NewExchange {
     pub chat_id: ChatId,
-    /// The assistant message this exchange produced, once it exists.
+    /// Set once the reply is saved.
     pub message_id: Option<MessageId>,
     /// JSON `{method, url, headers (masked), body (placeholders)}`.
     pub request: String,
@@ -119,8 +119,8 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// `secrets` are provider credential values masked in the response body, and
-    /// credential-looking response headers are masked too. Returns `false` when gone.
+    /// Masks `secrets` in the response body and credential-looking response headers.
+    /// Returns `false` when the exchange is gone.
     pub fn finish_exchange(
         &mut self,
         id: ExchangeId,
@@ -130,9 +130,8 @@ impl Store {
         finish_exchange_row(&self.conn, id, update, secrets)
     }
 
-    /// Inserts the message and finishes its exchange in one transaction, so the log
-    /// never points at a missing message. `secrets` are redacted from both, so a
-    /// provider that echoes a key in an error body cannot leave it in the database.
+    /// One transaction, so the log never points at a missing message. `secrets` are
+    /// redacted from both, in case a provider echoes a key in an error body.
     pub fn record_generation(
         &mut self,
         chat_id: ChatId,
@@ -368,8 +367,7 @@ fn redact_message(message: &NewMessage, secrets: &[String]) -> NewMessage {
     redacted
 }
 
-/// Replace each known secret in `text`. Very short values are ignored so a
-/// one-character secret cannot rewrite ordinary prose.
+/// Values shorter than `MIN_SECRET_LEN` are ignored so they can't rewrite prose.
 fn redact_secrets(text: &str, secrets: &[String]) -> String {
     let mut redacted = text.to_string();
     for secret in secrets {
@@ -377,8 +375,7 @@ fn redact_secrets(text: &str, secrets: &[String]) -> String {
             continue;
         }
         let masked = mask_secret(secret);
-        // A secret that already has the masked shape cannot be masked any
-        // further, so replacing it with its own mask would leave it in place.
+        // An already-masked secret would be "replaced" with itself and left in place.
         let replacement = if masked == *secret {
             "…".to_string()
         } else {
